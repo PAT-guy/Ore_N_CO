@@ -6,7 +6,8 @@ import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLaye
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { openDebrief } from './debrief';
 import { forecast, nominalRisk, potential, prudent, realize, type Outcome, type Plan, type Method } from './mine';
-import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
+import type { ProvinceId } from './geology/province';
+import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
 const S = 4;
@@ -43,6 +44,7 @@ let mineOutcome: Outcome | null = null;
 let designing = false;
 let abandoned = false;
 let forcedCtx: ContextId | undefined;
+let forcedProv: ProvinceId | undefined;
 let hideVeg = false;
 let viewedBlocks = false;
 let ack0 = false;
@@ -65,10 +67,11 @@ function fillSelects() {
   });
   if (mode !== 'survey' && mode !== 'blocks') view.value = mode;
   const sv = $<HTMLSelectElement>('survey');
-  if (!sv.options.length) {
-    sv.add(new Option('Aucun levé affiché', ''));
-    SURVEYS.forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
-  }
+  const keepSurvey = sv.value;
+  sv.innerHTML = '';
+  sv.add(new Option('Aucun levé affiché', ''));
+  SURVEYS.forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
+  sv.value = keepSurvey;
   const ov = $<HTMLSelectElement>('overlay');
   ov.innerHTML = '';
   ov.add(new Option('Aucune', '-1'));
@@ -178,8 +181,8 @@ function outcomeHtml(r: Outcome): string {
 const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
 
 function updateResources() {
-  const e = makeEcon(world.seed, world.env);
-  $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.`;
+  const e = makeEcon(world.seed, world.env, world.province);
+  $('prices').textContent = `Cours par rapport à la référence : ${COMMODITIES.map((c, i) => `${c.name.toLowerCase()} x${e.mult[i].toFixed(2)}`).join(', ')}.${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
   $('reopenDebrief').style.display = closed ? '' : 'none';
@@ -187,6 +190,7 @@ function updateResources() {
   if (holes.length) {
     const model = currentEstimate();
     html = summaryHtml('Estimation par krigeage', summarize(model));
+    if (model.anisotropy) html += `<div class="hint"><b>Anisotropie</b> : la continuité est ${model.anisotropy.toFixed(1)} fois plus longue à l\'horizontale qu\'à la verticale (ajustée sur tes forages). ${model.anisotropy > 6 ? 'Signature d\'une minéralisation en couche.' : ''}</div>`;
     const gp = model.goldPlane;
     if (gp) {
       const dip = Math.round((Math.acos(Math.min(1, Math.abs(gp.n[2]))) * 180) / Math.PI);
@@ -362,9 +366,15 @@ function refresh() {
 }
 
 function newWorld(seed: number) {
-  world = generateWorld(seed, forcedCtx);
+  world = generateWorld(seed, forcedCtx, forcedProv);
+  relabelSurveys(world);
+  survey = '';
+  if (mode === 'survey') mode = 'surface';
+  overlay = -1;
+  fillSelects();
+  $('railRow').style.display = world.province.bulkSlot >= 0 ? '' : 'none';
   const e = world.env;
-  $('envInfo').innerHTML = `<b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
+  $('envInfo').innerHTML = `<b>${world.province.label}</b><br>${world.province.summary}<br><b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
   holes = [];
   selected = -1;
@@ -486,6 +496,10 @@ function renderScores() {
     ? '<b>Meilleurs scores</b><br>' + rows.map(([k, v]) => { const [sd, df] = k.split('|'); return `graine ${sd} (${df}) : ${fmtM(v.best)}, efficacité ${Math.max(-100, 100 * v.eff).toFixed(0)} % (${v.runs} essai${v.runs > 1 ? 's' : ''})`; }).join('<br>')
     : '';
 }
+$<HTMLSelectElement>('prov').onchange = (e) => {
+  forcedProv = ((e.target as HTMLSelectElement).value || undefined) as ProvinceId | undefined;
+  newWorld(world.seed);
+};
 $<HTMLSelectElement>('ctx').onchange = (e) => {
   forcedCtx = ((e.target as HTMLSelectElement).value || undefined) as ContextId | undefined;
   newWorld(world.seed);

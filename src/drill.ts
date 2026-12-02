@@ -14,7 +14,7 @@ export interface Hole {
 }
 
 /** Coût de forage relatif par roche : les roches dures usent plus d'outils. */
-const ROCK_COST = [1, 0.8, 1, 0.8, 0.9, 1.3, 1.1, 1.5, 1.4, 1.3, 1.4, 1.3, 0.9];
+const ROCK_COST = [1, 0.8, 1, 0.8, 0.9, 1.3, 1.1, 1.5, 1.4, 1.3, 1.4, 1.3, 0.9, 1.2, 1.4, 1.5, 1.4, 1.5];
 
 export const holeCost = (cells: number) => cells * CELL_M * COST_PER_M;
 

@@ -25,14 +25,9 @@ const SEARCH_CELLS = 15;
 const mt = (t: number) => (t / 1e6).toFixed(1) + ' Mt';
 const mm = (v: number) => (v / 1e6).toFixed(0) + ' M$';
 
-type TypeKey = 'cu' | 'au' | 'pz' | 'fe' | 'placer';
-const TYPE_INFO: Record<TypeKey, { name: string; lesson: string }> = {
-  cu: { name: 'Cuivre : porphyre et skarn', lesson: "Le cuivre se concentre en coquille autour du toit d'un stock granitique et dans les calcaires de contact (skarn). Indices de terrain : stock circulaire à l'affleurement, auréole de cornéenne ou de skarn. Géophysique : anneau de polarisation provoquée (sulfures disséminés), magnétisme au contact. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
-  au: { name: 'Or orogénique sur failles', lesson: "L'or est piégé dans des filons étroits sur des failles à fort pendage, en lentilles irrégulières (shoots). La continuité est très courte perpendiculairement au plan : un forage qui rate le plan d'une dizaine de mètres passe à côté. Il faut recouper la faille avec des forages bien orientés, et ne pas faire confiance à un krigeage isotrope." },
-  pz: { name: 'Plomb et zinc stratiformes', lesson: "Le Pb-Zn est lié à une couche d'argilite carbonée (type SEDEX) : continuité latérale forte, donc facile à suivre une fois la couche reconnue. Attention : le graphite de la même argilite donne aussi une anomalie de polarisation provoquée, sans minerai." },
-  fe: { name: 'Fer : formation ferrifère', lesson: "La formation ferrifère est une couche dense et magnétique : magnétisme et gravimétrie la cartographient bien. Elle est enrichie près de la surface par lessivage de la silice. L'économie est celle d'un minerai de masse : faible marge par tonne, chemin de fer et très gros tonnages." },
-  placer: { name: 'Placers d\'or', lesson: "L'or détritique est transporté par les cours d'eau et se dépose dans les alluvions en aval des sources. Pour le chercher, suivre le réseau hydrographique vers l'aval depuis les failles aurifères. Les alluvions masquent la roche en place mais pas l'or." },
-};
+type TypeKey = 0 | 1 | 2 | 3 | 'placer';
+const typeInfo = (w: World, k: TypeKey): { name: string; lesson: string } =>
+  k === 'placer' ? { name: 'Placers d\'or', lesson: w.province.placerLesson } : w.province.types[k];
 
 export interface Analysis {
   plan: Plan;
@@ -59,11 +54,11 @@ export function analyse(inp: DebriefInput): Analysis {
   let missedValue = 0, falseValue = 0;
   const sumE = [0, 0, 0, 0], sumT = [0, 0, 0, 0];
   let cx = 0, cy = 0, cw = 0;
-  const typeAcc: Record<TypeKey, { tonnes: number; margin: number; found: number }> = {
-    cu: { tonnes: 0, margin: 0, found: 0 }, au: { tonnes: 0, margin: 0, found: 0 }, pz: { tonnes: 0, margin: 0, found: 0 },
-    fe: { tonnes: 0, margin: 0, found: 0 }, placer: { tonnes: 0, margin: 0, found: 0 },
+  const typeAcc: Record<string, { tonnes: number; margin: number; found: number }> = {
+    0: { tonnes: 0, margin: 0, found: 0 }, 1: { tonnes: 0, margin: 0, found: 0 }, 2: { tonnes: 0, margin: 0, found: 0 },
+    3: { tonnes: 0, margin: 0, found: 0 }, placer: { tonnes: 0, margin: 0, found: 0 },
   };
-  const keys: TypeKey[] = ['cu', 'au', 'pz', 'fe'];
+  const keys: TypeKey[] = [0, 1, 2, 3];
   let coveredT = 0, trueT = 0;
   const perLevel = new Float64Array(NBZ);
   for (let k = 0; k < NBZ; k++)
@@ -121,7 +116,7 @@ export function analyse(inp: DebriefInput): Analysis {
     bias: COMMODITIES.map((c, s) => ({ name: c.name, est: tonnes[1] + tonnes[2] ? sumE[s] / (tonnes[1] + tonnes[2]) : 0, tru: tonnes[1] + tonnes[2] ? sumT[s] / (tonnes[1] + tonnes[2]) : 0, unit: c.unit })),
     holeSpacingM: spacing,
     coverage: trueT ? coveredT / trueT : 0,
-    types: keys.concat('placer').map((key) => ({ key, ...typeAcc[key] })).filter((t) => t.tonnes > 0).sort((a, b) => b.margin - a.margin),
+    types: [...keys, 'placer' as TypeKey].map((key) => ({ key, ...typeAcc[key] })).filter((t) => t.tonnes > 0).sort((a, b) => b.margin - a.margin),
     waterfall,
     bestLevel: perLevel.indexOf(Math.max(...perLevel)) * BZ + 1,
     centroid: cw ? { x: Math.round(cx / cw), y: Math.round(cy / cw) } : { x: NX / 2, y: NY / 2 },
@@ -135,15 +130,16 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
   if (!inp.holes.length) return ['Aucun forage : aucune leçon à tirer sur l\'estimation.'];
   out.push(`${inp.holes.length} forages espacés de ${Math.round(a.holeSpacingM)} m en médiane. ${a.coverage < 0.5 ? `Seuls ${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvaient à moins de 150 m d'un forage : l'essentiel du gisement est resté inexploré.` : `${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvait à moins de 150 m d'un forage : la couverture était correcte.`}`);
   if (vg) {
-    const cu = vg[0], au = vg[1];
-    out.push(`Le variogramme du cuivre a une portée de ${Math.round(cu.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour l'or, la portée apparente est de ${Math.round(au.a * CELL_M)} m, mais le filon réel ne fait que quelques mètres d'épaisseur : le variogramme surestime la continuité.`);
+    const c0 = vg[0], c1 = vg[1];
+    out.push(`Le variogramme de ${COMMODITIES[0].name.toLowerCase()} a une portée de ${Math.round(c0.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour ${COMMODITIES[1].name.toLowerCase()}, la portée apparente est de ${Math.round(c1.a * CELL_M)} m, mais ce type de minéralisation est étroit ou en couche mince : le variogramme peut surestimer la continuité dans la direction où elle est la plus courte.`);
   }
+  if (inp.est.anisotropy) out.push(`Anisotropie ajustée : continuité ${inp.est.anisotropy.toFixed(1)} fois plus longue à l'horizontale qu'à la verticale. ${inp.est.anisotropy > 6 ? 'C\'est la signature d\'une minéralisation stratiforme : une couche mince mais très étendue, que le krigeage ne reconstitue bien que si l\'anisotropie est prise en compte.' : 'La minéralisation est plutôt compacte, avec une continuité proche dans toutes les directions.'}`);
   if (a.tonnes[3] > 0) out.push(`${mt(a.tonnes[3])} de minerai réel n'ont pas été identifiés (${mm(a.missedValue)} de marge laissés). Ce sont des blocs hors des zones forées ou classés trop pauvres par le lissage du krigeage.`);
   if (a.tonnes[2] > 0) out.push(`${mt(a.tonnes[2])} ont été pris pour du minerai alors que le terrain réel ne paie pas (${mm(a.falseValue)} de marge réelle). Le krigeage lisse les teneurs : un filon étroit riche est étalé sur des blocs voisins pauvres.`);
   const worst = a.bias.map((b, i) => ({ ...b, r: b.tru >= COMMODITIES[i].cutoff * 0.3 ? b.est / b.tru - 1 : 0 })).sort((x, y) => Math.abs(y.r) - Math.abs(x.r))[0];
   if (worst && Math.abs(worst.r) > 0.1) out.push(`Biais sur ${worst.name.toLowerCase()} : ${worst.est.toFixed(2)} ${worst.unit} estimés contre ${worst.tru.toFixed(2)} ${worst.unit} réels dans les blocs retenus (${worst.r > 0 ? '+' : ''}${(100 * worst.r).toFixed(0)} %). ${worst.r > 0 ? 'La sélection des blocs favorables gonfle la teneur apparente : on retient les blocs que l\'estimation voit riches, dont certains le sont moins en réalité.' : 'Les teneurs ont été sous-estimées.'}`);
   if (a.types.length) {
-    out.push('Gisements présents dans ce monde, par marge réelle : ' + a.types.map((t) => `${TYPE_INFO[t.key].name} (${mt(t.tonnes)}, ${mm(t.margin)}, ${(100 * t.found / t.tonnes).toFixed(0)} % reconnu par tes forages)`).join(' ; ') + '.');
+    out.push('Gisements présents dans ce monde, par marge réelle : ' + a.types.map((t) => `${typeInfo(inp.world, t.key).name} (${mt(t.tonnes)}, ${mm(t.margin)}, ${(100 * t.found / t.tonnes).toFixed(0)} % reconnu par tes forages)`).join(' ; ') + '.');
   }
   out.push(`Contexte : ${w.env.label}. Coûts de forage x${w.env.drill.toFixed(2)}, capex x${w.env.capex.toFixed(2)}, exploitation x${w.env.opex.toFixed(2)}. ${w.env.veg > 0.6 ? 'La végétation dense masque l\'affleurement : la cartographie de surface seule est peu fiable, la géophysique et les sondages comptent davantage.' : w.env.veg < 0.1 ? 'Le sol est nu : l\'affleurement est lisible, la carte de surface est un outil de premier ordre.' : ''}`);
   return out;
@@ -287,7 +283,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
   function lecons() {
     const ul = document.createElement('div');
     ul.innerHTML = lessons(inp, a).map((l) => `<p class="lesson">${l}</p>`).join('') +
-      '<h3>Fiches gîtes</h3>' + Object.values(TYPE_INFO).map((t) => `<p class="lesson"><b>${t.name}</b><br>${t.lesson}</p>`).join('');
+      '<h3>Fiches gîtes</h3>' + [0, 1, 2, 3, ...(inp.world.province.placers ? ['placer' as const] : [])].map((k) => typeInfo(inp.world, k as TypeKey)).map((t) => `<p class="lesson"><b>${t.name}</b><br>${t.lesson}</p>`).join('');
     body.appendChild(ul);
   }
 

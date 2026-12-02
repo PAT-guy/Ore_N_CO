@@ -1,0 +1,148 @@
+import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
+import { mulberry32 } from '../rng';
+
+export type ProvinceId = 'arc' | 'layered' | 'mixte';
+
+export interface StratUnit { rock: number; min: number; max: number }
+
+export interface Province {
+  id: ProvinceId;
+  label: string;
+  summary: string;
+  commodities: Commodity[];
+  /** revenu net par unité de teneur et par tonne, avant multiplicateur de cours (prix x récupération) */
+  rev0: number[];
+  /** coefficients physiques par substance : densité, susceptibilité, chargeabilité */
+  phys: { dens: number[]; mag: number[]; ip: number[] };
+  /** géochimie des sols : amplitude, fond et unités des trois premières substances */
+  geochem: { A: number[]; bg: number[]; units: string[] };
+  /** substance exploitée en minerai de masse (fer) avec chemin de fer, ou -1 */
+  bulkSlot: number;
+  placers: boolean;
+  /** pile de dépôt de la plus récente à la plus ancienne et roche du socle */
+  strat: StratUnit[];
+  basement: number;
+  /** plis : amplitudes et basculement ; failles ; stocks et dykes */
+  fold: { a1: [number, number]; a2: [number, number]; tilt: [number, number]; L1: [number, number] };
+  faults: { n: [number, number]; throw: [number, number] };
+  stocks: [number, number];
+  /** altitude du toit de la pile avant érosion */
+  s0: number;
+  /** fiches pédagogiques par substance */
+  types: { name: string; lesson: string }[];
+  placerLesson: string;
+  history: { deposit: (n: number, m: number) => string };
+}
+
+const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number]): Commodity => ({ key, name, unit, factor, cutoff, color });
+
+const MIXTE_STRAT: StratUnit[] = [
+  { rock: Rock.Sandstone, min: 9, max: 13 },
+  { rock: Rock.Shale, min: 5, max: 8 },
+  { rock: Rock.Limestone, min: 8, max: 12 },
+  { rock: Rock.Sandstone, min: 6, max: 9 },
+  { rock: Rock.Volcanics, min: 9, max: 14 },
+  { rock: Rock.CarbShale, min: 4, max: 6 },
+  { rock: Rock.Limestone, min: 6, max: 9 },
+  { rock: Rock.Iron, min: 4, max: 6 },
+];
+
+const ARC_STRAT: StratUnit[] = [
+  { rock: Rock.Volcanics, min: 10, max: 14 },
+  { rock: Rock.Sandstone, min: 5, max: 8 },
+  { rock: Rock.Limestone, min: 8, max: 12 },
+  { rock: Rock.Volcanics, min: 9, max: 13 },
+  { rock: Rock.Limestone, min: 6, max: 9 },
+  { rock: Rock.Volcanics, min: 8, max: 12 },
+];
+
+/** Intrusion litée du haut vers le bas : zone supérieure, principale, critique (avec le récif PGE au toit), chromitite, zone critique basse, zone inférieure. */
+export const LAYERED_STRAT: StratUnit[] = [
+  { rock: Rock.Anorthosite, min: 7, max: 10 },
+  { rock: Rock.Gabbro, min: 10, max: 14 },
+  { rock: Rock.Pyroxenite, min: 6, max: 9 },
+  { rock: Rock.Chromitite, min: 1, max: 2 },
+  { rock: Rock.Pyroxenite, min: 4, max: 6 },
+  { rock: Rock.Peridotite, min: 8, max: 12 },
+];
+
+const CU_COM = C('cu', 'Cuivre', '%', 3, 0.3, [255, 140, 40]);
+const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]);
+const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255]);
+const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70]);
+
+export const PROVINCES: Record<ProvinceId, Province> = {
+  mixte: {
+    id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
+    commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
+    rev0: [0.85 * 90, 0.75 * 74, 0.48 * 27, 0.9 * 1.5],
+    phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
+    geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
+    bulkSlot: 3, placers: true, strat: MIXTE_STRAT, basement: Rock.Schist,
+    fold: { a1: [8, 13], a2: [2, 5], tilt: [-0.05, 0.05], L1: [70, 110] },
+    faults: { n: [2, 4], throw: [3, 8] }, stocks: [1, 2], s0: 66,
+    types: [
+      { name: 'Cuivre : porphyre et skarn', lesson: "Le cuivre se concentre en coquille autour du toit d'un stock granitique et dans les calcaires de contact (skarn). Indices : stock circulaire, auréole de cornéenne ou de skarn, anneau de polarisation provoquée. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
+      { name: 'Or orogénique sur failles', lesson: "L'or est piégé dans des filons étroits sur des failles à fort pendage, en lentilles irrégulières. Un forage qui rate le plan d'une dizaine de mètres passe à côté : il faut recouper la faille avec des forages bien orientés." },
+      { name: 'Plomb et zinc stratiformes', lesson: "Le Pb-Zn est lié à une couche d'argilite carbonée : continuité latérale forte. Le graphite de la même argilite donne aussi une anomalie de polarisation provoquée, sans minerai." },
+      { name: 'Fer : formation ferrifère', lesson: "Couche dense et magnétique, enrichie près de la surface par lessivage de la silice. Minerai de masse : faible marge, gros tonnages, chemin de fer." },
+    ],
+    placerLesson: "L'or détritique est transporté par les cours d'eau et se dépose dans les alluvions en aval des sources.",
+    history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${m} m.` },
+  },
+  arc: {
+    id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
+    commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255]), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70])],
+    rev0: [0.85 * 90, 0.75 * 74, 0.48 * 27, 0.9 * 1.5],
+    phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
+    geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
+    bulkSlot: 3, placers: true, strat: ARC_STRAT, basement: Rock.Schist,
+    fold: { a1: [3, 6], a2: [1, 3], tilt: [-0.04, 0.04], L1: [90, 140] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [2, 3], s0: 66,
+    types: [
+      { name: 'Cuivre : porphyre et skarn', lesson: "Un porphyre cuprifère se forme au toit d'un pluton : les fluides magmatiques fracturent la roche et déposent des sulfures en coquille autour du cœur stérile. Là où le pluton touche un calcaire, un skarn se forme, riche en cuivre et en magnétite. Indices : stock circulaire, auréole de cornéenne, anneau de polarisation provoquée, magnétisme au contact. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
+      { name: 'Or épithermal et porphyrique', lesson: "L'or épithermal se dépose près de la surface, dans les veines et failles des volcanites, à faible profondeur : c'est le haut du système magmatique. L'or porphyrique accompagne le cuivre. Les teneurs sont irrégulières, en lentilles, et le filon est étroit : il faut recouper la structure." },
+      { name: 'Zinc et plomb de skarn distal', lesson: "À distance du pluton, les fluides plus froids déposent zinc et plomb dans les calcaires. C'est la zonation classique d'un système magmatique : cuivre au centre, zinc-plomb en périphérie." },
+      { name: 'Fer : skarn à magnétite', lesson: "La magnétite du skarn est dense et magnétique : le magnétisme la cartographie bien. Minerai de masse à faible marge, il exige le chemin de fer et de gros tonnages." },
+    ],
+    placerLesson: "L'or détritique des filons épithermaux est transporté par les cours d'eau vers les alluvions. Suivre le réseau hydrographique vers l'aval.",
+    history: { deposit: (n, m) => `Dépôt : arc volcanique, ${n} unités de volcanites, tufs et calcaires sur socle schisteux, épaisseur ${m} m.` },
+  },
+  layered: {
+    id: 'layered', label: 'Intrusion litée (orthomagmatique)', summary: 'Complexe mafique-ultramafique à litage magmatique incliné : récif à platinoïdes, chromitite et sulfures de Ni-Cu à la base.',
+    commodities: [
+      C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140]),
+      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245]),
+      C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40]),
+      C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200]),
+    ],
+    rev0: [0.8 * 140, 0.75 * 26, 0.85 * 90, 0.9 * 2.8],
+    phys: { dens: [0.5, 0, 0.15, 1.2], mag: [0.2, 0, 0.1, 0.5], ip: [0.9, 0.2, 0.7, 0] },
+    geochem: { A: [700, 300, 900], bg: [60, 3, 40], units: ['ppm', 'ppb', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: LAYERED_STRAT, basement: Rock.Schist,
+    fold: { a1: [1.5, 3], a2: [0.5, 1.5], tilt: [0.12, 0.2], L1: [110, 160] },
+    faults: { n: [1, 3], throw: [1.5, 4] }, stocks: [0, 0], s0: 60,
+    types: [
+      { name: 'Nickel-cuivre sulfuré de base', lesson: "Quand un magma mafique contamine la roche encaissante, une goutte de sulfure immiscible se sépare, capte le nickel, le cuivre et les platinoïdes, et coule vers le plancher de l'intrusion. Les amas se piègent dans les dépressions et embayments du contact de base. Géophysique : les sulfures massifs sont très chargeables (polarisation provoquée) et magnétiques si pyrrhotine." },
+      { name: 'Récif à platinoïdes', lesson: "Un récif est une couche très mince, très continue, riche en platinoïdes, au toit de la zone critique (type Merensky). Les teneurs sont élevées mais l'épaisseur est faible : l'exploitation est étroite, donc coûteuse par tonne. La continuité latérale est excellente, ce qui rend l'estimation facile le long du litage et difficile en travers." },
+      { name: 'Cuivre associé aux sulfures', lesson: "Le cuivre accompagne le nickel dans les sulfures magmatiques : il est un sous-produit du minerai de nickel, avec les platinoïdes." },
+      { name: 'Chromitite (type UG2)', lesson: "La chromitite se forme par cristallisation précoce de chromite qui s'accumule en couches très denses. Elle est extrêmement dense et magnétique : gravimétrie et magnétisme la repèrent. Sa continuité est kilométrique, seule son épaisseur limite le tonnage." },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Mise en place : intrusion litée de ${n} zones cumulatives (péridotite, pyroxénite, chromitite, gabbro, anorthosite) sur socle schisteux, épaisseur ${m} m.` },
+  },
+};
+
+export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte'];
+
+/** Province tirée de la graine entre les deux provinces magmatiques, sauf si imposée. */
+export function provinceFor(seed: number, forced?: ProvinceId): Province {
+  if (forced) return PROVINCES[forced];
+  return PROVINCES[mulberry32(seed * 211 + 17)() < 0.5 ? 'arc' : 'layered'];
+}
+
+/** Active les définitions de substances de la province (état global pour l'interface). */
+export function activateProvince(p: Province) {
+  applyCommodities(p.commodities);
+  void COMMODITIES;
+}

@@ -2,6 +2,7 @@ import { COMMODITIES } from './geology/rocks';
 import { CELL_M, idx, NX, NY, NZ, type World } from './geology/engine';
 import type { Hole } from './drill';
 import type { EnvContext } from './geology/environment';
+import type { Province } from './geology/province';
 import { mulberry32 } from './rng';
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
@@ -22,6 +23,8 @@ export interface Econ {
   capexFixed: number;
   capexPerT: number;
   npvFactor: number;
+  /** substance de masse (fer) qui exige le chemin de fer, -1 si aucune */
+  bulkSlot: number;
   /** multiplicateurs liés à l'environnement */
   envCapex: number;
   envOpex: number;
@@ -31,12 +34,13 @@ export interface Econ {
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
-export function makeEcon(seed: number, env: EnvContext): Econ {
+export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
   const r = mulberry32(seed * 31 + 7);
   const mult = [0, 1, 2, 3].map(() => 0.8 + 0.5 * r());
   return {
     mult,
-    rev: [0.85 * 90 * mult[0], 0.75 * 74 * mult[1], 0.48 * 27 * mult[2], 0.9 * 1.5 * mult[3]],
+    rev: prov.rev0.map((r, i) => r * mult[i]),
+    bulkSlot: prov.bulkSlot,
     baseCost: 85,
     depthCost: 0.15,
     capexFixed: 150e6,
@@ -63,6 +67,8 @@ export interface BlockModel {
   variogram?: Variogram;
   /** variogrammes par substance (cuivre, or, plomb + zinc, fer) */
   variograms?: Variogram[];
+  /** anisotropie géométrique ajustée (horizontal sur vertical) */
+  anisotropy?: number;
   econ: Econ;
   /** plan de filon aurifère ajusté sur les forages, s'il existe */
   goldPlane?: Plane;
@@ -71,7 +77,7 @@ export interface BlockModel {
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
 const emptyModel = (w: World): BlockModel => ({
-  econ: makeEcon(w.seed, w.env),
+  econ: makeEcon(w.seed, w.env, w.province),
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),
@@ -189,7 +195,8 @@ export function summarize(m: BlockModel): Summary {
 // ---------------------------------------------------------------- krigeage
 
 interface Sample { x: number; y: number; z: number; h: number; g: number[]; comp: number }
-const VANISO = 1.5; // la continuité verticale est plus courte que l'horizontale
+/** rapport de continuité horizontale sur verticale, estimé sur les forages (1,5 par défaut) */
+let vaniso = 1.5;
 
 function collectSamples(w: World, holes: Hole[]): Sample[] {
   const out: Sample[] = [];
@@ -203,11 +210,52 @@ function collectSamples(w: World, holes: Hole[]): Sample[] {
   return out;
 }
 
-const dist = (a: Sample, x: number, y: number, z: number) => Math.hypot(a.x - x, a.y - y, (a.z - z) * VANISO);
+const dist = (a: Sample, x: number, y: number, z: number) => Math.hypot(a.x - x, a.y - y, (a.z - z) * vaniso);
 
 const gamma = (v: Variogram, h: number) => (h <= 0 ? 0 : v.c0 + v.c * (1 - Math.exp((-3 * h) / v.a)));
 
 const attr = (s: Sample, a: number) => (a < 4 ? s.g[a] : s.comp);
+
+/** Portée d'un modèle exponentiel avec pépite ajusté sur un variogramme expérimental. */
+function fitRange(sum: Float64Array, cnt: Float64Array, width: number, variance: number): number {
+  let best = 8, bestErr = Infinity;
+  for (const nug of [0, 0.1, 0.3, 0.5])
+    for (let r = 1; r <= 60; r += 1) {
+      let err = 0;
+      for (let k = 0; k < cnt.length; k++) {
+        if (!cnt[k]) continue;
+        const h = (k + 0.5) * width;
+        err += cnt[k] * (sum[k] / cnt[k] - (nug * variance + (1 - nug) * variance * (1 - Math.exp((-3 * h) / r)))) ** 2;
+      }
+      if (err < bestErr) { bestErr = err; best = r; }
+    }
+  return best;
+}
+
+/**
+ * Anisotropie géométrique : rapport des portées horizontale et verticale de la teneur composite.
+ * Les gisements stratiformes ont une continuité latérale très supérieure à la continuité verticale.
+ */
+export function fitAnisotropy(samples: Sample[]): number {
+  const sub = samples.filter((_, i) => i % 2 === 0);
+  const nv = 12, nh = 14;
+  const sv = new Float64Array(nv), cv = new Float64Array(nv), sh = new Float64Array(nh), ch = new Float64Array(nh);
+  let mean = 0;
+  for (const q of sub) mean += q.comp / (sub.length || 1);
+  let variance = 0;
+  for (const q of sub) variance += (q.comp - mean) ** 2 / (sub.length || 1);
+  for (let i = 0; i < sub.length; i++)
+    for (let j = i + 1; j < sub.length; j++) {
+      const dh = Math.hypot(sub[i].x - sub[j].x, sub[i].y - sub[j].y), dz = Math.abs(sub[i].z - sub[j].z);
+      const g = 0.5 * (sub[i].comp - sub[j].comp) ** 2;
+      if (dh < 0.6 && dz >= 1 && dz < nv + 1) { sv[dz - 1] += g; cv[dz - 1]++; }
+      else if (dz <= 1 && dh >= 1 && dh < nh * 2) { const k = Math.floor(dh / 2); sh[k] += g; ch[k]++; }
+    }
+  const nV = cv.reduce((a, b) => a + b, 0), nH = ch.reduce((a, b) => a + b, 0);
+  if (nV < 30 || nH < 30 || variance < 1e-6) return 1.5;
+  const av = fitRange(sv, cv, 1, variance), ah = fitRange(sh, ch, 2, variance);
+  return Math.max(1, Math.min(25, ah / av));
+}
 
 /** Variogrammes expérimentaux (quatre substances puis composite) calculés en une passe, puis modèles exponentiels avec pépite. */
 export function fitVariograms(samples: Sample[]): Variogram[] {
@@ -285,7 +333,7 @@ function planeMetric(pl: Plane): Metric {
   return (ax, ay, az, bx, by, bz) => {
     const dx = ax - bx, dy = ay - by, dz = az - bz;
     // hors de la bande du plan, retour à la métrique isotrope
-    if (distToPlane(pl, ax, ay, az) > PLANE_BAND || distToPlane(pl, bx, by, bz) > PLANE_BAND) return Math.hypot(dx, dy, dz * VANISO);
+    if (distToPlane(pl, ax, ay, az) > PLANE_BAND || distToPlane(pl, bx, by, bz) > PLANE_BAND) return Math.hypot(dx, dy, dz * vaniso);
     const dn = dx * pl.n[0] + dy * pl.n[1] + dz * pl.n[2];
     const dp2 = Math.max(0, dx * dx + dy * dy + dz * dz - dn * dn);
     return Math.sqrt(dp2 + (PLANE_NORMAL_SCALE * dn) ** 2);
@@ -338,6 +386,8 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true, anis
   geometry(w, m);
   if (!holes.length) return m;
   const samples = collectSamples(w, holes);
+  vaniso = fitAnisotropy(samples);
+  m.anisotropy = vaniso;
   const vgs = fitVariograms(samples);
   const vg = vgs[4];
   m.variogram = vg;
@@ -369,7 +419,7 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true, anis
         }
         const n = use.length;
         if (n < 3) continue;
-        const isoMetric: Metric = (ax, ay, az, bx, by, bz) => Math.hypot(ax - bx, ay - by, (az - bz) * VANISO);
+        const isoMetric: Metric = (ax, ay, az, bx, by, bz) => Math.hypot(ax - bx, ay - by, (az - bz) * vaniso);
         const krige = (list: { s: Sample; d: number }[], v: Variogram, metric: Metric): { sol: Float64Array; variance: number } | null => {
           const n = list.length;
           const A = new Float64Array((n + 1) * (n + 1)), rhs = new Float64Array(n + 1);

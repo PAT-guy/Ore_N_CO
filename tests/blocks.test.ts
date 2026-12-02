@@ -3,7 +3,7 @@ import { generateWorld, NX, NY } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
 import { estimateIdw, estimateModel, summarize, trueModel, CAT_NONE } from '../src/blocks';
 
-const w = generateWorld(1);
+const w = generateWorld(1, undefined, 'mixte');
 
 const corr = (est: ReturnType<typeof estimateModel>, tru: ReturnType<typeof trueModel>, ref: ReturnType<typeof estimateModel>) => {
   let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0, n = 0;

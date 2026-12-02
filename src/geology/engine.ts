@@ -2,6 +2,7 @@ import { mulberry32, range, type Rng } from '../rng';
 import { Noise, smoothstep } from '../noise';
 import { Rock, ROCK_INFO } from './rocks';
 import { contextFor, type ContextId, type EnvContext } from './environment';
+import { activateProvince, provinceFor, type Province, type ProvinceId } from './province';
 import { hydrology, type Hydro } from './hydro';
 
 export const NX = 160;
@@ -48,21 +49,10 @@ export interface World {
   veg: Uint8Array;
   /** intensité du réseau hydrographique, 0 (aucun) à 255 (fleuve) */
   river: Uint8Array;
+  province: Province;
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
-
-interface StratUnit { rock: number; min: number; max: number }
-const STRATIGRAPHY: StratUnit[] = [
-  { rock: Rock.Sandstone, min: 9, max: 13 },
-  { rock: Rock.Shale, min: 5, max: 8 },
-  { rock: Rock.Limestone, min: 8, max: 12 },
-  { rock: Rock.Sandstone, min: 6, max: 9 },
-  { rock: Rock.Volcanics, min: 9, max: 14 },
-  { rock: Rock.CarbShale, min: 4, max: 6 },
-  { rock: Rock.Limestone, min: 6, max: 9 },
-  { rock: Rock.Iron, min: 4, max: 6 },
-];
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 
@@ -95,7 +85,7 @@ function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noi
 }
 
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
-const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1];
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1];
 
 function surfaceHardness(w: World): Float32Array {
   const raw = new Float32Array(NX * NY);
@@ -119,15 +109,17 @@ function surfaceHardness(w: World): Float32Array {
 }
 
 /** Deux passes : la première donne la géologie de surface, la seconde sculpte le relief selon la dureté. */
-export function generateWorld(seed: number, forced?: ContextId): World {
+export function generateWorld(seed: number, forced?: ContextId, forcedProvince?: ProvinceId): World {
   const env = contextFor(seed, forced);
-  const first = build(seed, env);
-  const w = build(seed, env, surfaceHardness(first));
+  const prov = provinceFor(seed, forcedProvince);
+  activateProvince(prov);
+  const first = build(seed, env, prov);
+  const w = build(seed, env, prov, surfaceHardness(first));
   w.history.push('Érosion différentielle : crêtes sur les roches dures (granite, cornéenne, volcanites), dépressions sur argilites et calcaires tendres.');
   return w;
 }
 
-function build(seed: number, env: EnvContext, hard?: Float32Array): World {
+function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Array): World {
   const rng: Rng = mulberry32(seed * 7919 + 13);
   const nTopo = new Noise(seed + 101);
   const nWarp = new Noise(seed + 202);
@@ -139,27 +131,25 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
   const tops: number[] = []; // profondeur cumulée de la base de chaque unité
   let acc = 0;
   const thick: number[] = [];
-  for (const u of STRATIGRAPHY) {
+  for (const u of prov.strat) {
     const t = Math.round(range(rng, u.min, u.max));
     acc += t;
     tops.push(acc);
     thick.push(t);
   }
   const pileThickness = acc;
-  const S0 = 66 + Math.round(range(rng, -3, 5));
-  history.push(
-    `Dépôt : ${STRATIGRAPHY.length} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${pileThickness * CELL_M} m.`,
-  );
+  const S0 = prov.s0 + Math.round(range(rng, -3, 5));
+  history.push(prov.history.deposit(prov.strat.length, pileThickness * CELL_M));
 
   // ---- 2. Plissement ---------------------------------------------------
   const foldAz = range(rng, 0, Math.PI);
-  const foldL1 = range(rng, 70, 110);
-  const foldA1 = range(rng, 8, 13);
+  const foldL1 = range(rng, prov.fold.L1[0], prov.fold.L1[1]);
+  const foldA1 = range(rng, prov.fold.a1[0], prov.fold.a1[1]);
   const foldL2 = range(rng, 60, 90);
-  const foldA2 = range(rng, 2, 5);
+  const foldA2 = range(rng, prov.fold.a2[0], prov.fold.a2[1]);
   const foldPh1 = range(rng, 0, Math.PI * 2);
   const foldPh2 = range(rng, 0, Math.PI * 2);
-  const tilt = range(rng, -0.05, 0.05);
+  const tilt = range(rng, prov.fold.tilt[0], prov.fold.tilt[1]);
   const ca = Math.cos(foldAz), sa = Math.sin(foldAz);
   history.push(
     `Plissement : axes N${deg(foldAz)}°, longueur d'onde ${Math.round(foldL1 * CELL_M)} m, amplitude ${Math.round(foldA1 * CELL_M)} m, plis croisés secondaires.`,
@@ -177,7 +167,7 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
 
   // ---- 3. Failles ------------------------------------------------------
   const faults: Fault[] = [];
-  const nFaults = 2 + Math.floor(rng() * 3);
+  const nFaults = prov.faults.n[0] + Math.floor(rng() * (prov.faults.n[1] - prov.faults.n[0] + 1));
   const mainAz = foldAz + Math.PI / 2 + range(rng, -0.5, 0.5);
   for (let i = 0; i < nFaults; i++) {
     const az = i === 0 ? mainAz : mainAz + range(rng, -1.0, 1.0);
@@ -189,7 +179,7 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
       nx: hx * Math.sin(dip), ny: hy * Math.sin(dip), nz: Math.cos(dip),
       sx, sy,
       halfLen: range(rng, 45, 85),
-      throw: range(rng, 3, 8) * (rng() < 0.85 ? 1 : -1),
+      throw: range(rng, prov.faults.throw[0], prov.faults.throw[1]) * (rng() < 0.85 ? 1 : -1),
       seed: Math.floor(rng() * 1e6),
     };
     faults.push(f);
@@ -200,7 +190,7 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
 
   // ---- 4. Intrusions ---------------------------------------------------
   const stocks: Stock[] = [];
-  const nStocks = 1 + Math.floor(rng() * 2);
+  const nStocks = prov.stocks[0] + Math.floor(rng() * (prov.stocks[1] - prov.stocks[0] + 1));
   for (let i = 0; i < nStocks; i++) {
     const rx = range(rng, 9, 17), ry = range(rng, 9, 17), rz = range(rng, 28, 40);
     const top = range(rng, 34, 50);
@@ -310,7 +300,7 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
       }
     flood = out;
   }
-  const alluArr = Float32Array.from(flood, (f) => Math.min(4, env.allu * 11 * f));
+  const alluArr = Float32Array.from(flood, (f) => Math.min(4, env.allu * 7 * f));
   // végétation : base du contexte, modulée par le bruit et l'humidité près des cours d'eau
   const veg = new Uint8Array(NX * NY);
   for (let y = 0; y < NY; y++)
@@ -326,10 +316,14 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
   const grade = [0, 1, 2, 3].map(() => new Uint8Array(NX * NY * NZ));
   const topZ = new Uint8Array(NX * NY);
 
+  const stratIdx = (depth: number): number => {
+    if (depth <= 0) return 0;
+    for (let i = 0; i < tops.length; i++) if (depth < tops[i]) return i;
+    return -1;
+  };
   const stratAt = (depth: number): number => {
-    if (depth <= 0) return STRATIGRAPHY[0].rock;
-    for (let i = 0; i < tops.length; i++) if (depth < tops[i]) return STRATIGRAPHY[i].rock;
-    return Rock.Schist;
+    const i = stratIdx(depth);
+    return i < 0 ? prov.basement : prov.strat[i].rock;
   };
   const aureole = 7;
 
@@ -416,8 +410,31 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
           const n2 = nMin.fbm(x * 0.12, y * 0.12, z * 0.12 + 50, 3);
           cu += 0.6 * smoothstep(0.35, 0.6, n2);
           pz += 0.55 * smoothstep(0.4, 0.65, 1 - n2);
+          if (prov.id === 'arc') fe += 0.78 * smoothstep(0.45, 0.68, nMin.fbm(x * 0.1, y * 0.1, z * 0.1 + 200, 3));
         }
-        if (faultAu > 0 && ROCK_INFO[r].competent) au += 0.6 * faultAu;
+        if (prov.id === 'layered') {
+          // slots : 0 nickel (var cu), 1 platinoïdes (var au), 2 cuivre (var pz), 3 chromite (var fe)
+          const dep = S0 - zz;
+          const ui = stratIdx(dep);
+          if (ui >= 0) {
+            const dTop = dep - (ui > 0 ? tops[ui - 1] : 0);
+            const dFloor = tops[tops.length - 1] - dep;
+            const lat = 0.6 + 0.4 * nMin.fbm(x / 40, y / 40, 5, 2);
+            if (ui === 2 && dTop < 1.5) { au += 0.34 * lat * (1 - dTop / 2); pz += 0.12 * lat; cu += 0.07 * lat; }
+            if (ui === 3) { fe += 0.84 + 0.12 * nMin.value(x * 0.1, y * 0.1, z * 0.3); au += 0.1 * lat; }
+            if ((ui === 4 || ui === 5) && dFloor < 8) {
+              const pod = smoothstep(0.5, 0.72, nMin.fbm(x / 16, y / 16, 3, 3)) * Math.exp(-Math.max(0, dFloor) / 3.5);
+              cu += 0.85 * pod; pz += 0.5 * pod; au += 0.18 * pod;
+            }
+            if (ui === 5) cu += 0.08 + 0.05 * nMin.value(x * 0.2, y * 0.2, z * 0.2);
+          }
+        }
+        if (faultAu > 0 && ROCK_INFO[r].competent) {
+          if (prov.id === 'arc') {
+            // épithermal : veines peu profondes dans les volcanites et porphyres
+            if ((r === Rock.Volcanics || r === Rock.Porphyry) && h - z < 18) au += 0.85 * faultAu * (1 - (h - z) / 22);
+          } else au += 0.6 * faultAu;
+        }
         if (r === Rock.CarbShale) {
           let m = smoothstep(0.5, 0.65, nSedex.fbm(x / 28, y / 28, 0, 3));
           if (minFaultDist < 10) m = Math.max(m, 0.6 * (1 - minFaultDist / 10));
@@ -431,7 +448,7 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
         }
 
         // oxydation et enrichissement supergène du cuivre
-        if (cu > 0) {
+        if (cu > 0 && prov.id !== 'layered') {
           if (z > wt) cu *= 0.35;
           else if (z > wt - 5) cu *= 1.7;
         }
@@ -443,9 +460,9 @@ function build(seed: number, env: EnvContext, hard?: Float32Array): World {
     }
   }
 
-  addPlacers(rock, grade, topZ, nMin, hydro);
+  if (prov.placers) addPlacers(rock, grade, topZ, nMin, hydro);
   history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river };
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

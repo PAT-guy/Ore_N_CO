@@ -4,7 +4,7 @@ import { drillHole } from '../src/drill';
 import { estimateModel, trueModel } from '../src/blocks';
 import { forecast, realize, pricePath, potential, realRisk, type Plan } from '../src/mine';
 
-const w = generateWorld(1);
+const w = generateWorld(1, undefined, 'mixte');
 const holes = [];
 for (let y = 55; y <= 79; y += 6) for (let x = 48; x <= 72; x += 6) holes.push(drillHole(w, holes.length + 1, x, y, 72));
 const est = estimateModel(w, holes);

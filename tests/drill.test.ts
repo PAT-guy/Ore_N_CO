@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole, holeCost } from '../src/drill';
 
-const w = generateWorld(1);
+const w = generateWorld(1, undefined, 'mixte');
 
 describe('forage', () => {
   it('le coût dépend de la roche traversée', () => {

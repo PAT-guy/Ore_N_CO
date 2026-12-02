@@ -17,6 +17,11 @@ const PROPS: [number, number, number][] = [
   [2.8, 0.1, 0.06], // cornéenne
   [3.5, 0.9, 0.1], // formation ferrifère
   [2.6, 0.04, 0.45], // argilite carbonée : graphite, faux positif PP classique
+  [3.2, 0.5, 0.03], // péridotite (serpentinisée : magnétite)
+  [3.3, 0.3, 0.03], // pyroxénite
+  [2.95, 0.15, 0.03], // gabbro
+  [2.75, 0.02, 0.02], // anorthosite
+  [4.3, 0.4, 0.05], // chromitite
 ];
 void Rock;
 
@@ -88,10 +93,12 @@ export function surveyField(w: World, kind: SurveyKind): Float32Array {
 
 function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number): number {
   const [dens, susc, chg] = PROPS[r];
-  const cu = w.grade[0][i] / 255, au = w.grade[1][i] / 255, pz = w.grade[2][i] / 255, fe = w.grade[3][i] / 255;
-  if (kind === 'grav') return dens + 0.6 * fe + 0.15 * (cu + pz) - 2.67;
-  if (kind === 'mag') return Math.max(0, susc + 0.9 * fe + 0.15 * cu - 0.1 * (cu > 0.3 ? cu : 0));
-  return chg + 0.8 * cu + 0.7 * pz + 0.2 * au;
+  const g = [0, 1, 2, 3].map((k) => w.grade[k][i] / 255);
+  const ph = w.province.phys;
+  const sum = (coef: number[]) => g.reduce((acc, v, k) => acc + coef[k] * v, 0);
+  if (kind === 'grav') return dens + sum(ph.dens) - 2.67;
+  if (kind === 'mag') return Math.max(0, susc + sum(ph.mag));
+  return chg + sum(ph.ip);
 }
 
 function compute(w: World, kind: SurveyKind): Float32Array {
@@ -161,6 +168,16 @@ function compute(w: World, kind: SurveyKind): Float32Array {
       col[c] = s;
     }
   const b = gaussBlur(col, 2);
-  const A = [500, 400, 1500][e], bg = [25, 2, 80][e];
+  const A = w.province.geochem.A[e], bg = w.province.geochem.bg[e];
   return b.map((v, i) => (bg + v * A * 0.35) * (0.75 + 0.5 * noise.value((i % NX) / 1.5, Math.floor(i / NX) / 1.5, 20 + e)));
+}
+
+/** Adapte les libellés et unités des levés géochimiques aux substances de la province. */
+export function relabelSurveys(w: World) {
+  [0, 1, 2].forEach((e) => {
+    const d = SURVEYS.find((x) => x.kind === (`gc${e}` as SurveyKind));
+    if (!d) return;
+    d.label = `Géochimie des sols, ${w.province.commodities[e].name.toLowerCase()}`;
+    d.unit = w.province.geochem.units[e];
+  });
 }

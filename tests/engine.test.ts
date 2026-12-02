@@ -5,16 +5,16 @@ import { Rock } from '../src/geology/rocks';
 const sameArr = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 describe('moteur géologique', () => {
-  const w = generateWorld(1);
+  const w = generateWorld(1, undefined, 'mixte');
 
   it('est déterministe pour une graine donnée', () => {
-    const w2 = generateWorld(1);
+    const w2 = generateWorld(1, undefined, 'mixte');
     expect(sameArr(w2.rock, w.rock)).toBe(true);
     expect(sameArr(w2.grade[0], w.grade[0])).toBe(true);
   });
 
   it('varie selon la graine', () => {
-    const w2 = generateWorld(2);
+    const w2 = generateWorld(2, undefined, 'mixte');
     expect(sameArr(w2.rock, w.rock)).toBe(false);
   });
 

@@ -1,6 +1,7 @@
 export const Rock = {
   Air: 0, Alluvium: 1, Sandstone: 2, Shale: 3, Limestone: 4, Volcanics: 5, Schist: 6,
   Granite: 7, Porphyry: 8, Skarn: 9, Hornfels: 10, Iron: 11, CarbShale: 12,
+  Peridotite: 13, Pyroxenite: 14, Gabbro: 15, Anorthosite: 16, Chromitite: 17,
 } as const;
 
 export interface RockInfo { name: string; color: [number, number, number]; competent: boolean }
@@ -19,10 +20,15 @@ export const ROCK_INFO: RockInfo[] = [
   { name: 'Cornéenne', color: [70, 70, 75], competent: true },
   { name: 'Formation ferrifère', color: [120, 40, 40], competent: true },
   { name: 'Argilite carbonée', color: [50, 55, 50], competent: false },
+  { name: 'Péridotite', color: [70, 105, 65], competent: true },
+  { name: 'Pyroxénite', color: [45, 70, 60], competent: true },
+  { name: 'Gabbro', color: [105, 110, 118], competent: true },
+  { name: 'Anorthosite', color: [236, 236, 242], competent: true },
+  { name: 'Chromitite', color: [22, 22, 32], competent: true },
 ];
 
 export interface Commodity {
-  key: 'cu' | 'au' | 'pz' | 'fe';
+  key: string;
   name: string;
   unit: string;
   /** teneur réelle = valeur stockée (0..1) * factor */
@@ -38,3 +44,8 @@ export const COMMODITIES: Commodity[] = [
   { key: 'pz', name: 'Plomb + zinc', unit: '%', factor: 14, cutoff: 3, color: [60, 170, 255] },
   { key: 'fe', name: 'Fer', unit: '%', factor: 68, cutoff: 50, color: [235, 70, 70] },
 ];
+
+/** Remplace en place la définition des quatre substances (propres à la province du monde en cours). */
+export function applyCommodities(list: Commodity[]) {
+  list.forEach((c, i) => Object.assign(COMMODITIES[i], c));
+}

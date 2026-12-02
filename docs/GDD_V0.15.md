@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.14
+# Ore N Co : document de conception V0.15
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,15 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Provinces magmatiques (V0.15)
+Le monde est maintenant une province géologique cohérente, tirée de la graine entre deux provinces magmatiques (ou imposée dans l'interface). La province « mixte » de l'ancien moteur reste disponible pour comparaison.
+Arc magmatique (magmato-hydrothermal) : pile de volcanites, tufs et calcaires faiblement plissée, deux à trois stocks avec dykes, porphyre cuprifère au toit des plutons, skarn Cu-Zn-Fe au contact des calcaires (zinc-plomb distal, magnétite), or épithermal limité aux volcanites et porphyres à moins de 180 m de la surface. Pas d'argilite carbonée ni de formation ferrifère sédimentaire.
+Intrusion litée (orthomagmatique) : cumulats du haut vers le bas anorthosite, gabbro, pyroxénite (avec un récif à platinoïdes de type Merensky à son toit), chromitite (type UG2), pyroxénite, péridotite, sur socle schisteux ; basculement de 7 à 11 degrés pour que le litage affleure en bandes. Substances : nickel, platinoïdes, cuivre associé, chromite. Sulfures de Ni-Cu-EGP en amas à la base, aux embayments du contact avec le plancher.
+Les quatre substances, leurs unités, seuils, prix de référence, coefficients de densité, de susceptibilité et de chargeabilité, la géochimie des sols et les fiches pédagogiques sont définis par province. Les cinq nouvelles roches (péridotite, pyroxénite, gabbro, anorthosite, chromitite) ont leurs propriétés physiques et leur coût de forage.
+Anisotropie géométrique ajustée sur les forages : rapport des portées horizontale et verticale de la teneur composite, qui remplace le facteur fixe de 1,5. Mesure : 18 dans l'intrusion litée, 2,3 dans l'arc, 1,6 dans la province mixte. Sans cet ajustement, aucun bloc de l'intrusion litée n'atteignait la catégorie indiquée (le variogramme composite voyait des couches minces et concluait à une faible continuité) ; avec, 24 Mt sont indiqués avec 36 forages.
+Calibrage : sur 6 graines, meilleure VAN souterraine avec connaissance parfaite entre 150 et 900 M$ (arc) et entre 190 et 1 560 M$ (litée).
+Limites : l'état des substances est global à la page (une seule province active à la fois), les couches de l'intrusion litée sont épaisses de 10 à 20 m à cause de la taille de cellule (un vrai récif fait environ 1 m), les récifs sont modélisés comme des couches continues sans rejet magmatique ni potholes, aucun placer dans l'intrusion litée.
+
 ## Débriefing pédagogique (V0.14)
 Après l'exploitation ou l'abandon, un écran en quatre onglets s'ouvre (et reste accessible par un bouton).
 Bilan : cascade qui décompose l'écart entre prévision et résultat en quatre marches (vraies teneurs, vrais cours, aléas d'exploitation), calculée en rejouant la même simulation avec des entrées de plus en plus réelles. La dernière marche égale le résultat réel (testé).
@@ -93,7 +102,7 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.15 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) et provinces géologiques cohérentes.
-V0.16 : saisons et météo, permis et impact environnemental chiffrés.
-V0.17 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
+V0.16 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) (les provinces cohérentes sont faites).
+V0.17 : saisons et météo, permis et impact environnemental chiffrés.
+V0.18 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
 Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage de fosse, classement partagé des scores.

@@ -23,6 +23,7 @@
           <h2>Monde</h2>
           <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label>
           <button id="regen">Générer</button><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
+          <div class="row"><label>Province <select id="prov"><option value="">Selon la graine (magmatique)</option><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="mixte">Mixte (historique)</option></select></label></div>
           <div class="row"><label>Contexte <select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label></div>
           <div id="envInfo" class="hint"></div>
           <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
@@ -56,7 +57,7 @@
           <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
           <div class="row"><label>Marge minimale <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
           <div class="row"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
-          <div class="row"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
+          <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
           <div id="forecast" class="hint"></div>
           <div class="row"><button id="launch">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
           <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>

@@ -3,7 +3,7 @@ import { generateWorld, NX, NY, idx } from '../src/geology/engine';
 import { Rock } from '../src/geology/rocks';
 import { surveyField, SURVEYS, stationCount } from '../src/geophysics';
 
-const w = generateWorld(1);
+const w = generateWorld(1, undefined, 'mixte');
 
 const surfaceMean = (kind: Parameters<typeof surveyField>[1], rocks: number[]) => {
   const f = surveyField(w, kind);

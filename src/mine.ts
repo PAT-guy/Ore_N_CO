@@ -26,7 +26,7 @@ const IRON: Record<Method, { mine: number; proc: number; rail: number; depth: nu
   ug: { mine: 22, proc: 6, rail: 12, depth: 0.08 },
 };
 const IRON_MIN = 45 / 68;
-const isIron = (m: BlockModel, b: number) => m.grade[3][b] >= IRON_MIN;
+const isIron = (m: BlockModel, b: number) => m.econ.bulkSlot >= 0 && m.grade[m.econ.bulkSlot][b] >= IRON_MIN;
 const DISCOUNT = 0.1;
 const TAX = 0.3;
 const ROYALTY = 0.03;
@@ -69,9 +69,10 @@ export interface Outcome {
 /** Revenu par tonne d'un bloc : le fer exige le chemin de fer et n'est valorisé que seul, les autres blocs ignorent le fer. */
 const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Plan, path?: number[]) => {
   const px = (s: number) => (path ? path[s] : 1);
-  if (isIron(m, b)) return plan.rail ? m.econ.rev[3] * px(3) * grades[3][b] * COMMODITIES[3].factor : 0;
+  const bs = m.econ.bulkSlot;
+  if (isIron(m, b)) return plan.rail ? m.econ.rev[bs] * px(bs) * grades[bs][b] * COMMODITIES[bs].factor : 0;
   let r = 0;
-  for (let s = 0; s < 3; s++) r += m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor;
+  for (let s = 0; s < 4; s++) if (s !== bs) r += m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor;
   return r;
 };
 
@@ -83,7 +84,7 @@ export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan
 export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[] =>
   COMMODITIES.map((c, s) => {
     const iron = isIron(m, b);
-    if ((s === 3) !== iron) return 0;
+    if ((s === m.econ.bulkSlot) !== iron) return 0;
     if (iron && !plan.rail) return 0;
     return m.econ.rev[s] * m.grade[s][b] * c.factor;
   });
