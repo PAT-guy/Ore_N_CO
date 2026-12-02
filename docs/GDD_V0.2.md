@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.1
+# Ore N Co : document de conception V0.2
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -21,8 +21,12 @@ Limite assumée : ce n'est pas une simulation physique. Les structures sont para
 ## Gameplay V0.1
 Budget de 3 M$. Forage vertical à 150 $/m, clic sur la carte. Journal de carotte (lithologie et teneurs), meilleur intervalle au-dessus du seuil de coupure par substance. Mode omniscient de debug pour valider le moteur.
 
+## Levés (V0.2)
+Le joueur trace une zone à la souris et achète un levé, facturé par station. Les données ne sont révélées que dans la zone payée, au pas de station du levé.
+Magnétisme aéroporté, gravimétrie au sol, polarisation provoquée en trois tranches de profondeur, géochimie des sols (Cu, Au, Pb+Zn).
+Le modèle est approché : chaque couche de cellules est floutée selon sa profondeur sous la station, puis les grandes longueurs d'onde sont retirées (champ résiduel). Ce n'est pas un calcul de potentiel exact, mais les ordres de grandeur de décroissance sont respectés. Ambiguïté volontaire : l'argilite carbonée (graphite) donne un faux positif en polarisation provoquée, et la couverture alluviale affaiblit la géochimie.
+
 ## Feuille de route
-V0.2 : géophysique (magnétisme, gravimétrie, polarisation provoquée) avec bruit et ambiguïté ; carte géochimique de sols.
 V0.3 : modèle de blocs estimé par krigeage depuis les forages ; ressources contre réserves.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : érosion dépendante de la dureté des roches ; plus de gîtes (BIF supergène, bauxite, placers).

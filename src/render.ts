@@ -1,11 +1,12 @@
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { NX, NY, NZ, idx, type World } from './geology/engine';
 
-export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief';
+export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey';
 
 export const VIEW_LABELS: Record<ViewMode, string> = {
   surface: 'Carte géologique de surface',
   relief: 'Relief ombré',
+  survey: 'Levé géophysique ou géochimique',
   slice: 'Tranche horizontale (omniscient)',
   secEW: 'Coupe est-ouest (omniscient)',
   secNS: 'Coupe nord-sud (omniscient)',
@@ -31,10 +32,26 @@ function heat(c: [number, number, number], g: number, base: [number, number, num
   return [base[0] * 0.4 * (1 - a) + c[0] * a, base[1] * 0.4 * (1 - a) + c[1] * a, base[2] * 0.4 * (1 - a) + c[2] * a];
 }
 
+export interface SurveyLayer {
+  /** valeurs révélées, NaN là où rien n'a été acheté */
+  data: Float32Array;
+  lo: number;
+  hi: number;
+}
+
 export interface RenderOpts {
   mode: ViewMode;
   pos: number;
   overlay: number; // -1 aucun, sinon indice de substance
+  survey?: SurveyLayer;
+}
+
+const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
+export function colormap(t: number): [number, number, number] {
+  const u = Math.min(0.9999, Math.max(0, t)) * (STOPS.length - 1);
+  const i = Math.floor(u), f = u - i;
+  const a = STOPS[i], b = STOPS[i + 1];
+  return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f];
 }
 
 /** Dimensions de l'image selon la vue. */
@@ -58,7 +75,19 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
     return heat(COMMODITIES[o.overlay].color, w.grade[o.overlay][i] / 255, base);
   };
 
-  if (o.mode === 'surface' || o.mode === 'relief') {
+  if (o.mode === 'survey' && o.survey) {
+    const { data, lo, hi } = o.survey;
+    for (let y = 0; y < NY; y++) {
+      for (let x = 0; x < NX; x++) {
+        const col = y * NX + x;
+        const z = w.topZ[col];
+        const i = idx(x, y, z);
+        const v = data[col];
+        if (Number.isNaN(v)) put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.32);
+        else put(col, colormap((v - lo) / (hi - lo || 1)), 0.55 + 0.45 * shade[col]);
+      }
+    }
+  } else if (o.mode === 'surface' || o.mode === 'relief') {
     for (let y = 0; y < NY; y++) {
       for (let x = 0; x < NX; x++) {
         const col = y * NX + x;

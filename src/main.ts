@@ -1,7 +1,8 @@
 import './style.css';
 import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
-import { hillshade, renderView, viewSize, VIEW_LABELS, type ViewMode } from './render';
+import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
+import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
 const S = 4;
@@ -22,6 +23,12 @@ let mode: ViewMode = 'surface';
 let overlay = -1;
 let god = false;
 let pos = 40;
+let survey: SurveyKind | '' = '';
+let surveyData = new Map<string, Float32Array>();
+interface Rect { x0: number; y0: number; x1: number; y1: number }
+let sel: Rect | null = null;
+let dragStart: { x: number; y: number } | null = null;
+const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice' || mode === 'survey';
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
 
@@ -29,10 +36,16 @@ function fillSelects() {
   const view = $<HTMLSelectElement>('view');
   view.innerHTML = '';
   (Object.keys(VIEW_LABELS) as ViewMode[]).forEach((m) => {
+    if (m === 'survey') return;
     if (!god && (m === 'slice' || m === 'secEW' || m === 'secNS')) return;
     view.add(new Option(VIEW_LABELS[m], m));
   });
-  view.value = mode;
+  if (mode !== 'survey') view.value = mode;
+  const sv = $<HTMLSelectElement>('survey');
+  if (!sv.options.length) {
+    sv.add(new Option('Aucun levé affiché', ''));
+    SURVEYS.forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
+  }
   const ov = $<HTMLSelectElement>('overlay');
   ov.innerHTML = '';
   ov.add(new Option('Aucune', '-1'));
@@ -55,16 +68,52 @@ function updateSlider() {
   $('posLabel').textContent = sl.disabled ? '' : mode === 'slice' ? `alt. ${pos * CELL_M} m` : `${pos * CELL_M} m`;
 }
 
+function surveyLayer(): SurveyLayer | undefined {
+  if (mode !== 'survey' || !survey) return undefined;
+  const data = surveyData.get(survey) ?? new Float32Array(NX * NY).fill(NaN);
+  const vals: number[] = [];
+  for (const v of data) if (!Number.isNaN(v)) vals.push(v);
+  vals.sort((a, b) => a - b);
+  const lo = vals.length ? vals[Math.floor(vals.length * 0.02)] : 0;
+  const hi = vals.length ? vals[Math.floor(vals.length * 0.98)] : 1;
+  return { data, lo, hi };
+}
+
+function updateSurveyUi() {
+  const def = SURVEYS.find((d) => d.kind === survey);
+  const buy = $<HTMLButtonElement>('buy');
+  if (!def || !sel) {
+    buy.disabled = true;
+    $('surveyInfo').textContent = def ? 'Aucune zone' : '';
+  } else {
+    const w = sel.x1 - sel.x0 + 1, h = sel.y1 - sel.y0 + 1;
+    const n = stationCount(def, w, h);
+    buy.disabled = false;
+    $('surveyInfo').textContent = `${n} stations, ${money(n * def.rate)}`;
+  }
+  const layer = surveyLayer();
+  const box = $('scale');
+  if (!def || !layer) { box.innerHTML = ''; return; }
+  const grad = Array.from({ length: 8 }, (_, i) => `rgb(${colormap(i / 7).map(Math.round).join(',')})`).join(',');
+  box.innerHTML = `<div style="height:10px;background:linear-gradient(90deg,${grad});border-radius:3px"></div><div class="hint">${layer.lo.toFixed(1)} à ${layer.hi.toFixed(1)} ${def.unit}</div>`;
+}
+
 function draw() {
   const [W, H] = viewSize(mode);
   mapCv.width = W * S;
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer() }), 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
-  if (mode === 'surface' || mode === 'relief' || mode === 'slice') {
+  if (sel) {
+    ctx.strokeStyle = '#fff';
+    ctx.setLineDash([6, 4]);
+    ctx.strokeRect(sel.x0 * S, sel.y0 * S, (sel.x1 - sel.x0 + 1) * S, (sel.y1 - sel.y0 + 1) * S);
+    ctx.setLineDash([]);
+  }
+  if (isPlan()) {
     holes.forEach((h) => {
       ctx.beginPath();
       ctx.arc((h.x + 0.5) * S, (h.y + 0.5) * S, h.id === selected ? 6 : 4, 0, Math.PI * 2);
@@ -142,6 +191,7 @@ function hud() {
 
 function refresh() {
   updateSlider();
+  updateSurveyUi();
   draw();
   drawLog();
   holeList();
@@ -154,25 +204,67 @@ function newWorld(seed: number) {
   holes = [];
   selected = -1;
   budget = START_BUDGET;
+  surveyData = new Map();
+  sel = null;
   $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
 
-mapCv.addEventListener('click', (e) => {
-  if (!(mode === 'surface' || mode === 'relief' || mode === 'slice')) return;
+const cellAt = (e: MouseEvent) => {
   const r = mapCv.getBoundingClientRect();
-  const x = Math.floor(((e.clientX - r.left) / r.width) * NX);
-  const y = Math.floor(((e.clientY - r.top) / r.height) * NY);
+  return {
+    x: Math.min(NX - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * NX))),
+    y: Math.min(NY - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * NY))),
+  };
+};
+
+function drillAt(x: number, y: number) {
   const cells = Number($<HTMLSelectElement>('holeLen').value);
-  const top = world.topZ[y * NX + x] + 1;
-  const real = Math.min(cells, top);
+  const real = Math.min(cells, world.topZ[y * NX + x] + 1);
   if (holeCost(real) > budget) { $('coords').textContent = 'Budget insuffisant pour ce forage.'; return; }
   const h = drillHole(world, holes.length + 1, x, y, cells);
   budget -= h.cost;
   holes.push(h);
   selected = h.id;
   refresh();
+}
+
+mapCv.addEventListener('mousedown', (e) => {
+  if (!isPlan()) return;
+  dragStart = cellAt(e);
 });
+mapCv.addEventListener('mouseup', (e) => {
+  if (!isPlan() || !dragStart) return;
+  const c = cellAt(e);
+  const moved = Math.abs(c.x - dragStart.x) >= 2 || Math.abs(c.y - dragStart.y) >= 2;
+  if (moved) {
+    sel = { x0: Math.min(c.x, dragStart.x), y0: Math.min(c.y, dragStart.y), x1: Math.max(c.x, dragStart.x), y1: Math.max(c.y, dragStart.y) };
+    refresh();
+  } else drillAt(c.x, c.y);
+  dragStart = null;
+});
+
+$('buy').onclick = () => {
+  const def = SURVEYS.find((d) => d.kind === survey);
+  if (!def || !sel) return;
+  const w = sel.x1 - sel.x0 + 1, h = sel.y1 - sel.y0 + 1;
+  const cost = stationCount(def, w, h) * def.rate;
+  if (cost > budget) { $('surveyInfo').textContent = 'Budget insuffisant.'; return; }
+  const field = surveyField(world, def.kind);
+  let data = surveyData.get(def.kind);
+  if (!data) surveyData.set(def.kind, (data = new Float32Array(NX * NY).fill(NaN)));
+  for (let by = sel.y0; by <= sel.y1; by += def.step) {
+    for (let bx = sel.x0; bx <= sel.x1; bx += def.step) {
+      const cx = Math.min(sel.x1, bx + (def.step >> 1)), cy = Math.min(sel.y1, by + (def.step >> 1));
+      const v = field[cy * NX + cx];
+      for (let y = by; y < Math.min(by + def.step, sel.y1 + 1); y++)
+        for (let x = bx; x < Math.min(bx + def.step, sel.x1 + 1); x++) data[y * NX + x] = v;
+    }
+  }
+  budget -= cost;
+  sel = null;
+  refresh();
+};
 
 mapCv.addEventListener('mousemove', (e) => {
   const r = mapCv.getBoundingClientRect();
@@ -180,13 +272,25 @@ mapCv.addEventListener('mousemove', (e) => {
   const x = Math.floor(((e.clientX - r.left) / r.width) * W);
   const y = Math.floor(((e.clientY - r.top) / r.height) * H);
   if (x < 0 || y < 0 || x >= W || y >= H) return;
-  if (mode === 'surface' || mode === 'relief' || mode === 'slice') {
+  if (isPlan()) {
     const z = world.topZ[y * NX + x];
     $('coords').textContent = `E ${x * CELL_M} m, N ${y * CELL_M} m, altitude ${z * CELL_M} m, coût d'un forage ${money(holeCost(Math.min(Number($<HTMLSelectElement>('holeLen').value), z + 1)))}`;
   } else $('coords').textContent = '';
 });
 
-$<HTMLSelectElement>('view').onchange = (e) => { mode = (e.target as HTMLSelectElement).value as ViewMode; refresh(); };
+$<HTMLSelectElement>('view').onchange = (e) => {
+  mode = (e.target as HTMLSelectElement).value as ViewMode;
+  survey = '';
+  $<HTMLSelectElement>('survey').value = '';
+  refresh();
+};
+$<HTMLSelectElement>('survey').onchange = (e) => {
+  survey = (e.target as HTMLSelectElement).value as SurveyKind | '';
+  if (survey) mode = 'survey';
+  else if (mode === 'survey') mode = 'surface';
+  fillSelects();
+  refresh();
+};
 $<HTMLSelectElement>('overlay').onchange = (e) => { overlay = Number((e.target as HTMLSelectElement).value); refresh(); };
 $<HTMLInputElement>('pos').oninput = (e) => { pos = Number((e.target as HTMLInputElement).value); refresh(); };
 $<HTMLInputElement>('god').onchange = (e) => {
