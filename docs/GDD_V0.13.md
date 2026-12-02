@@ -85,6 +85,6 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.14 : saisons et météo, réserves contre ressources, calcul incrémental du krigeage.
-V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
-V0.5 : plus de gîtes (BIF supergène, bauxite, placers).
+V0.14 : saisons et météo (accès, crues, arrêts de forage), permis et impact environnemental chiffrés.
+V0.15 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
+Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage de fosse, classement partagé des scores.
