@@ -1,6 +1,7 @@
 import { COMMODITIES } from './geology/rocks';
 import { CELL_M, idx, NX, NY, NZ, type World } from './geology/engine';
 import type { Hole } from './drill';
+import { mulberry32 } from './rng';
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
 export const BX = 4, BY = 4, BZ = 2;
@@ -10,12 +11,32 @@ export const bidx = (i: number, j: number, k: number) => (k * NBY + j) * NBX + i
 const DENSITY = 2.8; // t/m3
 const BLOCK_T = BX * BY * BZ * CELL_M ** 3 * DENSITY;
 
-/** Revenu net par unité de teneur réelle (prix x récupération). */
-const REV = [0.88 * 90, 0.85 * 74, 0.85 * 27, 0.95 * 0.9];
-const COST_BASE = 40;
-const COST_DEPTH = 0.05; // $/t par mètre de profondeur
-const FIXED_INFRA = 40e6;
-const NPV_FACTOR = 0.25;
+export interface Econ {
+  /** multiplicateur de cours par substance, tiré de la graine */
+  mult: number[];
+  /** revenu net par unité de teneur réelle et par tonne (prix x récupération) */
+  rev: number[];
+  baseCost: number;
+  depthCost: number;
+  capexFixed: number;
+  capexPerT: number;
+  npvFactor: number;
+}
+
+/** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
+export function makeEcon(seed: number): Econ {
+  const r = mulberry32(seed * 31 + 7);
+  const mult = [0, 1, 2, 3].map(() => 0.8 + 0.5 * r());
+  return {
+    mult,
+    rev: [0.85 * 90 * mult[0], 0.75 * 74 * mult[1], 0.48 * 27 * mult[2], 0.9 * 0.9 * mult[3]],
+    baseCost: 85,
+    depthCost: 0.15,
+    capexFixed: 150e6,
+    capexPerT: 12,
+    npvFactor: 0.35,
+  };
+}
 
 export const CAT_NONE = 0, CAT_INFERRED = 1, CAT_INDICATED = 2;
 
@@ -28,11 +49,13 @@ export interface BlockModel {
   /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
   relVar: Float32Array;
   variogram?: Variogram;
+  econ: Econ;
 }
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
-const emptyModel = (): BlockModel => ({
+const emptyModel = (seed: number): BlockModel => ({
+  econ: makeEcon(seed),
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),
@@ -58,7 +81,7 @@ function geometry(w: World, m: BlockModel) {
 
 /** Modèle réel : moyenne des cellules, connaissance parfaite (debug). */
 export function trueModel(w: World): BlockModel {
-  const m = emptyModel();
+  const m = emptyModel(w.seed);
   geometry(w, m);
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
@@ -85,7 +108,7 @@ const SEARCH_H = 15, SEARCH_V = 8, NEAR = 8;
 
 /** Ancienne méthode, conservée pour comparaison : pondération inverse de la distance. */
 export function estimateIdw(w: World, holes: Hole[]): BlockModel {
-  const m = emptyModel();
+  const m = emptyModel(w.seed);
   geometry(w, m);
   if (!holes.length) return m;
   const tops = holes.map((h) => w.topZ[h.y * NX + h.x]);
@@ -120,18 +143,18 @@ export function estimateIdw(w: World, holes: Hole[]): BlockModel {
 }
 
 /** Valeur nette par tonne ($/t) d'un bloc : revenus des substances moins coût minier dépendant de la profondeur. */
-export function netValue(m: BlockModel, b: number): number {
+export function netValue(m: BlockModel, b: number, grades: Float32Array[] = m.grade): number {
   let rev = 0;
-  COMMODITIES.forEach((c, s) => (rev += REV[s] * m.grade[s][b] * c.factor));
-  return rev - (COST_BASE + COST_DEPTH * m.depthM[b]);
+  COMMODITIES.forEach((c, s) => (rev += m.econ.rev[s] * grades[s][b] * c.factor));
+  return rev - (m.econ.baseCost + m.econ.depthCost * m.depthM[b]);
 }
 
 export interface CategorySummary { tonnes: number; margin: number; grades: number[] }
-export interface Summary { indicated: CategorySummary; inferred: CategorySummary; npv: number }
+export interface Summary { indicated: CategorySummary; inferred: CategorySummary; capex: number; npv: number }
 
 export function summarize(m: BlockModel): Summary {
   const mk = (): CategorySummary => ({ tonnes: 0, margin: 0, grades: [0, 0, 0, 0] });
-  const out = { indicated: mk(), inferred: mk(), npv: 0 };
+  const out = { indicated: mk(), inferred: mk(), capex: 0, npv: 0 };
   for (let b = 0; b < m.cat.length; b++) {
     if (m.cat[b] === CAT_NONE) continue;
     const nv = netValue(m, b);
@@ -142,8 +165,39 @@ export function summarize(m: BlockModel): Summary {
     COMMODITIES.forEach((c, i) => (s.grades[i] += m.grade[i][b] * c.factor * m.tonnes[b]));
   }
   for (const s of [out.indicated, out.inferred]) if (s.tonnes) s.grades = s.grades.map((g) => g / s.tonnes);
-  out.npv = out.indicated.margin * NPV_FACTOR - FIXED_INFRA;
+  out.capex = m.econ.capexFixed + m.econ.capexPerT * out.indicated.tonnes;
+  out.npv = out.indicated.margin * m.econ.npvFactor - out.capex;
   return out;
+}
+
+export interface MineResult {
+  plannedTonnes: number;
+  blocks: number;
+  estimatedNpv: number;
+  realMargin: number;
+  realNpv: number;
+  capex: number;
+}
+
+/** Ouverture de la mine : plan fondé sur l'estimation, résultat calculé avec les teneurs réelles. */
+export function openMine(est: BlockModel, tru: BlockModel): MineResult {
+  let tonnes = 0, blocks = 0, estMargin = 0, realMargin = 0;
+  for (let b = 0; b < est.cat.length; b++) {
+    if (est.cat[b] !== CAT_INDICATED) continue;
+    const nv = netValue(est, b);
+    if (nv <= 0) continue;
+    tonnes += est.tonnes[b];
+    blocks++;
+    estMargin += nv * est.tonnes[b];
+    realMargin += netValue(tru, b) * est.tonnes[b];
+  }
+  const capex = est.econ.capexFixed + est.econ.capexPerT * tonnes;
+  return {
+    plannedTonnes: tonnes, blocks, capex,
+    estimatedNpv: estMargin * est.econ.npvFactor - capex,
+    realMargin,
+    realNpv: realMargin * est.econ.npvFactor - capex,
+  };
 }
 
 // ---------------------------------------------------------------- krigeage
@@ -234,7 +288,7 @@ const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
 
 /** Estimation par krigeage ordinaire. Un seul jeu de poids par bloc, appliqué aux quatre substances. */
 export function estimateModel(w: World, holes: Hole[]): BlockModel {
-  const m = emptyModel();
+  const m = emptyModel(w.seed);
   geometry(w, m);
   if (!holes.length) return m;
   const samples = collectSamples(w, holes);

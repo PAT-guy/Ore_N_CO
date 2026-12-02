@@ -247,9 +247,9 @@ function build(seed: number, hard?: Float32Array): World {
           if (s > 0) zz += f.throw * taper;
           const ad = Math.abs(s);
           if (taper > 0 && ad < minFaultDist) minFaultDist = ad;
-          if (taper > 0 && ad < 5) {
-            const shoot = smoothstep(0.42, 0.68, nMin.fbm(x * 0.09 + f.seed, y * 0.09, z * 0.09, 2));
-            faultAu = Math.max(faultAu, Math.exp(-((ad / 1.7) ** 2)) * taper * shoot);
+          if (taper > 0 && ad < 4) {
+            const shoot = smoothstep(0.5, 0.72, nMin.fbm(x * 0.09 + f.seed, y * 0.09, z * 0.09, 2));
+            faultAu = Math.max(faultAu, Math.exp(-((ad / 1.0) ** 2)) * taper * shoot);
           }
         }
         zz = zz - fOff + warp;
@@ -308,7 +308,7 @@ function build(seed: number, hard?: Float32Array): World {
           cu += 0.6 * smoothstep(0.35, 0.6, n2);
           pz += 0.55 * smoothstep(0.4, 0.65, 1 - n2);
         }
-        if (faultAu > 0 && ROCK_INFO[r].competent) au += 0.9 * faultAu;
+        if (faultAu > 0 && ROCK_INFO[r].competent) au += 0.6 * faultAu;
         if (r === Rock.CarbShale) {
           let m = smoothstep(0.5, 0.65, nSedex.fbm(x / 28, y / 28, 0, 3));
           if (minFaultDist < 10) m = Math.max(m, 0.6 * (1 - minFaultDist / 10));

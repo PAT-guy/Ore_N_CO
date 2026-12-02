@@ -2,7 +2,7 @@ import './style.css';
 import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
-import { estimateModel, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { estimateModel, makeEcon, openMine, summarize, trueModel, type MineResult, type BlockModel, type Summary } from './blocks';
 import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
@@ -33,6 +33,8 @@ const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice'
 let estCache: { n: number; model: BlockModel } | null = null;
 let truthCache: BlockModel | null = null;
 let showTruth = false;
+let closed = false;
+let mineResult: MineResult | null = null;
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
 
@@ -97,10 +99,21 @@ const fmtT = (t: number) => (t / 1e6).toFixed(2) + ' Mt';
 const fmtM = (v: number) => (v / 1e6).toFixed(1) + ' M$';
 function summaryHtml(title: string, s: Summary): string {
   const g = s.indicated.grades.map((v, i) => `${COMMODITIES[i].name} ${v.toFixed(COMMODITIES[i].factor > 20 ? 0 : 2)} ${COMMODITIES[i].unit}`).filter((_, i) => s.indicated.grades[i] > 0.05);
-  return `<div class="hint"><b>${title}</b><br>Indiquées : ${fmtT(s.indicated.tonnes)}, marge ${fmtM(s.indicated.margin)}<br>${g.join(', ') || 'aucune teneur'}<br>Inférées : ${fmtT(s.inferred.tonnes)}, marge ${fmtM(s.inferred.margin)}<br>VAN estimée sur indiquées : <b style="color:${s.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(s.npv)}</b></div>`;
+  return `<div class="hint"><b>${title}</b><br>Indiquées : ${fmtT(s.indicated.tonnes)}, marge ${fmtM(s.indicated.margin)}<br>${g.join(', ') || 'aucune teneur'}<br>Inférées : ${fmtT(s.inferred.tonnes)}, marge ${fmtM(s.inferred.margin)}<br>Capex : ${fmtM(s.capex)}<br>VAN estimée sur indiquées : <b style="color:${s.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(s.npv)}</b></div>`;
+}
+
+function mineHtml(r: MineResult): string {
+  const spent = START_BUDGET - budget;
+  const score = r.realNpv - spent;
+  const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
+  const verdict = score > 0 ? 'Mine rentable après déduction de l\'exploration.' : r.realNpv > 0 ? 'La mine est rentable, mais l\'exploration a coûté plus cher que le gain.' : 'La mine perd de l\'argent : l\'estimation était trop optimiste.';
+  return `<div class="hint"><b>Mine ouverte</b><br>${r.blocks} blocs, ${fmtT(r.plannedTonnes)}, capex ${fmtM(r.capex)}<br>VAN prévue : ${fmtM(r.estimatedNpv)}<br>VAN réelle : <b style="color:${col(r.realNpv)}">${fmtM(r.realNpv)}</b><br>Exploration : ${money(spent)}<br>Résultat final : <b style="color:${col(score)}">${fmtM(score)}</b><br>${verdict}</div>`;
 }
 
 function updateResources() {
+  const e = makeEcon(world.seed);
+  $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer ne couvre pas le coût minier.`;
+  $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
   if (holes.length) {
     const model = currentEstimate();
@@ -109,6 +122,7 @@ function updateResources() {
     if (v) html += `<div class="hint">Variogramme ${v.fitted ? 'ajusté' : 'par défaut (trop peu de paires)'} : pépite ${(100 * v.c0 / (v.c0 + v.c)).toFixed(0)} % du palier, portée ${Math.round(v.a * CELL_M)} m.</div>`;
   }
   if (god) html += summaryHtml('Vérité (debug)', summarize((truthCache ??= trueModel(world))));
+  if (mineResult) html = mineHtml(mineResult) + html;
   $('resources').innerHTML = html;
 }
 
@@ -242,6 +256,8 @@ function newWorld(seed: number) {
   sel = null;
   estCache = null;
   truthCache = null;
+  closed = false;
+  mineResult = null;
   $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
@@ -255,6 +271,7 @@ const cellAt = (e: MouseEvent) => {
 };
 
 function drillAt(x: number, y: number) {
+  if (closed) { $('coords').textContent = 'La mine est ouverte : l\'exploration est terminée.'; return; }
   const cells = Number($<HTMLSelectElement>('holeLen').value);
   const real = Math.min(cells, world.topZ[y * NX + x] + 1);
   if (holeCost(real) > budget) { $('coords').textContent = 'Budget insuffisant pour ce forage.'; return; }
@@ -282,9 +299,15 @@ mapCv.addEventListener('mouseup', (e) => {
 
 $('showBlocks').onclick = () => { mode = 'blocks'; survey = ''; $<HTMLSelectElement>('survey').value = ''; refresh(); };
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
+$('openMine').onclick = () => {
+  if (closed || !holes.length) return;
+  mineResult = openMine(currentEstimate(), (truthCache ??= trueModel(world)));
+  closed = true;
+  refresh();
+};
 $('buy').onclick = () => {
   const def = SURVEYS.find((d) => d.kind === survey);
-  if (!def || !sel) return;
+  if (!def || !sel || closed) return;
   const w = sel.x1 - sel.x0 + 1, h = sel.y1 - sel.y0 + 1;
   const cost = stationCount(def, w, h) * def.rate;
   if (cost > budget) { $('surveyInfo').textContent = 'Budget insuffisant.'; return; }

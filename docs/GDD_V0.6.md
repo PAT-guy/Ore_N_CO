@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.5
+# Ore N Co : document de conception V0.6
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -34,10 +34,17 @@ Blocs de 40 x 40 x 20 m. Estimation par krigeage ordinaire depuis les échantill
 Variogramme : expérimental sur la teneur composite (somme des quatre substances), modèle exponentiel avec pépite ajusté par recherche en grille. Anisotropie verticale fixe de 1,5. Si moins de 40 paires, un modèle par défaut est utilisé.
 Voisinage : 12 échantillons au plus, 4 par forage, rayon 150 m en horizontal et 80 m en vertical. Un seul jeu de poids par bloc, appliqué aux quatre substances.
 Catégories selon la variance de krigeage relative au palier : indiquée (au moins 2 forages et variance relative sous 0,5), inférée (sous 0,9). Seules les ressources indiquées entrent dans la VAN.
-Économie : revenu net par substance (prix x récupération), coût minier de 40 $/t plus 0,05 $/t par mètre de profondeur. VAN estimée = 25 % de la marge indiquée moins 40 M$. Valeurs non calibrées, à revoir.
+
 Mesure : sur une grille de forages à 140 m, corrélation avec le modèle vrai de 0,87 pour le krigeage contre 0,82 pour l'ancienne pondération inverse.
 
+## Économie et décision finale (V0.6)
+Cours propres au monde : de 0,8 à 1,3 fois la référence (cuivre 9 000 $/t, or 74 $/g, plomb + zinc 2 700 $/t), tirés de la graine.
+Revenu net = cours x récupération (Cu 85 %, Au 75 %, Pb+Zn 48 % après termes de fonderie, Fe 90 %). Coût minier 85 $/t plus 0,15 $/t par mètre de profondeur. Le fer ne couvre jamais ce coût (pas de chemin de fer).
+Capex = 150 M$ plus 12 $/t de ressource indiquée. VAN = 35 % de la marge brute moins capex.
+Bouton Ouvrir la mine : le plan se fonde sur les blocs indiqués rentables selon l'estimation, le résultat est recalculé avec les teneurs réelles. Score final = VAN réelle moins dépenses d'exploration. L'exploration est ensuite verrouillée.
+Calibrage : sur 8 graines, VAN du modèle vrai entre -140 et +920 M$ pour 40 à 125 Mt de minerai, 2 graines sur 8 négatives. Le moteur a été modifié : les filons d'or sont plus étroits et plus rares (sinon l'or dominait avec 100 Mt à 2 g/t).
+
 ## Feuille de route
-V0.6 : calibrage économique, variogrammes par substance, réserves contre ressources.
+V0.7 : variogrammes par substance, anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).
