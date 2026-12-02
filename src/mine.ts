@@ -3,7 +3,15 @@ import { mulberry32 } from './rng';
 import { CAT_INDICATED, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
 
 export type Method = 'pit' | 'ug';
-export interface Plan { method: Method; /** marge minimale par tonne de minerai ($/t) */ cutoff: number; /** capacité de traitement, Mt par an */ capacity: number }
+export interface Plan {
+  method: Method;
+  /** marge minimale par tonne de minerai ($/t) */
+  cutoff: number;
+  /** capacité de traitement, Mt par an */
+  capacity: number;
+  /** chemin de fer : seul moyen d'exporter le fer */
+  rail?: boolean;
+}
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
   pit: { name: 'Fosse à ciel ouvert', mine: 18, proc: 40, depth: 0.06, fixed: 80e6 },
@@ -11,6 +19,14 @@ export const METHODS: Record<Method, { name: string; mine: number; proc: number;
 };
 
 const CAPEX_PER_MT = 55e6;
+export const RAIL_CAPEX = 200e6;
+/** Fer : concassage et criblage seulement, plus le transport ferroviaire. */
+const IRON: Record<Method, { mine: number; proc: number; rail: number; depth: number }> = {
+  pit: { mine: 8, proc: 6, rail: 14, depth: 0.03 },
+  ug: { mine: 22, proc: 6, rail: 12, depth: 0.08 },
+};
+const IRON_MIN = 45 / 68;
+const isIron = (m: BlockModel, b: number) => m.grade[3][b] >= IRON_MIN;
 const DISCOUNT = 0.1;
 const TAX = 0.3;
 const ROYALTY = 0.03;
@@ -50,13 +66,20 @@ export interface Outcome {
   rows: YearRow[];
 }
 
-const revenueAt = (m: BlockModel, b: number, grades: Float32Array[], path?: number[]) => {
+/** Revenu par tonne d'un bloc : le fer exige le chemin de fer et n'est valorisé que seul, les autres blocs ignorent le fer. */
+const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Plan, path?: number[]) => {
+  const px = (s: number) => (path ? path[s] : 1);
+  if (isIron(m, b)) return plan.rail ? m.econ.rev[3] * px(3) * grades[3][b] * COMMODITIES[3].factor : 0;
   let r = 0;
-  COMMODITIES.forEach((c, s) => (r += m.econ.rev[s] * (path ? path[s] : 1) * grades[s][b] * c.factor));
+  for (let s = 0; s < 3; s++) r += m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor;
   return r;
 };
 
-const oreCost = (m: BlockModel, b: number, method: Method) => {
+const blockCost = (m: BlockModel, b: number, method: Method) => {
+  if (isIron(m, b)) {
+    const c = IRON[method];
+    return c.mine + c.proc + c.rail + c.depth * m.depthM[b];
+  }
   const p = METHODS[method];
   return p.mine + p.proc + p.depth * m.depthM[b];
 };
@@ -69,10 +92,11 @@ export function design(est: BlockModel, plan: Plan): Design {
   let ore: number[] = [];
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
-    if (revenueAt(est, b, est.grade) - oreCost(est, b, plan.method) >= plan.cutoff) ore.push(b);
+    if (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, plan.method) >= plan.cutoff) ore.push(b);
   }
   if (plan.method === 'ug') {
-    ore.sort((a, b) => revenueAt(est, b, est.grade) - oreCost(est, b, 'ug') - (revenueAt(est, a, est.grade) - oreCost(est, a, 'ug')));
+    const margin = (b: number) => blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'ug');
+    ore.sort((a, b) => margin(b) - margin(a));
     return { shell: null, ore, sequence: ore };
   }
   // fosse : on retire le niveau de minerai le plus bas tant que la coque ne paie pas son découverture
@@ -83,7 +107,7 @@ export function design(est: BlockModel, plan: Plan): Design {
     const oreSet = new Set(ore);
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
-      if (oreSet.has(b)) value += est.tonnes[b] * (revenueAt(est, b, est.grade) - oreCost(est, b, 'pit'));
+      if (oreSet.has(b)) value += est.tonnes[b] * (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'pit'));
       else value -= est.tonnes[b] * METHODS.pit.mine;
     }
     if (value >= 0) return { shell, ore, sequence: pitSequence(shell) };
@@ -152,8 +176,8 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     const t = est.tonnes[b];
     if (oreSet.has(b)) {
       const p = path ? path.map((s) => s[Math.min(year, MAX_YEARS)]) : undefined;
-      rev += t * revenueAt(est, b, source.grade, p) * risk.recovery;
-      cost += t * oreCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
+      rev += t * blockRevenue(est, b, source.grade, plan, p) * risk.recovery;
+      cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
       oreT += t; totalOre += t;
     } else {
       cost += t * METHODS[plan.method].mine * risk.opexMult;
@@ -162,10 +186,10 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     if (oreT >= capT && year < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity) * risk.capexMult;
+  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * risk.capexMult;
   let npv = -capex;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
-  let neg = 0;
+  let neg = 0, wasPositive = false;
   for (let n = 0; n < rows.length; n++) {
     const row = rows[n];
     const depreciation = n < DEPRECIATION_YEARS ? capex / DEPRECIATION_YEARS : 0;
@@ -173,7 +197,8 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     row.tax = Math.max(0, base) * TAX;
     row.cashflow = row.revenue - row.cost - row.tax;
     npv += row.cashflow / (1 + DISCOUNT) ** row.year;
-    neg = row.cashflow < 0 ? neg + 1 : 0;
+    if (row.cashflow > 0) wasPositive = true;
+    neg = row.cashflow < 0 && wasPositive ? neg + 1 : 0; // le découvrement initial d'une fosse n'est pas un arrêt
     if (neg >= 2) { rows.length = n + 1; break; }
   }
   return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows };
@@ -202,10 +227,11 @@ export function potential(tru: BlockModel, seed: number, diff = 1): { npv: numbe
   const path = pricePath(seed, diff);
   for (const method of ['pit', 'ug'] as const)
     for (const cutoff of [0, 20, 40])
+    for (const rail of [false, true])
     {
-      const d = design(tru, { method, cutoff, capacity: 1 });
-      for (const capacity of [1.5, 3, 5]) {
-        const plan = { method, cutoff, capacity };
+      const d = design(tru, { method, cutoff, capacity: 1, rail });
+      for (const capacity of [1.5, 3, 6, 10]) {
+        const plan = { method, cutoff, capacity, rail };
         const o = simulate(tru, tru, plan, d, path, realRisk(method, seed, diff));
         if (o.npv > best) { best = o.npv; bestPlan = plan; }
       }

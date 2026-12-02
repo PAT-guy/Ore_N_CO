@@ -29,7 +29,7 @@ export function makeEcon(seed: number): Econ {
   const mult = [0, 1, 2, 3].map(() => 0.8 + 0.5 * r());
   return {
     mult,
-    rev: [0.85 * 90 * mult[0], 0.75 * 74 * mult[1], 0.48 * 27 * mult[2], 0.9 * 0.9 * mult[3]],
+    rev: [0.85 * 90 * mult[0], 0.75 * 74 * mult[1], 0.48 * 27 * mult[2], 0.9 * 1.5 * mult[3]],
     baseCost: 85,
     depthCost: 0.15,
     capexFixed: 150e6,

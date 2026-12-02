@@ -59,6 +59,43 @@ const STRATIGRAPHY: StratUnit[] = [
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 
+/** Placers : l'or des filons proches de la surface s'étale dans les alluvions, lissé sur environ 50 m. */
+function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noise: Noise) {
+  let src = new Float32Array(NX * NY);
+  for (let c = 0; c < src.length; c++) {
+    const x = c % NX, y = Math.floor(c / NX);
+    let m = 0;
+    for (let z = Math.max(0, topZ[c] - 14); z <= topZ[c]; z++) {
+      const i = idx(x, y, z);
+      if (rock[i] !== Rock.Alluvium) m = Math.max(m, grade[1][i] / 255);
+    }
+    src[c] = m;
+  }
+  for (let pass = 0; pass < 4; pass++) {
+    const out = new Float32Array(src.length);
+    for (let y = 0; y < NY; y++)
+      for (let x = 0; x < NX; x++) {
+        let sum = 0, n = 0;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += src[yy * NX + xx]; n++; }
+          }
+        out[y * NX + x] = sum / n;
+      }
+    src = out;
+  }
+  for (let c = 0; c < src.length; c++) {
+    const x = c % NX, y = Math.floor(c / NX);
+    for (let z = topZ[c]; z >= 0; z--) {
+      const i = idx(x, y, z);
+      if (rock[i] !== Rock.Alluvium) break;
+      const pay = 0.6 + 0.8 * noise.value(x * 0.2, y * 0.2, z * 0.5 + 7);
+      grade[1][i] = Math.min(255, Math.round(255 * Math.min(0.35, 3.0 * src[c] * pay)));
+    }
+  }
+}
+
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
 const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1];
 
@@ -314,7 +351,12 @@ function build(seed: number, hard?: Float32Array): World {
           if (minFaultDist < 10) m = Math.max(m, 0.6 * (1 - minFaultDist / 10));
           pz += 0.85 * m * (0.7 + 0.3 * nMin.value(x * 0.2, y * 0.2, z * 0.2));
         }
-        if (r === Rock.Iron) fe += 0.7 + 0.25 * nMin.fbm(x * 0.1, y * 0.1, z * 0.1 + 99, 3);
+        if (r === Rock.Iron) {
+          fe += 0.7 + 0.25 * nMin.fbm(x * 0.1, y * 0.1, z * 0.1 + 99, 3);
+          // enrichissement supergène : lessivage de la silice près de la surface
+          const depthBelow = h - z;
+          if (depthBelow < 14) fe = Math.min(0.97, fe + 0.22 * (1 - depthBelow / 14));
+        }
 
         // oxydation et enrichissement supergène du cuivre
         if (cu > 0) {
@@ -329,6 +371,8 @@ function build(seed: number, hard?: Float32Array): World {
     }
   }
 
+  addPlacers(rock, grade, topZ, nMin);
+  history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
   return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history };
 }
 

@@ -46,7 +46,7 @@ let skipped = new Set<number>();
 let guideHidden = false;
 try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /* stockage indisponible */ }
 let potentialNpv = 0;
-const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2 };
+const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
 
@@ -121,7 +121,7 @@ function updateProduction() {
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('launch').disabled = closed;
   $<HTMLButtonElement>('abandon').disabled = closed;
-  for (const id of ['method', 'cutoff', 'capacity']) $<HTMLInputElement>(id).disabled = closed;
+  for (const id of ['method', 'cutoff', 'capacity', 'rail']) $<HTMLInputElement>(id).disabled = closed;
   const f = forecast(currentEstimate(), plan);
   const pr = prudent(currentEstimate(), plan);
   $('forecast').innerHTML = f.oreT
@@ -174,7 +174,7 @@ const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
 
 function updateResources() {
   const e = makeEcon(world.seed);
-  $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer ne couvre pas le coût minier.`;
+  $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
   let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
@@ -305,11 +305,11 @@ function hud() {
 }
 
 const GUIDE: { title: string; text: string }[] = [
-  { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). Les vallées sont masquées par les alluvions : la géologie y est invisible, c'est un piège. Quand tu as repéré une cible, clique sur « J'ai compris »." },
+  { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). Les vallées sont masquées par les alluvions : la géologie y est invisible, mais elles peuvent contenir des placers d'or issus des filons en amont. Quand tu as repéré une cible, clique sur « J'ai compris »." },
   { title: 'Acheter un levé', text: "Choisis un levé dans le panneau Levés, glisse sur la carte pour tracer la zone, puis achète. Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (attention : l'argilite carbonée donne un faux positif), la géochimie les minéralisations proches de la surface. Coûts à l'avance, rien n'est remboursé." },
   { title: 'Forer au moins 5 trous', text: "Un clic sur la carte implante un forage vertical. Le journal de carotte montre roches et teneurs. Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Les roches dures coûtent plus cher à forer, et un forage s'arrête quand le budget est épuisé." },
   { title: 'Lire le modèle de blocs', text: "Clique sur « Afficher le modèle de blocs » et déplace la position pour changer d'altitude. Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). Le panneau Ressources donne tonnages et teneurs, avec les variogrammes ajustés sur tes données." },
-  { title: 'Concevoir la mine', text: "Clique sur « Concevoir la mine ». Fosse : moins chère mais elle exige de retirer du stérile. Souterrain : minerai seul, plus cher au mètre, meilleur en profondeur. Règle la marge minimale et la capacité, et compare la VAN prévue à la VAN prudente. Si la prudente est négative, ton projet est fragile." },
+  { title: 'Concevoir la mine', text: "Clique sur « Concevoir la mine ». Fosse : moins chère mais elle exige de retirer du stérile. Souterrain : minerai seul, plus cher au mètre, meilleur en profondeur. Règle la marge minimale et la capacité. Le chemin de fer ouvre le fer : il exige de gros tonnages et une forte capacité pour se rentabiliser, sinon c'est un coût perdu. et compare la VAN prévue à la VAN prudente. Si la prudente est négative, ton projet est fragile." },
   { title: 'Décider', text: "Lance l'exploitation ou abandonne. Le résultat réel diffère de la prévision (teneurs vraies, cours, coûts, dilution). Ton efficacité compare ton score au meilleur résultat possible avec une connaissance parfaite. Parfois, abandonner est la bonne décision." },
 ];
 
@@ -371,6 +371,8 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   abandoned = false;
+  plan.rail = false;
+  $<HTMLInputElement>('rail').checked = false;
   viewedBlocks = false;
   ack0 = false;
   skipped = new Set();
@@ -418,6 +420,7 @@ $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLIn
 $('openMine').onclick = () => { if (!holes.length) return; designing = true; refresh(); };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
+$<HTMLInputElement>('rail').onchange = (e) => { plan.rail = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('capacity').oninput = (e) => { plan.capacity = Number((e.target as HTMLInputElement).value); refresh(); };
 function finish(o: Outcome) {
   mineOutcome = o;

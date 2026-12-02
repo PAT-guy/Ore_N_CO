@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.11
+# Ore N Co : document de conception V0.12
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,13 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Variété des gisements (V0.12)
+Fer : enrichissement supergène jusqu'à 14 cellules sous la surface (teneur jusqu'à 66 % Fe). Le fer devient un minerai de masse avec son propre coût (concassage et criblage, plus transport ferroviaire) : fosse 8+6+14 $/t, souterrain 22+6+12 $/t. Il exige l'option Chemin de fer (200 M$ de capex). Un bloc est ferrifère à partir de 45 % Fe et n'est alors valorisé que pour le fer. La capacité maximale passe à 12 Mt/an.
+Placers : l'or des filons proches de la surface est étalé (environ 50 m) dans les alluvions, avec une variation de type « pay streak » ; teneur plafonnée à 0,35 normalisé (4 g/t).
+Calibrage : le prix du fer passe à 1,5 $ par % de Fe et par tonne (réaliste), puis le chemin de fer et le souterrain sont ajustés. Sur 8 graines, le meilleur plan souterrain avec chemin de fer bat celui sans pour 4 graines (1, 2, 6, 7), perd pour 3 (4, 5, 8), égal pour 1 (3) : c'est une vraie décision.
+Correction : la mise sous cocon ne s'applique plus avant la première année positive (le découvrement initial d'une fosse n'est pas un arrêt).
+Limite : la fosse reste peu rentable dans les mondes de test, car la couverture et la géométrie des gisements imposent une forte découverture.
 
 ## Anisotropie orientée pour l'or (V0.11)
 Le plan de filon est ajusté sur les données de forage : pour chaque forage, l'échantillon le plus riche en or (au moins 0,12 normalisé) donne un point, puis RANSAC (120 tirages, tolérance 1,5 cellule, au moins 4 forages alignés) cherche le plan, limité aux pendages supérieurs à 45° (normale à moins de 0,7 en vertical). Dans une bande de 60 m autour du plan, le krigeage de l'or utilise une métrique anisotrope : la continuité est 4 fois plus courte perpendiculairement au plan. Le panneau Ressources affiche direction et pendage.

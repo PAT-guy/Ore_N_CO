@@ -28,9 +28,26 @@ describe('moteur géologique', () => {
     for (let c = 0; c < 4; c++) expect(w.grade[c].some((v) => v > 80)).toBe(true);
   });
 
-  it('ne place aucune teneur dans l\'air ni les alluvions', () => {
+  it('ne place de teneur dans l\'air ni les alluvions, hors or de placer', () => {
     for (let i = 0; i < w.rock.length; i++) {
-      if (w.rock[i] === Rock.Air || w.rock[i] === Rock.Alluvium) expect(w.grade[0][i] + w.grade[1][i] + w.grade[2][i] + w.grade[3][i]).toBe(0);
+      if (w.rock[i] === Rock.Air) expect(w.grade[0][i] + w.grade[1][i] + w.grade[2][i] + w.grade[3][i]).toBe(0);
+      if (w.rock[i] === Rock.Alluvium) expect(w.grade[0][i] + w.grade[2][i] + w.grade[3][i]).toBe(0);
     }
+  });
+
+  it('contient des placers d\'or dans les alluvions', () => {
+    let n = 0;
+    for (let i = 0; i < w.rock.length; i++) if (w.rock[i] === Rock.Alluvium && w.grade[1][i] > 10) n++;
+    expect(n).toBeGreaterThan(0);
+  });
+
+  it('enrichit le fer près de la surface', () => {
+    let top = 0, nt = 0, deep = 0, nd = 0;
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) for (let z = 0; z <= w.topZ[y * NX + x]; z++) {
+      const i = idx(x, y, z);
+      if (w.rock[i] !== Rock.Iron) continue;
+      if (w.topZ[y * NX + x] - z < 6) { top += w.grade[3][i]; nt++; } else if (w.topZ[y * NX + x] - z > 25) { deep += w.grade[3][i]; nd++; }
+    }
+    if (nt && nd) expect(top / nt).toBeGreaterThan(deep / nd);
   });
 });
