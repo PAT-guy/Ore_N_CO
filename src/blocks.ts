@@ -25,13 +25,19 @@ export interface BlockModel {
   tonnes: Float32Array;
   depthM: Float32Array;
   cat: Uint8Array;
+  /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
+  relVar: Float32Array;
+  variogram?: Variogram;
 }
+
+export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
 const emptyModel = (): BlockModel => ({
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),
   cat: new Uint8Array(NBX * NBY * NBZ),
+  relVar: new Float32Array(NBX * NBY * NBZ).fill(1),
 });
 
 function geometry(w: World, m: BlockModel) {
@@ -77,8 +83,8 @@ export function trueModel(w: World): BlockModel {
 
 const SEARCH_H = 15, SEARCH_V = 8, NEAR = 8;
 
-/** Estimation par pondération inverse de la distance (pas de krigeage) depuis les forages. */
-export function estimateModel(w: World, holes: Hole[]): BlockModel {
+/** Ancienne méthode, conservée pour comparaison : pondération inverse de la distance. */
+export function estimateIdw(w: World, holes: Hole[]): BlockModel {
   const m = emptyModel();
   geometry(w, m);
   if (!holes.length) return m;
@@ -138,4 +144,147 @@ export function summarize(m: BlockModel): Summary {
   for (const s of [out.indicated, out.inferred]) if (s.tonnes) s.grades = s.grades.map((g) => g / s.tonnes);
   out.npv = out.indicated.margin * NPV_FACTOR - FIXED_INFRA;
   return out;
+}
+
+// ---------------------------------------------------------------- krigeage
+
+interface Sample { x: number; y: number; z: number; h: number; g: number[]; comp: number }
+const VANISO = 1.5; // la continuité verticale est plus courte que l'horizontale
+
+function collectSamples(w: World, holes: Hole[]): Sample[] {
+  const out: Sample[] = [];
+  holes.forEach((h, hi) => {
+    const top = w.topZ[h.y * NX + h.x];
+    for (let k = 0; k < h.cells; k++) {
+      const g = COMMODITIES.map((_, c) => h.grade[c][k]);
+      out.push({ x: h.x + 0.5, y: h.y + 0.5, z: top - k, h: hi, g, comp: g[0] + g[1] + g[2] + g[3] });
+    }
+  });
+  return out;
+}
+
+const dist = (a: Sample, x: number, y: number, z: number) => Math.hypot(a.x - x, a.y - y, (a.z - z) * VANISO);
+
+const gamma = (v: Variogram, h: number) => (h <= 0 ? 0 : v.c0 + v.c * (1 - Math.exp((-3 * h) / v.a)));
+
+/** Variogramme expérimental de la teneur composite, puis ajustement d'un modèle exponentiel avec pépite. */
+export function fitVariogram(samples: Sample[]): Variogram {
+  const sub = samples.filter((_, i) => i % 2 === 0);
+  const nb = 14, width = 2;
+  const sum = new Float64Array(nb), cnt = new Float64Array(nb);
+  let mean = 0;
+  sub.forEach((s) => (mean += s.comp));
+  mean /= sub.length || 1;
+  let varr = 0;
+  sub.forEach((s) => (varr += (s.comp - mean) ** 2));
+  varr = varr / (sub.length || 1);
+  for (let i = 0; i < sub.length; i++)
+    for (let j = i + 1; j < sub.length; j++) {
+      const h = dist(sub[i], sub[j].x, sub[j].y, sub[j].z);
+      const b = Math.floor(h / width);
+      if (b >= nb) continue;
+      sum[b] += 0.5 * (sub[i].comp - sub[j].comp) ** 2;
+      cnt[b]++;
+    }
+  const pairs = cnt.reduce((a, b) => a + b, 0);
+  const fallback: Variogram = { c0: 0.1 * Math.max(varr, 0.01), c: 0.9 * Math.max(varr, 0.01), a: 8, pairs, fitted: false };
+  if (pairs < 40 || varr < 1e-6) return fallback;
+  let best: Variogram = fallback, bestErr = Infinity;
+  for (const nug of [0, 0.05, 0.1, 0.2, 0.3, 0.5])
+    for (let a = 3; a <= 40; a += 1.5) {
+      const v: Variogram = { c0: nug * varr, c: (1 - nug) * varr, a, pairs, fitted: true };
+      let err = 0;
+      for (let b = 0; b < nb; b++) {
+        if (!cnt[b]) continue;
+        const emp = sum[b] / cnt[b];
+        err += cnt[b] * (emp - gamma(v, (b + 0.5) * width)) ** 2;
+      }
+      if (err < bestErr) { bestErr = err; best = v; }
+    }
+  return best;
+}
+
+/** Résolution d'un système linéaire par élimination de Gauss avec pivot partiel. Renvoie null si singulier. */
+function solve(A: Float64Array, b: Float64Array, n: number): Float64Array | null {
+  for (let c = 0; c < n; c++) {
+    let p = c;
+    for (let r = c + 1; r < n; r++) if (Math.abs(A[r * n + c]) > Math.abs(A[p * n + c])) p = r;
+    if (Math.abs(A[p * n + c]) < 1e-12) return null;
+    if (p !== c) {
+      for (let k = 0; k < n; k++) { const t = A[c * n + k]; A[c * n + k] = A[p * n + k]; A[p * n + k] = t; }
+      const t = b[c]; b[c] = b[p]; b[p] = t;
+    }
+    for (let r = c + 1; r < n; r++) {
+      const f = A[r * n + c] / A[c * n + c];
+      if (!f) continue;
+      for (let k = c; k < n; k++) A[r * n + k] -= f * A[c * n + k];
+      b[r] -= f * b[c];
+    }
+  }
+  const x = new Float64Array(n);
+  for (let r = n - 1; r >= 0; r--) {
+    let t = b[r];
+    for (let k = r + 1; k < n; k++) t -= A[r * n + k] * x[k];
+    x[r] = t / A[r * n + r];
+  }
+  return x;
+}
+
+const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
+
+/** Estimation par krigeage ordinaire. Un seul jeu de poids par bloc, appliqué aux quatre substances. */
+export function estimateModel(w: World, holes: Hole[]): BlockModel {
+  const m = emptyModel();
+  geometry(w, m);
+  if (!holes.length) return m;
+  const samples = collectSamples(w, holes);
+  const vg = fitVariogram(samples);
+  m.variogram = vg;
+  const sill = vg.c0 + vg.c;
+  for (let k = 0; k < NBZ; k++)
+    for (let j = 0; j < NBY; j++)
+      for (let i = 0; i < NBX; i++) {
+        const b = bidx(i, j, k);
+        if (m.tonnes[b] <= 0) continue;
+        const cx = i * BX + BX / 2, cy = j * BY + BY / 2, cz = k * BZ + BZ / 2;
+        const cand: { s: Sample; d: number }[] = [];
+        for (const s of samples) {
+          if (Math.hypot(s.x - cx, s.y - cy) > SEARCH_H || Math.abs(s.z - cz) > SEARCH_V) continue;
+          cand.push({ s, d: dist(s, cx, cy, cz) });
+        }
+        if (cand.length < 3) continue;
+        cand.sort((p, q) => p.d - q.d);
+        const perHole = new Map<number, number>();
+        const use: { s: Sample; d: number }[] = [];
+        for (const c of cand) {
+          const n = perHole.get(c.s.h) ?? 0;
+          if (n >= MAX_PER_HOLE) continue;
+          perHole.set(c.s.h, n + 1);
+          use.push(c);
+          if (use.length === MAX_SAMPLES) break;
+        }
+        const n = use.length;
+        if (n < 3) continue;
+        const A = new Float64Array((n + 1) * (n + 1)), rhs = new Float64Array(n + 1);
+        for (let p = 0; p < n; p++) {
+          for (let q = 0; q < n; q++) A[p * (n + 1) + q] = gamma(vg, dist(use[p].s, use[q].s.x, use[q].s.y, use[q].s.z));
+          A[p * (n + 1) + n] = 1;
+          A[n * (n + 1) + p] = 1;
+          rhs[p] = gamma(vg, use[p].d);
+        }
+        rhs[n] = 1;
+        const sol = solve(A, rhs.slice(), n + 1);
+        if (!sol) continue;
+        let variance = sol[n];
+        for (let p = 0; p < n; p++) variance += sol[p] * rhs[p];
+        for (let c = 0; c < 4; c++) {
+          let g = 0;
+          for (let p = 0; p < n; p++) g += sol[p] * use[p].s.g[c];
+          m.grade[c][b] = Math.max(0, Math.min(1, g));
+        }
+        const rel = Math.max(0, Math.min(1, variance / (sill || 1)));
+        m.relVar[b] = rel;
+        m.cat[b] = perHole.size >= 2 && rel < 0.5 ? CAT_INDICATED : rel < 0.9 ? CAT_INFERRED : CAT_NONE;
+      }
+  return m;
 }

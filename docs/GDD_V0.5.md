@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.4
+# Ore N Co : document de conception V0.5
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -29,13 +29,15 @@ Le modèle est approché : chaque couche de cellules est floutée selon sa profo
 ## Érosion différentielle (V0.3)
 Le monde est généré en deux passes : la première donne la géologie de surface, la seconde ajoute au relief un terme proportionnel à la dureté de la roche affleurante (lissée sur 3 passes). Les roches dures forment crêtes et dykes en relief, les tendres des dépressions. Limite : une seule itération, sans transport sédimentaire ni réseau de drainage piloté par la pente.
 
-## Modèle de blocs (V0.4)
-Blocs de 40 x 40 x 20 m. Estimation par pondération inverse de la distance (pas de krigeage) depuis les échantillons de forage, rayon 150 m en horizontal et 80 m en vertical, au moins 3 échantillons.
-Catégories : indiquée (au moins 2 forages à moins de 150 m et le plus proche à moins de 80 m), inférée (au moins un forage à moins de 150 m). Seules les ressources indiquées entrent dans la VAN.
-Économie : revenu net par substance (prix x récupération), coût minier de 40 $/t plus 0,05 $/t par mètre de profondeur. VAN estimée = 25 % de la marge indiquée moins 40 M$ d'infrastructure. Valeurs d'ordre de grandeur, non calibrées.
-Le mode debug affiche le modèle vrai pour mesurer l'erreur d'estimation.
+## Modèle de blocs et krigeage (V0.5)
+Blocs de 40 x 40 x 20 m. Estimation par krigeage ordinaire depuis les échantillons de forage.
+Variogramme : expérimental sur la teneur composite (somme des quatre substances), modèle exponentiel avec pépite ajusté par recherche en grille. Anisotropie verticale fixe de 1,5. Si moins de 40 paires, un modèle par défaut est utilisé.
+Voisinage : 12 échantillons au plus, 4 par forage, rayon 150 m en horizontal et 80 m en vertical. Un seul jeu de poids par bloc, appliqué aux quatre substances.
+Catégories selon la variance de krigeage relative au palier : indiquée (au moins 2 forages et variance relative sous 0,5), inférée (sous 0,9). Seules les ressources indiquées entrent dans la VAN.
+Économie : revenu net par substance (prix x récupération), coût minier de 40 $/t plus 0,05 $/t par mètre de profondeur. VAN estimée = 25 % de la marge indiquée moins 40 M$. Valeurs non calibrées, à revoir.
+Mesure : sur une grille de forages à 140 m, corrélation avec le modèle vrai de 0,87 pour le krigeage contre 0,82 pour l'ancienne pondération inverse.
 
 ## Feuille de route
-V0.5 : krigeage et variogrammes à la place de la pondération inverse ; réserves contre ressources.
+V0.6 : calibrage économique, variogrammes par substance, réserves contre ressources.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

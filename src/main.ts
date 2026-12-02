@@ -83,10 +83,14 @@ function surveyLayer(): SurveyLayer | undefined {
   return { data, lo, hi };
 }
 
-function currentModel(): BlockModel {
-  if (showTruth && god) return (truthCache ??= trueModel(world));
+function currentEstimate(): BlockModel {
   if (!estCache || estCache.n !== holes.length) estCache = { n: holes.length, model: estimateModel(world, holes) };
   return estCache.model;
+}
+
+function currentModel(): BlockModel {
+  if (showTruth && god) return (truthCache ??= trueModel(world));
+  return currentEstimate();
 }
 
 const fmtT = (t: number) => (t / 1e6).toFixed(2) + ' Mt';
@@ -97,7 +101,13 @@ function summaryHtml(title: string, s: Summary): string {
 }
 
 function updateResources() {
-  let html = holes.length ? summaryHtml('Estimation sur forages', summarize(estCache && estCache.n === holes.length ? estCache.model : (estCache = { n: holes.length, model: estimateModel(world, holes) }).model)) : '<div class="hint">Aucun forage : pas d\'estimation.</div>';
+  let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
+  if (holes.length) {
+    const model = currentEstimate();
+    html = summaryHtml('Estimation par krigeage', summarize(model));
+    const v = model.variogram;
+    if (v) html += `<div class="hint">Variogramme ${v.fitted ? 'ajusté' : 'par défaut (trop peu de paires)'} : pépite ${(100 * v.c0 / (v.c0 + v.c)).toFixed(0)} % du palier, portée ${Math.round(v.a * CELL_M)} m.</div>`;
+  }
   if (god) html += summaryHtml('Vérité (debug)', summarize((truthCache ??= trueModel(world))));
   $('resources').innerHTML = html;
 }
