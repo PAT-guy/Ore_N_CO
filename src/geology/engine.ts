@@ -1,6 +1,8 @@
 import { mulberry32, range, type Rng } from '../rng';
 import { Noise, smoothstep } from '../noise';
 import { Rock, ROCK_INFO } from './rocks';
+import { contextFor, type ContextId, type EnvContext } from './environment';
+import { hydrology, type Hydro } from './hydro';
 
 export const NX = 160;
 export const NY = 160;
@@ -41,6 +43,11 @@ export interface World {
   /** indice de la dernière cellule solide de chaque colonne */
   topZ: Uint8Array;
   history: string[];
+  env: EnvContext;
+  /** couverture végétale, 0 à 255 */
+  veg: Uint8Array;
+  /** intensité du réseau hydrographique, 0 (aucun) à 255 (fleuve) */
+  river: Uint8Array;
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
@@ -59,39 +66,30 @@ const STRATIGRAPHY: StratUnit[] = [
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 
-/** Placers : l'or des filons proches de la surface s'étale dans les alluvions, lissé sur environ 50 m. */
-function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noise: Noise) {
-  let src = new Float32Array(NX * NY);
-  for (let c = 0; c < src.length; c++) {
+/** Placers : l'or des affleurements est transporté vers l'aval par les cours d'eau et se dépose dans les alluvions. */
+function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noise: Noise, hydro: Hydro) {
+  const val = new Float32Array(NX * NY);
+  for (let c = 0; c < val.length; c++) {
     const x = c % NX, y = Math.floor(c / NX);
     let m = 0;
     for (let z = Math.max(0, topZ[c] - 14); z <= topZ[c]; z++) {
       const i = idx(x, y, z);
       if (rock[i] !== Rock.Alluvium) m = Math.max(m, grade[1][i] / 255);
     }
-    src[c] = m;
+    val[c] = m;
   }
-  for (let pass = 0; pass < 4; pass++) {
-    const out = new Float32Array(src.length);
-    for (let y = 0; y < NY; y++)
-      for (let x = 0; x < NX; x++) {
-        let sum = 0, n = 0;
-        for (let dy = -2; dy <= 2; dy++)
-          for (let dx = -2; dx <= 2; dx++) {
-            const xx = x + dx, yy = y + dy;
-            if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += src[yy * NX + xx]; n++; }
-          }
-        out[y * NX + x] = sum / n;
-      }
-    src = out;
+  // propagation de l'amont vers l'aval avec une décroissance par cellule parcourue
+  for (const c of hydro.order) {
+    const d = hydro.down[c];
+    if (d >= 0) val[d] = Math.max(val[d], val[c] * 0.95);
   }
-  for (let c = 0; c < src.length; c++) {
+  for (let c = 0; c < val.length; c++) {
     const x = c % NX, y = Math.floor(c / NX);
     for (let z = topZ[c]; z >= 0; z--) {
       const i = idx(x, y, z);
       if (rock[i] !== Rock.Alluvium) break;
       const pay = 0.6 + 0.8 * noise.value(x * 0.2, y * 0.2, z * 0.5 + 7);
-      grade[1][i] = Math.min(255, Math.round(255 * Math.min(0.35, 3.0 * src[c] * pay)));
+      grade[1][i] = Math.min(255, Math.round(255 * Math.min(0.35, 0.8 * val[c] * pay)));
     }
   }
 }
@@ -121,14 +119,15 @@ function surfaceHardness(w: World): Float32Array {
 }
 
 /** Deux passes : la première donne la géologie de surface, la seconde sculpte le relief selon la dureté. */
-export function generateWorld(seed: number): World {
-  const first = build(seed);
-  const w = build(seed, surfaceHardness(first));
+export function generateWorld(seed: number, forced?: ContextId): World {
+  const env = contextFor(seed, forced);
+  const first = build(seed, env);
+  const w = build(seed, env, surfaceHardness(first));
   w.history.push('Érosion différentielle : crêtes sur les roches dures (granite, cornéenne, volcanites), dépressions sur argilites et calcaires tendres.');
   return w;
 }
 
-function build(seed: number, hard?: Float32Array): World {
+function build(seed: number, env: EnvContext, hard?: Float32Array): World {
   const rng: Rng = mulberry32(seed * 7919 + 13);
   const nTopo = new Noise(seed + 101);
   const nWarp = new Noise(seed + 202);
@@ -235,20 +234,93 @@ function build(seed: number, hard?: Float32Array): World {
 
   // ---- 6. Érosion : topographie ----------------------------------------
   const topo = new Float32Array(NX * NY);
-  const riverPhase = range(rng, 0, 100);
-  const riverBase = range(rng, 50, NY - 50);
   for (let y = 0; y < NY; y++) {
     for (let x = 0; x < NX; x++) {
       const relief = nTopo.fbm(x / 55, y / 55, 0, 5);
-      let h = 30 + 28 * relief;
-      const ry = riverBase + 22 * Math.sin(x / 26 + riverPhase) + 14 * (nTopo.value(x / 30, 0, 9) - 0.5);
-      const d = Math.abs(y - ry);
-      h -= 9 * Math.exp(-((d / 11) ** 2));
+      let h: number;
+      if (env.plateau) {
+        const t = smoothstep(0.38, 0.55, relief);
+        h = env.base - env.amp * 0.5 + env.amp * t + 2 * (nTopo.fbm(x / 12, y / 12, 3, 2) - 0.5);
+      } else {
+        h = env.base + env.amp * (relief - 0.5) * 2 + 1.5 * (nTopo.fbm(x / 14, y / 14, 3, 2) - 0.5);
+      }
+      h -= 10 * (y / NY - 0.5); // pente régionale : le drainage converge vers le sud, peu de dépressions fermées
       if (hard) h += 18 * (hard[y * NX + x] - 0.5);
-      topo[y * NX + x] = Math.max(6, Math.min(NZ - 2, h));
+      topo[y * NX + x] = Math.max(8, Math.min(NZ - 2, h));
     }
   }
-  history.push('Érosion : relief collinaire incisé par un réseau de drainage, couverture alluviale dans les vallées.');
+  // réseau hydrographique : écoulement sur le relief sans dépression, incision proportionnelle à la surface drainée
+  let smooth = Float32Array.from(topo);
+  for (let pass = 0; pass < 3; pass++) {
+    const out = new Float32Array(smooth.length);
+    for (let y = 0; y < NY; y++)
+      for (let x = 0; x < NX; x++) {
+        let sum = 0, cnt = 0;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += smooth[yy * NX + xx]; cnt++; }
+          }
+        out[y * NX + x] = sum / cnt;
+      }
+    smooth = out;
+  }
+  const hydro = hydrology(smooth, NX, NY);
+  const river = new Uint8Array(NX * NY);
+  const carved = Float32Array.from(topo);
+  for (let c = 0; c < topo.length; c++) {
+    if (hydro.acc[c] < env.riverArea) continue;
+    const k = Math.log2(hydro.acc[c] / env.riverArea);
+    river[c] = Math.min(255, Math.round(150 + 35 * k));
+    const depth = Math.min(env.carve, env.carve * (0.35 + 0.25 * k));
+    carved[c] = Math.min(carved[c], topo[c] - depth);
+    const x = c % NX, y = Math.floor(c / NX);
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const xx = x + dx, yy = y + dy;
+      if (xx < 0 || yy < 0 || xx >= NX || yy >= NY) continue;
+      const i = yy * NX + xx;
+      carved[i] = Math.min(carved[i], topo[i] - depth * 0.45);
+      if (hydro.acc[c] >= env.riverArea * 4) river[i] = Math.max(river[i], 150);
+    }
+  }
+  // adoucit les vallées incisées
+  for (let y = 0; y < NY; y++)
+    for (let x = 0; x < NX; x++) {
+      let sum = 0, cnt = 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          const xx = x + dx, yy = y + dy;
+          if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += carved[yy * NX + xx]; cnt++; }
+        }
+      topo[y * NX + x] = Math.max(6, 0.5 * carved[y * NX + x] + 0.5 * (sum / cnt));
+    }
+  // plaines d'inondation : épaisseur d'alluvions selon la proximité d'un cours d'eau important
+  let flood = Float32Array.from(river, (v) => v / 255);
+  for (let pass = 0; pass < 4; pass++) {
+    const out = new Float32Array(flood.length);
+    for (let y = 0; y < NY; y++)
+      for (let x = 0; x < NX; x++) {
+        let sum = 0, cnt = 0;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += flood[yy * NX + xx]; cnt++; }
+          }
+        out[y * NX + x] = sum / cnt;
+      }
+    flood = out;
+  }
+  const alluArr = Float32Array.from(flood, (f) => Math.min(4, env.allu * 11 * f));
+  // végétation : base du contexte, modulée par le bruit et l'humidité près des cours d'eau
+  const veg = new Uint8Array(NX * NY);
+  for (let y = 0; y < NY; y++)
+    for (let x = 0; x < NX; x++) {
+      const c = y * NX + x;
+      const v = env.veg * (0.65 + 0.7 * nWarp.fbm(x / 22, y / 22, 11, 3)) + 0.5 * flood[c] * (1 - env.veg) * env.wet;
+      veg[c] = Math.round(255 * Math.max(0, Math.min(1, v)));
+    }
+  history.push(`Environnement : ${env.label}. Relief, réseau hydrographique incisé selon la pente, couverture végétale ${Math.round(env.veg * 100)} %, nappe à ${env.wt * CELL_M} m.`);
+  history.push('Érosion : cours d\'eau issus de l\'écoulement sur le relief, alluvions dans les plaines d\'inondation.');
 
   const rock = new Uint8Array(NX * NY * NZ);
   const grade = [0, 1, 2, 3].map(() => new Uint8Array(NX * NY * NZ));
@@ -267,10 +339,10 @@ function build(seed: number, hard?: Float32Array): World {
       const h = topo[col];
       const zTop = Math.floor(h);
       topZ[col] = zTop;
-      const alluT = Math.max(0, Math.min(4, (34 - h) * 0.5));
+      const alluT = alluArr[col];
       const warp = 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5);
       const fOff = fold(x, y);
-      const wt = h - 9; // toit de la nappe
+      const wt = h - env.wt; // toit de la nappe
 
       for (let z = 0; z <= zTop; z++) {
         // inversion de la déformation : failles (récentes) puis plis
@@ -371,9 +443,9 @@ function build(seed: number, hard?: Float32Array): World {
     }
   }
 
-  addPlacers(rock, grade, topZ, nMin);
+  addPlacers(rock, grade, topZ, nMin, hydro);
   history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history };
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

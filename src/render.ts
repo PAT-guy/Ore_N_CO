@@ -47,6 +47,8 @@ export interface RenderOpts {
   overlay: number; // -1 aucun, sinon indice de substance
   survey?: SurveyLayer;
   blocks?: BlockModel;
+  /** masque la végétation (debug) */
+  hideVeg?: boolean;
 }
 
 const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
@@ -66,6 +68,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
   const [W, H] = viewSize(o.mode);
   const img = new ImageData(W, H);
   const d = img.data;
+  const data = d;
   const put = (p: number, c: [number, number, number], k = 1) => {
     d[p * 4] = Math.min(255, c[0] * k);
     d[p * 4 + 1] = Math.min(255, c[1] * k);
@@ -120,7 +123,22 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
           put(col, [110 * e, 140 * e, 90 * e], k * 1.1);
         } else {
           const i = idx(x, y, z);
-          put(col, cellColor(i, w.rock[i]), k);
+          let c = cellColor(i, w.rock[i]);
+          if (!o.hideVeg && o.overlay < 0) {
+            const v = w.veg[col] / 255;
+            const sl = Math.abs(w.topZ[y * NX + Math.min(NX - 1, x + 1)] - w.topZ[y * NX + Math.max(0, x - 1)]) + Math.abs(w.topZ[Math.min(NY - 1, y + 1) * NX + x] - w.topZ[Math.max(0, y - 1) * NX + x]);
+            const vis = Math.min(1, Math.max(0.1, 1 - v + 0.3 * sl));
+            const vc: [number, number, number] = [48 + 20 * (1 - v), 92 + 10 * (1 - v), 46];
+            c = [vc[0] * (1 - vis) + c[0] * vis, vc[1] * (1 - vis) + c[1] * vis, vc[2] * (1 - vis) + c[2] * vis];
+          }
+          put(col, c, k);
+        }
+        if (w.river[col] > 0) {
+          const a = Math.min(0.95, w.river[col] / 190);
+          const d = data[col * 4], g2 = data[col * 4 + 1], b2 = data[col * 4 + 2];
+          data[col * 4] = d * (1 - a) + 60 * a;
+          data[col * 4 + 1] = g2 * (1 - a) + 130 * a;
+          data[col * 4 + 2] = b2 * (1 - a) + 215 * a;
         }
       }
     }

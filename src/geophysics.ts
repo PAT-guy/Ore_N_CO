@@ -157,6 +157,7 @@ function compute(w: World, kind: SurveyKind): Float32Array {
       let s = 0;
       for (let k = 0; k < 30 && top - k >= 0; k++) s += (w.grade[e][idx(x, y, top - k)] / 255) * Math.exp(-k / 5);
       if (w.rock[idx(x, y, top)] === Rock.Alluvium) s *= 0.35;
+      s *= 1 - 0.45 * (w.veg[c] / 255); // couvert végétal et humus atténuent le signal des sols
       col[c] = s;
     }
   const b = gaussBlur(col, 2);

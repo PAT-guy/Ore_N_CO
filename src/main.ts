@@ -1,4 +1,5 @@
 import './style.css';
+import type { ContextId } from './geology/environment';
 import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
@@ -40,6 +41,8 @@ let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
 let abandoned = false;
+let forcedCtx: ContextId | undefined;
+let hideVeg = false;
 let viewedBlocks = false;
 let ack0 = false;
 let skipped = new Set<number>();
@@ -173,7 +176,7 @@ function outcomeHtml(r: Outcome): string {
 const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
 
 function updateResources() {
-  const e = makeEcon(world.seed);
+  const e = makeEcon(world.seed, world.env);
   $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
@@ -219,7 +222,7 @@ function draw() {
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' ? currentModel() : undefined }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' ? currentModel() : undefined, hideVeg: god && hideVeg }), 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
   if (sel) {
@@ -245,7 +248,7 @@ function draw() {
   }
   $('legend').innerHTML = [...(mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1))]
     .map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`)
-    .join('');
+    .join('') + (mode === 'surface' ? '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
 }
 
 function drawLog() {
@@ -305,7 +308,7 @@ function hud() {
 }
 
 const GUIDE: { title: string; text: string }[] = [
-  { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). Les vallées sont masquées par les alluvions : la géologie y est invisible, mais elles peuvent contenir des placers d'or issus des filons en amont. Quand tu as repéré une cible, clique sur « J'ai compris »." },
+  { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval, où il peut former des placers. Le contexte (montagne, jungle, désert...) change les coûts : lis la ligne Environnement. Quand tu as repéré une cible, clique sur « J'ai compris »." },
   { title: 'Acheter un levé', text: "Choisis un levé dans le panneau Levés, glisse sur la carte pour tracer la zone, puis achète. Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (attention : l'argilite carbonée donne un faux positif), la géochimie les minéralisations proches de la surface. Coûts à l'avance, rien n'est remboursé." },
   { title: 'Forer au moins 5 trous', text: "Un clic sur la carte implante un forage vertical. Le journal de carotte montre roches et teneurs. Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Les roches dures coûtent plus cher à forer, et un forage s'arrête quand le budget est épuisé." },
   { title: 'Lire le modèle de blocs', text: "Clique sur « Afficher le modèle de blocs » et déplace la position pour changer d'altitude. Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). Le panneau Ressources donne tonnages et teneurs, avec les variogrammes ajustés sur tes données." },
@@ -356,7 +359,9 @@ function refresh() {
 }
 
 function newWorld(seed: number) {
-  world = generateWorld(seed);
+  world = generateWorld(seed, forcedCtx);
+  const e = world.env;
+  $('envInfo').innerHTML = `<b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
   holes = [];
   selected = -1;
@@ -464,6 +469,11 @@ function renderScores() {
     ? '<b>Meilleurs scores</b><br>' + rows.map(([k, v]) => { const [sd, df] = k.split('|'); return `graine ${sd} (${df}) : ${fmtM(v.best)}, efficacité ${Math.max(-100, 100 * v.eff).toFixed(0)} % (${v.runs} essai${v.runs > 1 ? 's' : ''})`; }).join('<br>')
     : '';
 }
+$<HTMLSelectElement>('ctx').onchange = (e) => {
+  forcedCtx = ((e.target as HTMLSelectElement).value || undefined) as ContextId | undefined;
+  newWorld(world.seed);
+};
+$<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLSelectElement>('diff').onchange = (e) => {
   diffIdx = Number((e.target as HTMLSelectElement).value);
   newWorld(world.seed);

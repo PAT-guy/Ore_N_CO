@@ -1,6 +1,7 @@
 import { COMMODITIES } from './geology/rocks';
 import { CELL_M, idx, NX, NY, NZ, type World } from './geology/engine';
 import type { Hole } from './drill';
+import type { EnvContext } from './geology/environment';
 import { mulberry32 } from './rng';
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
@@ -21,10 +22,16 @@ export interface Econ {
   capexFixed: number;
   capexPerT: number;
   npvFactor: number;
+  /** multiplicateurs liés à l'environnement */
+  envCapex: number;
+  envOpex: number;
+  /** profondeur de la nappe en mètres et humidité (exhaure) */
+  wtDepthM: number;
+  wet: number;
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
-export function makeEcon(seed: number): Econ {
+export function makeEcon(seed: number, env: EnvContext): Econ {
   const r = mulberry32(seed * 31 + 7);
   const mult = [0, 1, 2, 3].map(() => 0.8 + 0.5 * r());
   return {
@@ -35,6 +42,10 @@ export function makeEcon(seed: number): Econ {
     capexFixed: 150e6,
     capexPerT: 12,
     npvFactor: 0.35,
+    envCapex: env.capex,
+    envOpex: env.opex,
+    wtDepthM: env.wt * CELL_M,
+    wet: env.wet,
   };
 }
 
@@ -59,8 +70,8 @@ export interface BlockModel {
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
-const emptyModel = (seed: number): BlockModel => ({
-  econ: makeEcon(seed),
+const emptyModel = (w: World): BlockModel => ({
+  econ: makeEcon(w.seed, w.env),
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),
@@ -86,7 +97,7 @@ function geometry(w: World, m: BlockModel) {
 
 /** Modèle réel : moyenne des cellules, connaissance parfaite (debug). */
 export function trueModel(w: World): BlockModel {
-  const m = emptyModel(w.seed);
+  const m = emptyModel(w);
   geometry(w, m);
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
@@ -113,7 +124,7 @@ const SEARCH_H = 15, SEARCH_V = 8, NEAR = 8;
 
 /** Ancienne méthode, conservée pour comparaison : pondération inverse de la distance. */
 export function estimateIdw(w: World, holes: Hole[]): BlockModel {
-  const m = emptyModel(w.seed);
+  const m = emptyModel(w);
   geometry(w, m);
   if (!holes.length) return m;
   const tops = holes.map((h) => w.topZ[h.y * NX + h.x]);
@@ -323,7 +334,7 @@ const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
 
 /** Estimation par krigeage ordinaire. Classification par la variance du composite, teneurs par variogramme propre à chaque substance. */
 export function estimateModel(w: World, holes: Hole[], perSubstance = true, anisotropy = true): BlockModel {
-  const m = emptyModel(w.seed);
+  const m = emptyModel(w);
   geometry(w, m);
   if (!holes.length) return m;
   const samples = collectSamples(w, holes);

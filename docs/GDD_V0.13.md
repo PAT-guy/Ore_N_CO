@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.12
+# Ore N Co : document de conception V0.13
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,14 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Environnement, relief et cours d'eau (V0.13)
+Cinq contextes tirés de la graine (ou forcés dans l'interface) : plaine alluviale, plateau incisé, montagne, désert, jungle. Chaque contexte fixe altitude et amplitude du relief, densité du réseau hydrographique, incision, couverture végétale, profondeur de la nappe, humidité, abondance d'alluvions et multiplicateurs de coût (forages de 1,0 à 1,3, capex de 1,0 à 1,35, exploitation de 1,0 à 1,15).
+Hydrologie : le relief reçoit une pente régionale vers le sud, est lissé, puis les dépressions sont remplies par file de priorité (Barnes et al.) ; directions d'écoulement D8 et surface drainée. Les cellules dont la surface drainée dépasse un seuil du contexte deviennent des cours d'eau, incisés selon le logarithme de la surface drainée puis adoucis. Les plaines d'inondation donnent l'épaisseur des alluvions, plus large en aval.
+Placers : l'or des affleurements est propagé vers l'aval le long des directions d'écoulement (décroissance de 5 % par cellule) et se dépose dans les alluvions. C'est une dépendance géomorphologique réelle, plus l'étalement isotrope de la V0.12.
+Végétation : couverture selon le contexte, le bruit et la proximité des cours d'eau. Elle masque l'affleurement sur la carte (seules les pentes raides percent) et atténue de 45 % au plus la géochimie des sols.
+Économie : exhaure sous la nappe (6 $/t par 100 m noyés, proportionnel à l'humidité), multiplicateurs d'environnement sur capex et exploitation, coût de forage selon le contexte.
+Limites : pas de saisons ni de météo dynamique, pas de lacs (les dépressions sont comblées), pas de permis ni d'impact environnemental chiffré, hydrologie D8 qui laisse des segments rectilignes.
+
 ## Variété des gisements (V0.12)
 Fer : enrichissement supergène jusqu'à 14 cellules sous la surface (teneur jusqu'à 66 % Fe). Le fer devient un minerai de masse avec son propre coût (concassage et criblage, plus transport ferroviaire) : fosse 8+6+14 $/t, souterrain 22+6+12 $/t. Il exige l'option Chemin de fer (200 M$ de capex). Un bloc est ferrifère à partir de 45 % Fe et n'est alors valorisé que pour le fer. La capacité maximale passe à 12 Mt/an.
 Placers : l'or des filons proches de la surface est étalé (environ 50 m) dans les alluvions, avec une variation de type « pay streak » ; teneur plafonnée à 0,35 normalisé (4 g/t).
@@ -77,6 +85,6 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.11 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
+V0.14 : saisons et météo, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

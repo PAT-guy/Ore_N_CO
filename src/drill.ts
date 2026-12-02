@@ -26,7 +26,7 @@ export function drillHole(w: World, id: number, x: number, y: number, maxCells: 
   let cost = 0;
   for (let k = 0; k < cells; k++) {
     const i = idx(x, y, top - k);
-    const c = CELL_M * COST_PER_M * ROCK_COST[w.rock[i]];
+    const c = CELL_M * COST_PER_M * ROCK_COST[w.rock[i]] * w.env.drill;
     if (cost + c > budget) break;
     cost += c;
     rock.push(w.rock[i]);

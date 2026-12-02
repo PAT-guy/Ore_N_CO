@@ -75,13 +75,19 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
   return r;
 };
 
+/** Exhaure : en dessous de la nappe, coût par tonne proportionnel à l'humidité et à la profondeur noyée. */
+const dewatering = (m: BlockModel, b: number) => 6 * m.econ.wet * Math.max(0, m.depthM[b] - m.econ.wtDepthM) / 100;
+
 const blockCost = (m: BlockModel, b: number, method: Method) => {
+  let c: number;
   if (isIron(m, b)) {
-    const c = IRON[method];
-    return c.mine + c.proc + c.rail + c.depth * m.depthM[b];
+    const i = IRON[method];
+    c = i.mine + i.proc + i.rail + i.depth * m.depthM[b];
+  } else {
+    const p = METHODS[method];
+    c = p.mine + p.proc + p.depth * m.depthM[b];
   }
-  const p = METHODS[method];
-  return p.mine + p.proc + p.depth * m.depthM[b];
+  return (c + dewatering(m, b)) * m.econ.envOpex;
 };
 
 interface Design { shell: Uint8Array | null; ore: number[]; sequence: number[] }
@@ -108,7 +114,7 @@ export function design(est: BlockModel, plan: Plan): Design {
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
       if (oreSet.has(b)) value += est.tonnes[b] * (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'pit'));
-      else value -= est.tonnes[b] * METHODS.pit.mine;
+      else value -= est.tonnes[b] * METHODS.pit.mine * est.econ.envOpex;
     }
     if (value >= 0) return { shell, ore, sequence: pitSequence(shell) };
     const kOf = (b: number) => Math.floor(b / (NBX * NBY));
@@ -180,13 +186,13 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
       cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
       oreT += t; totalOre += t;
     } else {
-      cost += t * METHODS[plan.method].mine * risk.opexMult;
+      cost += t * METHODS[plan.method].mine * est.econ.envOpex * risk.opexMult;
       wasteT += t; totalWaste += t;
     }
     if (oreT >= capT && year < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * risk.capexMult;
+  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
   let npv = -capex;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
   let neg = 0, wasPositive = false;

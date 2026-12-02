@@ -23,6 +23,8 @@
           <h2>Monde</h2>
           <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label>
           <button id="regen">Générer</button><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
+          <div class="row"><label>Contexte <select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label></div>
+          <div id="envInfo" class="hint"></div>
           <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
           <div id="scores" class="hint"></div>
           <div id="history"></div>
@@ -33,6 +35,7 @@
           <div class="row"><label>Position <input id="pos" type="range" min="0" max="71" value="40" /></label><span id="posLabel"></span></div>
           <div class="row"><label>Teneurs <select id="overlay"></select></label></div>
           <div class="row"><label><input id="god" type="checkbox" /> Mode omniscient (debug)</label></div>
+          <div class="row"><label><input id="noveg" type="checkbox" /> Masquer la végétation (debug)</label></div>
         </div>
         <div class="card">
           <h2>Levés</h2>
