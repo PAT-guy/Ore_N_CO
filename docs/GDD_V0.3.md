@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.2
+# Ore N Co : document de conception V0.3
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -26,7 +26,10 @@ Le joueur trace une zone à la souris et achète un levé, facturé par station.
 Magnétisme aéroporté, gravimétrie au sol, polarisation provoquée en trois tranches de profondeur, géochimie des sols (Cu, Au, Pb+Zn).
 Le modèle est approché : chaque couche de cellules est floutée selon sa profondeur sous la station, puis les grandes longueurs d'onde sont retirées (champ résiduel). Ce n'est pas un calcul de potentiel exact, mais les ordres de grandeur de décroissance sont respectés. Ambiguïté volontaire : l'argilite carbonée (graphite) donne un faux positif en polarisation provoquée, et la couverture alluviale affaiblit la géochimie.
 
+## Érosion différentielle (V0.3)
+Le monde est généré en deux passes : la première donne la géologie de surface, la seconde ajoute au relief un terme proportionnel à la dureté de la roche affleurante (lissée sur 3 passes). Les roches dures forment crêtes et dykes en relief, les tendres des dépressions. Limite : une seule itération, sans transport sédimentaire ni réseau de drainage piloté par la pente.
+
 ## Feuille de route
 V0.3 : modèle de blocs estimé par krigeage depuis les forages ; ressources contre réserves.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
-V0.5 : érosion dépendante de la dureté des roches ; plus de gîtes (BIF supergène, bauxite, placers).
+V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

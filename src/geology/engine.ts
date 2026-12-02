@@ -59,7 +59,39 @@ const STRATIGRAPHY: StratUnit[] = [
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 
+/** Résistance à l'érosion par roche (0 tendre, 1 dur). */
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1];
+
+function surfaceHardness(w: World): Float32Array {
+  const raw = new Float32Array(NX * NY);
+  for (let c = 0; c < raw.length; c++) raw[c] = HARDNESS[w.rock[(w.topZ[c] * NY + Math.floor(c / NX)) * NX + (c % NX)]];
+  let a = raw;
+  for (let pass = 0; pass < 3; pass++) {
+    const b = new Float32Array(a.length);
+    for (let y = 0; y < NY; y++)
+      for (let x = 0; x < NX; x++) {
+        let sum = 0, n = 0;
+        for (let dy = -1; dy <= 1; dy++)
+          for (let dx = -1; dx <= 1; dx++) {
+            const xx = x + dx, yy = y + dy;
+            if (xx >= 0 && yy >= 0 && xx < NX && yy < NY) { sum += a[yy * NX + xx]; n++; }
+          }
+        b[y * NX + x] = sum / n;
+      }
+    a = b;
+  }
+  return a;
+}
+
+/** Deux passes : la première donne la géologie de surface, la seconde sculpte le relief selon la dureté. */
 export function generateWorld(seed: number): World {
+  const first = build(seed);
+  const w = build(seed, surfaceHardness(first));
+  w.history.push('Érosion différentielle : crêtes sur les roches dures (granite, cornéenne, volcanites), dépressions sur argilites et calcaires tendres.');
+  return w;
+}
+
+function build(seed: number, hard?: Float32Array): World {
   const rng: Rng = mulberry32(seed * 7919 + 13);
   const nTopo = new Noise(seed + 101);
   const nWarp = new Noise(seed + 202);
@@ -175,6 +207,7 @@ export function generateWorld(seed: number): World {
       const ry = riverBase + 22 * Math.sin(x / 26 + riverPhase) + 14 * (nTopo.value(x / 30, 0, 9) - 0.5);
       const d = Math.abs(y - ry);
       h -= 9 * Math.exp(-((d / 11) ** 2));
+      if (hard) h += 18 * (hard[y * NX + x] - 0.5);
       topo[y * NX + x] = Math.max(6, Math.min(NZ - 2, h));
     }
   }
