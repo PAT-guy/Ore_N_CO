@@ -118,8 +118,8 @@ function updateResources() {
   if (holes.length) {
     const model = currentEstimate();
     html = summaryHtml('Estimation par krigeage', summarize(model));
-    const v = model.variogram;
-    if (v) html += `<div class="hint">Variogramme ${v.fitted ? 'ajusté' : 'par défaut (trop peu de paires)'} : pépite ${(100 * v.c0 / (v.c0 + v.c)).toFixed(0)} % du palier, portée ${Math.round(v.a * CELL_M)} m.</div>`;
+    const vs = model.variograms;
+    if (vs) html += `<div class="hint"><b>Variogrammes</b> (pépite, portée)<br>${COMMODITIES.map((c, i) => `${c.name} : ${vs[i].fitted ? `${(100 * vs[i].c0 / (vs[i].c0 + vs[i].c)).toFixed(0)} %, ${Math.round(vs[i].a * CELL_M)} m` : 'défaut (données insuffisantes)'}`).join('<br>')}</div>`;
   }
   if (god) html += summaryHtml('Vérité (debug)', summarize((truthCache ??= trueModel(world))));
   if (mineResult) html = mineHtml(mineResult) + html;

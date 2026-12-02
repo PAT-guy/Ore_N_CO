@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.6
+# Ore N Co : document de conception V0.7
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -32,6 +32,8 @@ Le monde est généré en deux passes : la première donne la géologie de surfa
 ## Modèle de blocs et krigeage (V0.5)
 Blocs de 40 x 40 x 20 m. Estimation par krigeage ordinaire depuis les échantillons de forage.
 Variogramme : expérimental sur la teneur composite (somme des quatre substances), modèle exponentiel avec pépite ajusté par recherche en grille. Anisotropie verticale fixe de 1,5. Si moins de 40 paires, un modèle par défaut est utilisé.
+Variogrammes par substance (V0.7) : quatre variogrammes (Cu, Au, Pb+Zn, Fe) plus un composite, calculés en une passe sur les mêmes paires. Le composite sert à la classification (variance de krigeage), chaque substance est krigée avec son propre modèle, et ignorée si aucun échantillon voisin n'est positif. Lags limités à 28 cellules, donc les portées supérieures sont mal identifiées.
+Mesure sur grille à 100 m : gain négligeable (cuivre +0,007, or -0,006, Pb+Zn +0,006 de corrélation avec le vrai modèle). La limite vient de la géométrie des filons d'or, pas du choix du variogramme : il faudrait une anisotropie orientée.
 Voisinage : 12 échantillons au plus, 4 par forage, rayon 150 m en horizontal et 80 m en vertical. Un seul jeu de poids par bloc, appliqué aux quatre substances.
 Catégories selon la variance de krigeage relative au palier : indiquée (au moins 2 forages et variance relative sous 0,5), inférée (sous 0,9). Seules les ressources indiquées entrent dans la VAN.
 
@@ -45,6 +47,6 @@ Bouton Ouvrir la mine : le plan se fonde sur les blocs indiqués rentables selon
 Calibrage : sur 8 graines, VAN du modèle vrai entre -140 et +920 M$ pour 40 à 125 Mt de minerai, 2 graines sur 8 négatives. Le moteur a été modifié : les filons d'or sont plus étroits et plus rares (sinon l'or dominait avec 100 Mt à 2 g/t).
 
 ## Feuille de route
-V0.7 : variogrammes par substance, anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
+V0.8 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

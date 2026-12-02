@@ -67,4 +67,24 @@ describe('modèle de blocs', () => {
     expect(r.blocks).toBeGreaterThanOrEqual(0);
     expect(Number.isFinite(r.realNpv) && Number.isFinite(r.estimatedNpv)).toBe(true);
   });
+
+  it('les variogrammes par substance diffèrent et ne dégradent pas l\'estimation de l\'or', () => {
+    const holes = [];
+    for (let y = 30; y < 130; y += 10) for (let x = 30; x < 130; x += 10) holes.push(drillHole(w, holes.length + 1, x, y, 72));
+    const tru = trueModel(w), per = estimateModel(w, holes, true), one = estimateModel(w, holes, false);
+    const r = (est: ReturnType<typeof estimateModel>, c: number) => {
+      let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0, n = 0;
+      for (let b = 0; b < est.cat.length; b++) {
+        if (!est.cat[b]) continue;
+        const a = est.grade[c][b], t = tru.grade[c][b];
+        sx += a; sy += t; sxy += a * t; sxx += a * a; syy += t * t; n++;
+      }
+      return (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy) || 1);
+    };
+    console.log('portées (cellules)', per.variograms?.map((v) => v.a), 'pépites', per.variograms?.map((v) => (v.c0 / (v.c0 + v.c)).toFixed(2)));
+    for (let c = 0; c < 4; c++) console.log('substance', c, 'par substance', r(per, c).toFixed(3), 'composite', r(one, c).toFixed(3));
+    const ranges = per.variograms!.map((v) => v.a);
+    expect(new Set(ranges).size).toBeGreaterThan(1);
+    expect(r(per, 1)).toBeGreaterThan(r(one, 1) - 0.02);
+  });
 });

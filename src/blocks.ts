@@ -48,7 +48,10 @@ export interface BlockModel {
   cat: Uint8Array;
   /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
   relVar: Float32Array;
+  /** variogramme de la teneur composite, utilisé pour la classification */
   variogram?: Variogram;
+  /** variogrammes par substance (cuivre, or, plomb + zinc, fer) */
+  variograms?: Variogram[];
   econ: Econ;
 }
 
@@ -221,41 +224,42 @@ const dist = (a: Sample, x: number, y: number, z: number) => Math.hypot(a.x - x,
 
 const gamma = (v: Variogram, h: number) => (h <= 0 ? 0 : v.c0 + v.c * (1 - Math.exp((-3 * h) / v.a)));
 
-/** Variogramme expérimental de la teneur composite, puis ajustement d'un modèle exponentiel avec pépite. */
-export function fitVariogram(samples: Sample[]): Variogram {
+const attr = (s: Sample, a: number) => (a < 4 ? s.g[a] : s.comp);
+
+/** Variogrammes expérimentaux (quatre substances puis composite) calculés en une passe, puis modèles exponentiels avec pépite. */
+export function fitVariograms(samples: Sample[]): Variogram[] {
   const sub = samples.filter((_, i) => i % 2 === 0);
-  const nb = 14, width = 2;
-  const sum = new Float64Array(nb), cnt = new Float64Array(nb);
-  let mean = 0;
-  sub.forEach((s) => (mean += s.comp));
-  mean /= sub.length || 1;
-  let varr = 0;
-  sub.forEach((s) => (varr += (s.comp - mean) ** 2));
-  varr = varr / (sub.length || 1);
+  const nb = 14, width = 2, NA = 5;
+  const sum = Array.from({ length: NA }, () => new Float64Array(nb));
+  const cnt = new Float64Array(nb);
+  const mean = new Float64Array(NA), varr = new Float64Array(NA);
+  for (const s of sub) for (let a = 0; a < NA; a++) mean[a] += attr(s, a) / (sub.length || 1);
+  for (const s of sub) for (let a = 0; a < NA; a++) varr[a] += (attr(s, a) - mean[a]) ** 2 / (sub.length || 1);
   for (let i = 0; i < sub.length; i++)
     for (let j = i + 1; j < sub.length; j++) {
-      const h = dist(sub[i], sub[j].x, sub[j].y, sub[j].z);
-      const b = Math.floor(h / width);
-      if (b >= nb) continue;
-      sum[b] += 0.5 * (sub[i].comp - sub[j].comp) ** 2;
-      cnt[b]++;
+      const bin = Math.floor(dist(sub[i], sub[j].x, sub[j].y, sub[j].z) / width);
+      if (bin >= nb) continue;
+      cnt[bin]++;
+      for (let a = 0; a < NA; a++) sum[a][bin] += 0.5 * (attr(sub[i], a) - attr(sub[j], a)) ** 2;
     }
-  const pairs = cnt.reduce((a, b) => a + b, 0);
-  const fallback: Variogram = { c0: 0.1 * Math.max(varr, 0.01), c: 0.9 * Math.max(varr, 0.01), a: 8, pairs, fitted: false };
-  if (pairs < 40 || varr < 1e-6) return fallback;
-  let best: Variogram = fallback, bestErr = Infinity;
-  for (const nug of [0, 0.05, 0.1, 0.2, 0.3, 0.5])
-    for (let a = 3; a <= 40; a += 1.5) {
-      const v: Variogram = { c0: nug * varr, c: (1 - nug) * varr, a, pairs, fitted: true };
-      let err = 0;
-      for (let b = 0; b < nb; b++) {
-        if (!cnt[b]) continue;
-        const emp = sum[b] / cnt[b];
-        err += cnt[b] * (emp - gamma(v, (b + 0.5) * width)) ** 2;
+  const pairs = cnt.reduce((x, y) => x + y, 0);
+  return Array.from({ length: NA }, (_, a) => {
+    const v0 = Math.max(varr[a], 1e-4);
+    const fallback: Variogram = { c0: 0.1 * v0, c: 0.9 * v0, a: 8, pairs, fitted: false };
+    if (pairs < 40 || varr[a] < 1e-5) return fallback;
+    let best = fallback, bestErr = Infinity;
+    for (const nug of [0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.7])
+      for (let r = 2; r <= 40; r += 1.5) {
+        const v: Variogram = { c0: nug * varr[a], c: (1 - nug) * varr[a], a: r, pairs, fitted: true };
+        let err = 0;
+        for (let k = 0; k < nb; k++) {
+          if (!cnt[k]) continue;
+          err += cnt[k] * (sum[a][k] / cnt[k] - gamma(v, (k + 0.5) * width)) ** 2;
+        }
+        if (err < bestErr) { bestErr = err; best = v; }
       }
-      if (err < bestErr) { bestErr = err; best = v; }
-    }
-  return best;
+    return best;
+  });
 }
 
 /** Résolution d'un système linéaire par élimination de Gauss avec pivot partiel. Renvoie null si singulier. */
@@ -286,14 +290,16 @@ function solve(A: Float64Array, b: Float64Array, n: number): Float64Array | null
 
 const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
 
-/** Estimation par krigeage ordinaire. Un seul jeu de poids par bloc, appliqué aux quatre substances. */
-export function estimateModel(w: World, holes: Hole[]): BlockModel {
+/** Estimation par krigeage ordinaire. Classification par la variance du composite, teneurs par variogramme propre à chaque substance. */
+export function estimateModel(w: World, holes: Hole[], perSubstance = true): BlockModel {
   const m = emptyModel(w.seed);
   geometry(w, m);
   if (!holes.length) return m;
   const samples = collectSamples(w, holes);
-  const vg = fitVariogram(samples);
+  const vgs = fitVariograms(samples);
+  const vg = vgs[4];
   m.variogram = vg;
+  m.variograms = vgs.slice(0, 4);
   const sill = vg.c0 + vg.c;
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
@@ -319,23 +325,32 @@ export function estimateModel(w: World, holes: Hole[]): BlockModel {
         }
         const n = use.length;
         if (n < 3) continue;
-        const A = new Float64Array((n + 1) * (n + 1)), rhs = new Float64Array(n + 1);
-        for (let p = 0; p < n; p++) {
-          for (let q = 0; q < n; q++) A[p * (n + 1) + q] = gamma(vg, dist(use[p].s, use[q].s.x, use[q].s.y, use[q].s.z));
-          A[p * (n + 1) + n] = 1;
-          A[n * (n + 1) + p] = 1;
-          rhs[p] = gamma(vg, use[p].d);
-        }
-        rhs[n] = 1;
-        const sol = solve(A, rhs.slice(), n + 1);
-        if (!sol) continue;
-        let variance = sol[n];
-        for (let p = 0; p < n; p++) variance += sol[p] * rhs[p];
+        const krige = (v: Variogram): { sol: Float64Array; variance: number } | null => {
+          const A = new Float64Array((n + 1) * (n + 1)), rhs = new Float64Array(n + 1);
+          for (let p = 0; p < n; p++) {
+            for (let q = 0; q < n; q++) A[p * (n + 1) + q] = gamma(v, dist(use[p].s, use[q].s.x, use[q].s.y, use[q].s.z));
+            A[p * (n + 1) + n] = 1;
+            A[n * (n + 1) + p] = 1;
+            rhs[p] = gamma(v, use[p].d);
+          }
+          rhs[n] = 1;
+          const sol = solve(A, rhs.slice(), n + 1);
+          if (!sol) return null;
+          let variance = sol[n];
+          for (let p = 0; p < n; p++) variance += sol[p] * rhs[p];
+          return { sol, variance };
+        };
+        const comp = krige(vg);
+        if (!comp) continue;
         for (let c = 0; c < 4; c++) {
+          if (!use.some((u) => u.s.g[c] > 0)) continue;
+          const k = perSubstance && vgs[c].fitted ? krige(vgs[c]) : comp;
+          const sol = (k ?? comp).sol;
           let g = 0;
           for (let p = 0; p < n; p++) g += sol[p] * use[p].s.g[c];
           m.grade[c][b] = Math.max(0, Math.min(1, g));
         }
+        const variance = comp.variance;
         const rel = Math.max(0, Math.min(1, variance / (sill || 1)));
         m.relVar[b] = rel;
         m.cat[b] = perHole.size >= 2 && rel < 0.5 ? CAT_INDICATED : rel < 0.9 ? CAT_INFERRED : CAT_NONE;
