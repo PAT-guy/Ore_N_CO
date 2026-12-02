@@ -40,10 +40,20 @@
         </div>
         <div class="card">
           <h2>Ressources</h2>
-          <div class="row"><button id="showBlocks">Afficher le modèle de blocs</button><button id="openMine">Ouvrir la mine</button></div>
+          <div class="row"><button id="showBlocks">Afficher le modèle de blocs</button><button id="openMine">Concevoir la mine</button></div>
           <div id="prices" class="hint"></div>
           <div class="row"><label><input id="truth" type="checkbox" /> Modèle vrai (debug)</label></div>
           <div id="resources"></div>
+        </div>
+        <div class="card" id="prod" style="display:none">
+          <h2>Production</h2>
+          <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
+          <div class="row"><label>Marge minimale <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
+          <div class="row"><label>Capacité <input id="capacity" type="range" min="0.5" max="8" step="0.5" value="2" /></label><span id="capLabel"></span></div>
+          <div id="forecast" class="hint"></div>
+          <div class="row"><button id="launch">Lancer l'exploitation</button></div>
+          <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
+          <div id="outcome"></div>
         </div>
         <div class="card">
           <h2>Sondage</h2>

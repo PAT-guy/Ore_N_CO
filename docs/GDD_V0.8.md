@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.7
+# Ore N Co : document de conception V0.8
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -39,14 +39,19 @@ Catégories selon la variance de krigeage relative au palier : indiquée (au moi
 
 Mesure : sur une grille de forages à 140 m, corrélation avec le modèle vrai de 0,87 pour le krigeage contre 0,82 pour l'ancienne pondération inverse.
 
-## Économie et décision finale (V0.6)
-Cours propres au monde : de 0,8 à 1,3 fois la référence (cuivre 9 000 $/t, or 74 $/g, plomb + zinc 2 700 $/t), tirés de la graine.
-Revenu net = cours x récupération (Cu 85 %, Au 75 %, Pb+Zn 48 % après termes de fonderie, Fe 90 %). Coût minier 85 $/t plus 0,15 $/t par mètre de profondeur. Le fer ne couvre jamais ce coût (pas de chemin de fer).
-Capex = 150 M$ plus 12 $/t de ressource indiquée. VAN = 35 % de la marge brute moins capex.
-Bouton Ouvrir la mine : le plan se fonde sur les blocs indiqués rentables selon l'estimation, le résultat est recalculé avec les teneurs réelles. Score final = VAN réelle moins dépenses d'exploration. L'exploration est ensuite verrouillée.
-Calibrage : sur 8 graines, VAN du modèle vrai entre -140 et +920 M$ pour 40 à 125 Mt de minerai, 2 graines sur 8 négatives. Le moteur a été modifié : les filons d'or sont plus étroits et plus rares (sinon l'or dominait avec 100 Mt à 2 g/t).
+## Économie (V0.6) et production (V0.8)
+Cours propres au monde : de 0,8 à 1,3 fois la référence (cuivre 9 000 $/t, or 74 $/g, plomb + zinc 2 700 $/t), tirés de la graine. Revenu net = cours x récupération (Cu 85 %, Au 75 %, Pb+Zn 48 % après fonderie, Fe 90 %). Le fer ne couvre jamais le coût minier.
+Le panneau Ressources donne un chiffrage rapide (marges), le chiffrage complet est dans le panneau Production.
+
+Phase production : le joueur choisit la méthode, la marge minimale par tonne et la capacité de traitement.
+Fosse : 18 $/t déplacée, 40 $/t de traitement, 0,06 $/t par mètre de profondeur, capex fixe 80 M$. Coque calculée par cônes de pente (1 bloc de recul pour 2 de profondeur), niveaux de minerai les plus bas retirés tant que la découverture ne paie pas. Extraction de haut en bas.
+Souterrain : 45 $/t miné, 40 $/t de traitement, 0,15 $/t par mètre, capex fixe 140 M$. Minerai seul, du plus riche au moins riche.
+Capex total = fixe plus 55 M$ par Mt/an de capacité. Seuls les blocs indiqués peuvent être exploités.
+Simulation année par année : redevance 3 %, impôt 30 % après amortissement linéaire du capex sur 10 ans, actualisation à 10 %.
+Prévision : teneurs estimées, cours constants. Réalité : teneurs vraies et cours qui fluctuent (retour à la moyenne, environ 18 % de volatilité). Score final = VAN réelle moins dépenses d'exploration.
+Limites : pas de phasage de la fosse, pas de dilution ni de pertes d'extraction, pas de cut-off variable dans le temps, un seul calendrier simple.
 
 ## Feuille de route
-V0.8 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
+V0.9 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

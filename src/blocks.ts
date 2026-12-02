@@ -173,36 +173,6 @@ export function summarize(m: BlockModel): Summary {
   return out;
 }
 
-export interface MineResult {
-  plannedTonnes: number;
-  blocks: number;
-  estimatedNpv: number;
-  realMargin: number;
-  realNpv: number;
-  capex: number;
-}
-
-/** Ouverture de la mine : plan fondé sur l'estimation, résultat calculé avec les teneurs réelles. */
-export function openMine(est: BlockModel, tru: BlockModel): MineResult {
-  let tonnes = 0, blocks = 0, estMargin = 0, realMargin = 0;
-  for (let b = 0; b < est.cat.length; b++) {
-    if (est.cat[b] !== CAT_INDICATED) continue;
-    const nv = netValue(est, b);
-    if (nv <= 0) continue;
-    tonnes += est.tonnes[b];
-    blocks++;
-    estMargin += nv * est.tonnes[b];
-    realMargin += netValue(tru, b) * est.tonnes[b];
-  }
-  const capex = est.econ.capexFixed + est.econ.capexPerT * tonnes;
-  return {
-    plannedTonnes: tonnes, blocks, capex,
-    estimatedNpv: estMargin * est.econ.npvFactor - capex,
-    realMargin,
-    realNpv: realMargin * est.econ.npvFactor - capex,
-  };
-}
-
 // ---------------------------------------------------------------- krigeage
 
 interface Sample { x: number; y: number; z: number; h: number; g: number[]; comp: number }

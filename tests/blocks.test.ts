@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld, NX, NY } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
-import { openMine, estimateIdw, estimateModel, summarize, trueModel, CAT_NONE } from '../src/blocks';
+import { estimateIdw, estimateModel, summarize, trueModel, CAT_NONE } from '../src/blocks';
 
 const w = generateWorld(1);
 
@@ -58,14 +58,6 @@ describe('modèle de blocs', () => {
     const t = Date.now();
     estimateModel(w, holes);
     expect(Date.now() - t).toBeLessThan(5000);
-  });
-
-  it('l\'ouverture de la mine compare prévision et réalité', () => {
-    const holes = [];
-    for (let y = 40; y < 120; y += 10) for (let x = 40; x < 120; x += 10) holes.push(drillHole(w, holes.length + 1, x, y, 72));
-    const r = openMine(estimateModel(w, holes), trueModel(w));
-    expect(r.blocks).toBeGreaterThanOrEqual(0);
-    expect(Number.isFinite(r.realNpv) && Number.isFinite(r.estimatedNpv)).toBe(true);
   });
 
   it('les variogrammes par substance diffèrent et ne dégradent pas l\'estimation de l\'or', () => {

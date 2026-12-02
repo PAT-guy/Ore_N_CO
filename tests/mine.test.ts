@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { generateWorld } from '../src/geology/engine';
+import { drillHole } from '../src/drill';
+import { estimateModel, trueModel } from '../src/blocks';
+import { forecast, realize, pricePath, type Plan } from '../src/mine';
+
+const w = generateWorld(1);
+const holes = [];
+for (let y = 55; y <= 79; y += 6) for (let x = 48; x <= 72; x += 6) holes.push(drillHole(w, holes.length + 1, x, y, 72));
+const est = estimateModel(w, holes);
+
+describe('phase production', () => {
+  it('la trajectoire de cours est déterministe et positive', () => {
+    const a = pricePath(1), b = pricePath(1);
+    expect(a).toEqual(b);
+    expect(a.every((s) => s.every((v) => v > 0))).toBe(true);
+  });
+
+  it('la fosse produit du stérile, pas le souterrain', () => {
+    const pit = forecast(est, { method: 'pit', cutoff: 10, capacity: 2 });
+    const ug = forecast(est, { method: 'ug', cutoff: 10, capacity: 2 });
+    console.log('fosse', pit.oreT / 1e6, pit.strip, pit.years, pit.npv / 1e6, 'souterrain', ug.oreT / 1e6, ug.years, ug.npv / 1e6);
+    expect(ug.oreT).toBeGreaterThan(0);
+    expect(ug.wasteT).toBe(0);
+    expect(pit.wasteT).toBeGreaterThan(0);
+  });
+
+  it('la durée de vie suit la capacité', () => {
+    const a = forecast(est, { method: 'ug', cutoff: 10, capacity: 1 });
+    const b = forecast(est, { method: 'ug', cutoff: 10, capacity: 4 });
+    expect(a.years).toBeGreaterThan(b.years);
+  });
+
+  it('une marge minimale plus haute réduit la fosse', () => {
+    const lo = forecast(est, { method: 'pit', cutoff: 0, capacity: 2 }), hi = forecast(est, { method: 'pit', cutoff: 30, capacity: 2 });
+    expect(hi.oreT).toBeLessThan(lo.oreT);
+  });
+
+  it('le résultat réel est fini', () => {
+    const p: Plan = { method: 'ug', cutoff: 10, capacity: 2 };
+    const r = realize(est, trueModel(w), p, w.seed);
+    expect(Number.isFinite(r.npv)).toBe(true);
+  });
+});
