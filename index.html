@@ -60,6 +60,7 @@
           <div id="forecast" class="hint"></div>
           <div class="row"><button id="launch">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
           <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
+          <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
           <div id="outcome"></div>
         </div>
         <div class="card">
@@ -72,6 +73,7 @@
       </aside>
     </main>
   </div>
+  <div id="debrief" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="dcontent"></div></div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

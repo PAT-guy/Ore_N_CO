@@ -1,0 +1,295 @@
+import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
+import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
+import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
+import type { Hole } from './drill';
+import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
+import { hillshade, renderView, type ViewMode } from './render';
+
+export interface DebriefInput {
+  world: World;
+  holes: Hole[];
+  est: BlockModel;
+  tru: BlockModel;
+  plan: Plan;
+  /** la mine a été exploitée (sinon abandon) */
+  played: boolean;
+  outcome: Outcome | null;
+  potentialNpv: number;
+  potentialPlan: Plan | null;
+  spent: number;
+  diff: number;
+}
+
+const FALLBACK: Plan = { method: 'ug', cutoff: 20, capacity: 3, rail: false };
+const SEARCH_CELLS = 15;
+const mt = (t: number) => (t / 1e6).toFixed(1) + ' Mt';
+const mm = (v: number) => (v / 1e6).toFixed(0) + ' M$';
+
+type TypeKey = 'cu' | 'au' | 'pz' | 'fe' | 'placer';
+const TYPE_INFO: Record<TypeKey, { name: string; lesson: string }> = {
+  cu: { name: 'Cuivre : porphyre et skarn', lesson: "Le cuivre se concentre en coquille autour du toit d'un stock granitique et dans les calcaires de contact (skarn). Indices de terrain : stock circulaire à l'affleurement, auréole de cornéenne ou de skarn. Géophysique : anneau de polarisation provoquée (sulfures disséminés), magnétisme au contact. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
+  au: { name: 'Or orogénique sur failles', lesson: "L'or est piégé dans des filons étroits sur des failles à fort pendage, en lentilles irrégulières (shoots). La continuité est très courte perpendiculairement au plan : un forage qui rate le plan d'une dizaine de mètres passe à côté. Il faut recouper la faille avec des forages bien orientés, et ne pas faire confiance à un krigeage isotrope." },
+  pz: { name: 'Plomb et zinc stratiformes', lesson: "Le Pb-Zn est lié à une couche d'argilite carbonée (type SEDEX) : continuité latérale forte, donc facile à suivre une fois la couche reconnue. Attention : le graphite de la même argilite donne aussi une anomalie de polarisation provoquée, sans minerai." },
+  fe: { name: 'Fer : formation ferrifère', lesson: "La formation ferrifère est une couche dense et magnétique : magnétisme et gravimétrie la cartographient bien. Elle est enrichie près de la surface par lessivage de la silice. L'économie est celle d'un minerai de masse : faible marge par tonne, chemin de fer et très gros tonnages." },
+  placer: { name: 'Placers d\'or', lesson: "L'or détritique est transporté par les cours d'eau et se dépose dans les alluvions en aval des sources. Pour le chercher, suivre le réseau hydrographique vers l'aval depuis les failles aurifères. Les alluvions masquent la roche en place mais pas l'or." },
+};
+
+export interface Analysis {
+  plan: Plan;
+  ore: Uint8Array; // 0 aucun, 1 bien identifié, 2 faux minerai, 3 minerai manqué
+  tonnes: Record<number, number>;
+  missedValue: number;
+  falseValue: number;
+  bias: { name: string; est: number; tru: number; unit: string }[];
+  holeSpacingM: number;
+  coverage: number;
+  types: { key: TypeKey; tonnes: number; margin: number; found: number }[];
+  waterfall: { label: string; npv: number }[] | null;
+  centroid: { x: number; y: number };
+  /** altitude (cellules) où se concentre le minerai réel ou estimé */
+  bestLevel: number;
+}
+
+export function analyse(inp: DebriefInput): Analysis {
+  const { world, est, tru, holes } = inp;
+  const plan = inp.played ? inp.plan : inp.potentialPlan ?? FALLBACK;
+  const n = NBX * NBY * NBZ;
+  const ore = new Uint8Array(n);
+  const tonnes: Record<number, number> = { 0: 0, 1: 0, 2: 0, 3: 0 };
+  let missedValue = 0, falseValue = 0;
+  const sumE = [0, 0, 0, 0], sumT = [0, 0, 0, 0];
+  let cx = 0, cy = 0, cw = 0;
+  const typeAcc: Record<TypeKey, { tonnes: number; margin: number; found: number }> = {
+    cu: { tonnes: 0, margin: 0, found: 0 }, au: { tonnes: 0, margin: 0, found: 0 }, pz: { tonnes: 0, margin: 0, found: 0 },
+    fe: { tonnes: 0, margin: 0, found: 0 }, placer: { tonnes: 0, margin: 0, found: 0 },
+  };
+  const keys: TypeKey[] = ['cu', 'au', 'pz', 'fe'];
+  let coveredT = 0, trueT = 0;
+  const perLevel = new Float64Array(NBZ);
+  for (let k = 0; k < NBZ; k++)
+    for (let j = 0; j < NBY; j++)
+      for (let i = 0; i < NBX; i++) {
+        const b = bidx(i, j, k);
+        const t = est.tonnes[b];
+        if (t <= 0) continue;
+        const trueMargin = blockMargin(tru, tru, b, plan);
+        const trueOre = trueMargin >= plan.cutoff;
+        const estOre = est.cat[b] > 0 && blockMargin(est, est, b, plan) >= plan.cutoff;
+        let c = 0;
+        if (trueOre && estOre) c = 1;
+        else if (estOre) c = 2;
+        else if (trueOre) c = 3;
+        ore[b] = c;
+        tonnes[c] += t;
+        if (c > 0) perLevel[k] += t;
+        if (c === 3) missedValue += trueMargin * t;
+        if (c === 2) falseValue += blockMargin(tru, tru, b, plan) * t;
+        if (c === 1 || c === 2) COMMODITIES.forEach((cm, s) => { sumE[s] += est.grade[s][b] * cm.factor * t; sumT[s] += tru.grade[s][b] * cm.factor * t; });
+        if (trueOre) {
+          const bx = i * BX + BX / 2, by = j * BY + BY / 2;
+          cx += bx * trueMargin * t; cy += by * trueMargin * t; cw += trueMargin * t;
+          trueT += t;
+          if (holes.some((h) => Math.hypot(h.x - bx, h.y - by) <= SEARCH_CELLS)) coveredT += t;
+          const centerRock = world.rock[idx(Math.min(NX - 1, i * BX + 1), Math.min(NY - 1, j * BY + 1), Math.min(NZ - 1, k * BZ))];
+          const br = revenueBreakdown(tru, b, plan);
+          const dom = br.indexOf(Math.max(...br));
+          const key: TypeKey = centerRock === Rock.Alluvium ? 'placer' : keys[Math.max(0, dom)];
+          typeAcc[key].tonnes += t;
+          typeAcc[key].margin += trueMargin * t;
+          if (est.cat[b] > 0) typeAcc[key].found += t;
+        }
+      }
+  const nn = holes.map((h, a) => Math.min(...holes.filter((_, b) => b !== a).map((o) => Math.hypot(o.x - h.x, o.y - h.y)), 999)).sort((a, b) => a - b);
+  const spacing = nn.length > 1 ? nn[Math.floor(nn.length / 2)] * CELL_M : 0;
+  let waterfall: Analysis['waterfall'] = null;
+  if (inp.played) {
+    const d = design(est, plan);
+    const nom = nominalRisk(plan.method), path = pricePath(world.seed, inp.diff), real = realRisk(plan.method, world.seed, inp.diff);
+    const f0 = simulate(est, est, plan, d, undefined, nom).npv;
+    const f1 = simulate(est, tru, plan, d, undefined, nom).npv;
+    const f2 = simulate(est, tru, plan, d, path, nom).npv;
+    const f3 = simulate(est, tru, plan, d, path, real).npv;
+    waterfall = [
+      { label: 'Prévision (teneurs estimées, cours constants)', npv: f0 },
+      { label: 'Avec les vraies teneurs', npv: f1 },
+      { label: 'Avec les vrais cours', npv: f2 },
+      { label: 'Avec dilution, récupération et dérapages de coûts', npv: f3 },
+    ];
+  }
+  return {
+    plan, ore, tonnes, missedValue, falseValue,
+    bias: COMMODITIES.map((c, s) => ({ name: c.name, est: tonnes[1] + tonnes[2] ? sumE[s] / (tonnes[1] + tonnes[2]) : 0, tru: tonnes[1] + tonnes[2] ? sumT[s] / (tonnes[1] + tonnes[2]) : 0, unit: c.unit })),
+    holeSpacingM: spacing,
+    coverage: trueT ? coveredT / trueT : 0,
+    types: keys.concat('placer').map((key) => ({ key, ...typeAcc[key] })).filter((t) => t.tonnes > 0).sort((a, b) => b.margin - a.margin),
+    waterfall,
+    bestLevel: perLevel.indexOf(Math.max(...perLevel)) * BZ + 1,
+    centroid: cw ? { x: Math.round(cx / cw), y: Math.round(cy / cw) } : { x: NX / 2, y: NY / 2 },
+  };
+}
+
+export function lessons(inp: DebriefInput, a: Analysis): string[] {
+  const out: string[] = [];
+  const w = inp.world;
+  const vg = inp.est.variograms;
+  if (!inp.holes.length) return ['Aucun forage : aucune leçon à tirer sur l\'estimation.'];
+  out.push(`${inp.holes.length} forages espacés de ${Math.round(a.holeSpacingM)} m en médiane. ${a.coverage < 0.5 ? `Seuls ${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvaient à moins de 150 m d'un forage : l'essentiel du gisement est resté inexploré.` : `${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvait à moins de 150 m d'un forage : la couverture était correcte.`}`);
+  if (vg) {
+    const cu = vg[0], au = vg[1];
+    out.push(`Le variogramme du cuivre a une portée de ${Math.round(cu.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour l'or, la portée apparente est de ${Math.round(au.a * CELL_M)} m, mais le filon réel ne fait que quelques mètres d'épaisseur : le variogramme surestime la continuité.`);
+  }
+  if (a.tonnes[3] > 0) out.push(`${mt(a.tonnes[3])} de minerai réel n'ont pas été identifiés (${mm(a.missedValue)} de marge laissés). Ce sont des blocs hors des zones forées ou classés trop pauvres par le lissage du krigeage.`);
+  if (a.tonnes[2] > 0) out.push(`${mt(a.tonnes[2])} ont été pris pour du minerai alors que le terrain réel ne paie pas (${mm(a.falseValue)} de marge réelle). Le krigeage lisse les teneurs : un filon étroit riche est étalé sur des blocs voisins pauvres.`);
+  const worst = a.bias.map((b, i) => ({ ...b, r: b.tru >= COMMODITIES[i].cutoff * 0.3 ? b.est / b.tru - 1 : 0 })).sort((x, y) => Math.abs(y.r) - Math.abs(x.r))[0];
+  if (worst && Math.abs(worst.r) > 0.1) out.push(`Biais sur ${worst.name.toLowerCase()} : ${worst.est.toFixed(2)} ${worst.unit} estimés contre ${worst.tru.toFixed(2)} ${worst.unit} réels dans les blocs retenus (${worst.r > 0 ? '+' : ''}${(100 * worst.r).toFixed(0)} %). ${worst.r > 0 ? 'La sélection des blocs favorables gonfle la teneur apparente : on retient les blocs que l\'estimation voit riches, dont certains le sont moins en réalité.' : 'Les teneurs ont été sous-estimées.'}`);
+  if (a.types.length) {
+    out.push('Gisements présents dans ce monde, par marge réelle : ' + a.types.map((t) => `${TYPE_INFO[t.key].name} (${mt(t.tonnes)}, ${mm(t.margin)}, ${(100 * t.found / t.tonnes).toFixed(0)} % reconnu par tes forages)`).join(' ; ') + '.');
+  }
+  out.push(`Contexte : ${w.env.label}. Coûts de forage x${w.env.drill.toFixed(2)}, capex x${w.env.capex.toFixed(2)}, exploitation x${w.env.opex.toFixed(2)}. ${w.env.veg > 0.6 ? 'La végétation dense masque l\'affleurement : la cartographie de surface seule est peu fiable, la géophysique et les sondages comptent davantage.' : w.env.veg < 0.1 ? 'Le sol est nu : l\'affleurement est lisible, la carte de surface est un outil de premier ordre.' : ''}`);
+  return out;
+}
+
+// ---------------------------------------------------------------- interface
+
+const S = 3;
+
+function canvas(w: number, h: number): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.style.cssText = `width:${w}px;max-width:100%;image-rendering:pixelated;border:1px solid #2c3039;background:#000`;
+  return c;
+}
+
+function paint(cv: HTMLCanvasElement, img: ImageData) {
+  const off = document.createElement('canvas');
+  off.width = img.width; off.height = img.height;
+  off.getContext('2d')!.putImageData(img, 0, 0);
+  const g = cv.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(off, 0, 0, cv.width, cv.height);
+}
+
+export function openDebrief(root: HTMLElement, inp: DebriefInput) {
+  const a = analyse(inp);
+  const shade = hillshade(inp.world);
+  root.innerHTML = '';
+  const tabs = ['Bilan', 'Géologie réelle', 'Écarts', 'Leçons'];
+  const bar = document.createElement('div');
+  bar.className = 'row';
+  const body = document.createElement('div');
+  root.append(bar, body);
+  const show = (t: number) => {
+    bar.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === t));
+    body.innerHTML = '';
+    [bilan, geologie, ecarts, lecons][t]();
+  };
+  tabs.forEach((name, i) => {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => show(i);
+    bar.appendChild(b);
+  });
+
+  function bilan() {
+    const score = (inp.outcome ? inp.outcome.npv : 0) - inp.spent;
+    const parts: string[] = [];
+    if (!inp.played) parts.push(`<p>Projet abandonné après ${mm(inp.spent)} d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
+    if (a.waterfall) {
+      const max = Math.max(...a.waterfall.map((s) => Math.abs(s.npv)), 1);
+      parts.push('<h3>Pourquoi le résultat diffère de la prévision</h3>' + a.waterfall.map((s, i) => {
+        const delta = i ? s.npv - a.waterfall![i - 1].npv : null;
+        const wd = Math.round((Math.abs(s.npv) / max) * 100);
+        return `<div class="wf"><div class="wl">${s.label}</div><div class="bar"><i style="width:${wd}%;background:${s.npv >= 0 ? '#4f9e4f' : '#b85a5a'}"></i></div><div class="wv">${mm(s.npv)}${delta !== null ? ` <span style="color:${delta >= 0 ? '#7fd17f' : '#e07a7a'}">(${delta >= 0 ? '+' : ''}${mm(delta)})</span>` : ''}</div></div>`;
+      }).join(''));
+      parts.push(`<p>Exploration : ${mm(inp.spent)}. Résultat final : <b>${mm(score)}</b>. Potentiel du monde : ${mm(inp.potentialNpv)}${inp.potentialNpv > 0 ? ` (efficacité ${Math.max(-100, (100 * score) / inp.potentialNpv).toFixed(0)} %)` : ''}.</p>`);
+    }
+    body.innerHTML = parts.join('');
+  }
+
+  function geologie() {
+    const opt = document.createElement('div');
+    opt.className = 'row';
+    opt.innerHTML = '<label>Teneurs <select id="dOv"><option value="-1">Lithologie seule</option>' + COMMODITIES.map((c, i) => `<option value="${i}">${c.name}</option>`).join('') + '</select></label>';
+    body.appendChild(opt);
+    const info = document.createElement('div');
+    info.className = 'hint';
+    info.textContent = 'Géologie vraie, sans végétation. Les points jaunes sont tes forages.';
+    body.appendChild(info);
+    const wrap = document.createElement('div');
+    wrap.className = 'dgrid';
+    body.appendChild(wrap);
+    const cvMap = canvas(NX * S, NY * S), cvEW = canvas(NX * S, NZ * S), cvNS = canvas(NX * S, NZ * S);
+    wrap.append(cvMap, cvEW, cvNS);
+    const draw = () => {
+      const overlay = Number((document.getElementById('dOv') as HTMLSelectElement).value);
+      paint(cvMap, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay, hideVeg: true }));
+      const g = cvMap.getContext('2d')!;
+      inp.holes.forEach((h) => { g.beginPath(); g.arc((h.x + 0.5) * S, (h.y + 0.5) * S, 3, 0, 7); g.fillStyle = '#ffd400'; g.fill(); g.strokeStyle = '#000'; g.stroke(); });
+      g.strokeStyle = '#fff';
+      g.setLineDash([4, 3]);
+      g.beginPath(); g.moveTo(0, a.centroid.y * S); g.lineTo(NX * S, a.centroid.y * S); g.moveTo(a.centroid.x * S, 0); g.lineTo(a.centroid.x * S, NY * S); g.stroke();
+      g.setLineDash([]);
+      for (const [cv, mode, pos] of [[cvEW, 'secEW', a.centroid.y], [cvNS, 'secNS', a.centroid.x]] as [HTMLCanvasElement, ViewMode, number][]) {
+        paint(cv, renderView(inp.world, shade, { mode, pos, overlay }));
+        const gg = cv.getContext('2d')!;
+        inp.holes.filter((h) => Math.abs((mode === 'secEW' ? h.y : h.x) - pos) <= 3).forEach((h) => {
+          const u = mode === 'secEW' ? h.x : h.y;
+          const top = inp.world.topZ[h.y * NX + h.x];
+          gg.strokeStyle = '#ffd400';
+          gg.beginPath(); gg.moveTo((u + 0.5) * S, (NZ - 1 - top) * S); gg.lineTo((u + 0.5) * S, (NZ - 1 - (top - h.cells + 1)) * S); gg.stroke();
+        });
+      }
+    };
+    (document.getElementById('dOv') as HTMLSelectElement).onchange = draw;
+    draw();
+    const hist = document.createElement('div');
+    hist.className = 'hint';
+    hist.innerHTML = '<b>Histoire géologique de ce monde</b><br>' + inp.world.history.join('<br>');
+    body.appendChild(hist);
+    const leg = document.createElement('div');
+    leg.className = 'hint';
+    leg.innerHTML = ROCK_INFO.slice(1).map((r) => `<span style="margin-right:10px"><i style="display:inline-block;width:10px;height:10px;background:rgb(${r.color.join(',')})"></i> ${r.name}</span>`).join('');
+    body.appendChild(leg);
+  }
+
+  function ecarts() {
+    const info = document.createElement('div');
+    info.className = 'hint';
+    info.innerHTML = `Comparaison par bloc, avec le plan ${inp.played ? 'que tu as choisi' : 'optimal'} (${a.plan.method === 'pit' ? 'fosse' : 'souterrain'}, marge minimale ${a.plan.cutoff} $/t). Vert : minerai bien identifié (${mt(a.tonnes[1])}). Rouge : faux minerai (${mt(a.tonnes[2])}). Orange : minerai manqué (${mt(a.tonnes[3])}).`;
+    body.appendChild(info);
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.innerHTML = `<label>Altitude <input id="dAlt" type="range" min="0" max="${NZ - 1}" value="${a.bestLevel}" /></label><span id="dAltL"></span>`;
+    body.appendChild(row);
+    const cv = canvas(NX * S, NY * S);
+    body.appendChild(cv);
+    const draw = () => {
+      const z = Number((document.getElementById('dAlt') as HTMLInputElement).value);
+      (document.getElementById('dAltL') as HTMLElement).textContent = `${z * CELL_M} m`;
+      const k = Math.floor(z / BZ);
+      const img = new ImageData(NX, NY);
+      for (let y = 0; y < NY; y++)
+        for (let x = 0; x < NX; x++) {
+          const p = (y * NX + x) * 4;
+          const solid = z <= inp.world.topZ[y * NX + x];
+          const c = a.ore[bidx(Math.floor(x / BX), Math.floor(y / BY), k)];
+          const col = !solid ? [24, 26, 30] : c === 1 ? [70, 170, 80] : c === 2 ? [210, 70, 70] : c === 3 ? [240, 160, 40] : [58, 62, 70];
+          img.data[p] = col[0]; img.data[p + 1] = col[1]; img.data[p + 2] = col[2]; img.data[p + 3] = 255;
+        }
+      paint(cv, img);
+      const g = cv.getContext('2d')!;
+      inp.holes.forEach((h) => { g.beginPath(); g.arc((h.x + 0.5) * S, (h.y + 0.5) * S, 3, 0, 7); g.fillStyle = '#ffd400'; g.fill(); g.strokeStyle = '#000'; g.stroke(); });
+    };
+    (document.getElementById('dAlt') as HTMLInputElement).oninput = draw;
+    draw();
+  }
+
+  function lecons() {
+    const ul = document.createElement('div');
+    ul.innerHTML = lessons(inp, a).map((l) => `<p class="lesson">${l}</p>`).join('') +
+      '<h3>Fiches gîtes</h3>' + Object.values(TYPE_INFO).map((t) => `<p class="lesson"><b>${t.name}</b><br>${t.lesson}</p>`).join('');
+    body.appendChild(ul);
+  }
+
+  show(0);
+}

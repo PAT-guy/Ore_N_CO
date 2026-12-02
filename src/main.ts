@@ -4,6 +4,7 @@ import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geo
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { openDebrief } from './debrief';
 import { forecast, nominalRisk, potential, prudent, realize, type Outcome, type Plan, type Method } from './mine';
 import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
@@ -49,6 +50,7 @@ let skipped = new Set<number>();
 let guideHidden = false;
 try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /* stockage indisponible */ }
 let potentialNpv = 0;
+let potentialPlan: Plan | null = null;
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
@@ -180,6 +182,7 @@ function updateResources() {
   $('prices').textContent = `Cours : cuivre ${Math.round(9000 * e.mult[0]).toLocaleString('fr-FR')} $/t, or ${Math.round(74 * 31.1 * e.mult[1]).toLocaleString('fr-FR')} $/oz, plomb + zinc ${Math.round(2700 * e.mult[2]).toLocaleString('fr-FR')} $/t. Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
+  $('reopenDebrief').style.display = closed ? '' : 'none';
   let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
   if (holes.length) {
     const model = currentEstimate();
@@ -376,6 +379,7 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   abandoned = false;
+  $('debrief').style.display = 'none';
   plan.rail = false;
   $<HTMLInputElement>('rail').checked = false;
   viewedBlocks = false;
@@ -431,12 +435,25 @@ function finish(o: Outcome) {
   mineOutcome = o;
   closed = true;
   const tru = (truthCache ??= trueModel(world));
-  potentialNpv = potential(tru, world.seed, DIFFS[diffIdx].k).npv;
+  const pot = potential(tru, world.seed, DIFFS[diffIdx].k);
+  potentialNpv = pot.npv;
+  potentialPlan = pot.plan;
   const score = (abandoned ? 0 : o.npv) - (START_BUDGET - budget);
   saveScore(score, potentialNpv > 0 ? score / potentialNpv : score > 0 ? 1 : abandoned ? 1 : -1);
   refresh();
   if (!abandoned) drawCash(o);
+  showDebrief();
 }
+
+function showDebrief() {
+  $('debrief').style.display = '';
+  openDebrief($('dcontent'), {
+    world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
+    outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k,
+  });
+}
+$('dclose').onclick = () => { $('debrief').style.display = 'none'; };
+$('reopenDebrief').onclick = showDebrief;
 
 $('launch').onclick = () => {
   if (closed) return;

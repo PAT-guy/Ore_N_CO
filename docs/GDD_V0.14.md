@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.13
+# Ore N Co : document de conception V0.14
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,14 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Débriefing pédagogique (V0.14)
+Après l'exploitation ou l'abandon, un écran en quatre onglets s'ouvre (et reste accessible par un bouton).
+Bilan : cascade qui décompose l'écart entre prévision et résultat en quatre marches (vraies teneurs, vrais cours, aléas d'exploitation), calculée en rejouant la même simulation avec des entrées de plus en plus réelles. La dernière marche égale le résultat réel (testé).
+Géologie réelle : carte sans végétation, coupes est-ouest et nord-sud passant par le barycentre du minerai réel, forages superposés, surcouche de teneurs au choix, histoire géologique du monde.
+Écarts : comparaison par bloc entre minerai estimé et minerai réel avec le plan du joueur (ou le plan optimal en cas d'abandon) : bien identifié, faux minerai, minerai manqué, par altitude.
+Leçons : texte généré à partir de la partie (espacement des forages contre portée des variogrammes, couverture du minerai réel, biais de teneur, minerai manqué et faux minerai, gisements présents et part reconnue, effet du contexte) et fiches sur les cinq types de gîtes.
+Limites : les explications sont déduites de règles simples (le lissage du krigeage, par exemple) et peuvent être incomplètes ; le débriefing ne s'ouvre qu'en fin de partie.
+
 ## Environnement, relief et cours d'eau (V0.13)
 Cinq contextes tirés de la graine (ou forcés dans l'interface) : plaine alluviale, plateau incisé, montagne, désert, jungle. Chaque contexte fixe altitude et amplitude du relief, densité du réseau hydrographique, incision, couverture végétale, profondeur de la nappe, humidité, abondance d'alluvions et multiplicateurs de coût (forages de 1,0 à 1,3, capex de 1,0 à 1,35, exploitation de 1,0 à 1,15).
 Hydrologie : le relief reçoit une pente régionale vers le sud, est lissé, puis les dépressions sont remplies par file de priorité (Barnes et al.) ; directions d'écoulement D8 et surface drainée. Les cellules dont la surface drainée dépasse un seuil du contexte deviennent des cours d'eau, incisés selon le logarithme de la surface drainée puis adoucis. Les plaines d'inondation donnent l'épaisseur des alluvions, plus large en aval.
@@ -85,6 +93,7 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.14 : saisons et météo (accès, crues, arrêts de forage), permis et impact environnemental chiffrés.
-V0.15 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
+V0.15 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) et provinces géologiques cohérentes.
+V0.16 : saisons et météo, permis et impact environnemental chiffrés.
+V0.17 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
 Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage de fosse, classement partagé des scores.

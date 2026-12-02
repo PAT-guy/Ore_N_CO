@@ -75,6 +75,19 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
   return r;
 };
 
+/** Marge par tonne d'un bloc : `est` fournit l'identification (fer) et les coûts, `source` les teneurs. */
+export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan: Plan): number =>
+  blockRevenue(est, b, source.grade, plan) - blockCost(est, b, plan.method);
+
+/** Contribution de chaque substance au revenu par tonne d'un bloc (fer seul pour un bloc ferrifère). */
+export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[] =>
+  COMMODITIES.map((c, s) => {
+    const iron = isIron(m, b);
+    if ((s === 3) !== iron) return 0;
+    if (iron && !plan.rail) return 0;
+    return m.econ.rev[s] * m.grade[s][b] * c.factor;
+  });
+
 /** Exhaure : en dessous de la nappe, coût par tonne proportionnel à l'humidité et à la profondeur noyée. */
 const dewatering = (m: BlockModel, b: number) => 6 * m.econ.wet * Math.max(0, m.depthM[b] - m.econ.wtDepthM) / 100;
 
