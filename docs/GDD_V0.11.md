@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.10
+# Ore N Co : document de conception V0.11
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,10 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Anisotropie orientée pour l'or (V0.11)
+Le plan de filon est ajusté sur les données de forage : pour chaque forage, l'échantillon le plus riche en or (au moins 0,12 normalisé) donne un point, puis RANSAC (120 tirages, tolérance 1,5 cellule, au moins 4 forages alignés) cherche le plan, limité aux pendages supérieurs à 45° (normale à moins de 0,7 en vertical). Dans une bande de 60 m autour du plan, le krigeage de l'or utilise une métrique anisotrope : la continuité est 4 fois plus courte perpendiculairement au plan. Le panneau Ressources affiche direction et pendage.
+Mesure sur 4 graines, grille à 100 m, corrélation de l'or avec le vrai modèle : 0,713 contre 0,614 (graine 1), 0,631 contre 0,624 (graine 2), 0,629 contre 0,592 (graine 3), 0,719 contre 0,672 (graine 5). Gain moyen de 0,05, inégal. Limite : un seul plan par monde, donc les autres failles aurifères ne profitent pas de l'anisotropie.
 
 ## Rééquilibrage et tutoriel (V0.10)
 Mesure sur 8 graines avec connaissance parfaite du gisement et le meilleur plan nominal : avant, 3 graines sur 8 perdaient de l'argent en normal et 5 sur 8 en difficile, avec des pertes jusqu'à -1 984 M$. Après : 1 sur 8 en normal, 3 sur 8 en difficile (pertes limitées à -172 M$ ; les valeurs proches de zéro comptent comme négatives ou positives selon la graine).

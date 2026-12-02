@@ -79,4 +79,23 @@ describe('modèle de blocs', () => {
     expect(new Set(ranges).size).toBeGreaterThan(1);
     expect(r(per, 1)).toBeGreaterThan(r(one, 1) - 0.02);
   });
+
+  it('l\'anisotropie orientée améliore l\'estimation de l\'or sur la graine 1', () => {
+    const holes = [];
+    for (let y = 30; y < 130; y += 10) for (let x = 30; x < 130; x += 10) holes.push(drillHole(w, holes.length + 1, x, y, 72));
+    const tru = trueModel(w);
+    const r = (est: ReturnType<typeof estimateModel>) => {
+      let sx = 0, sy = 0, sxy = 0, sxx = 0, syy = 0, n = 0;
+      for (let b = 0; b < est.cat.length; b++) {
+        if (!est.cat[b]) continue;
+        const a = est.grade[1][b], t = tru.grade[1][b];
+        sx += a; sy += t; sxy += a * t; sxx += a * a; syy += t * t; n++;
+      }
+      return (n * sxy - sx * sy) / Math.sqrt((n * sxx - sx * sx) * (n * syy - sy * sy) || 1);
+    };
+    const a = estimateModel(w, holes, true, true), b = estimateModel(w, holes, true, false);
+    expect(a.goldPlane).toBeDefined();
+    expect(Math.abs(a.goldPlane!.n[2])).toBeLessThanOrEqual(0.7);
+    expect(r(a)).toBeGreaterThan(r(b));
+  });
 });

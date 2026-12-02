@@ -181,6 +181,12 @@ function updateResources() {
   if (holes.length) {
     const model = currentEstimate();
     html = summaryHtml('Estimation par krigeage', summarize(model));
+    const gp = model.goldPlane;
+    if (gp) {
+      const dip = Math.round((Math.acos(Math.min(1, Math.abs(gp.n[2]))) * 180) / Math.PI);
+      const strike = Math.round((((Math.atan2(gp.n[0], -gp.n[1]) * 180) / Math.PI) + 360) % 180);
+      html += `<div class="hint"><b>Filon aurifère détecté</b> : plan ajusté sur ${gp.inliers} forages, direction N${strike}°, pendage ${dip}°. L'estimation de l'or suit ce plan.</div>`;
+    }
     const vs = model.variograms;
     if (vs) html += `<div class="hint"><b>Variogrammes</b> (pépite, portée)<br>${COMMODITIES.map((c, i) => `${c.name} : ${vs[i].fitted ? `${(100 * vs[i].c0 / (vs[i].c0 + vs[i].c)).toFixed(0)} %, ${Math.round(vs[i].a * CELL_M)} m` : 'défaut (données insuffisantes)'}`).join('<br>')}</div>`;
   }

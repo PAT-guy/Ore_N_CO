@@ -53,6 +53,8 @@ export interface BlockModel {
   /** variogrammes par substance (cuivre, or, plomb + zinc, fer) */
   variograms?: Variogram[];
   econ: Econ;
+  /** plan de filon aurifère ajusté sur les forages, s'il existe */
+  goldPlane?: Plane;
 }
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
@@ -258,10 +260,69 @@ function solve(A: Float64Array, b: Float64Array, n: number): Float64Array | null
   return x;
 }
 
+
+// ------------------------------------------------ anisotropie orientée (or)
+
+export interface Plane { n: [number, number, number]; p: [number, number, number]; inliers: number }
+type Metric = (ax: number, ay: number, az: number, bx: number, by: number, bz: number) => number;
+const PLANE_BAND = 6; // cellules
+const PLANE_NORMAL_SCALE = 4; // la continuité est 4 fois plus courte perpendiculairement au plan
+
+const distToPlane = (pl: Plane, x: number, y: number, z: number) => Math.abs((x - pl.p[0]) * pl.n[0] + (y - pl.p[1]) * pl.n[1] + (z - pl.p[2]) * pl.n[2]);
+
+function planeMetric(pl: Plane): Metric {
+  return (ax, ay, az, bx, by, bz) => {
+    const dx = ax - bx, dy = ay - by, dz = az - bz;
+    // hors de la bande du plan, retour à la métrique isotrope
+    if (distToPlane(pl, ax, ay, az) > PLANE_BAND || distToPlane(pl, bx, by, bz) > PLANE_BAND) return Math.hypot(dx, dy, dz * VANISO);
+    const dn = dx * pl.n[0] + dy * pl.n[1] + dz * pl.n[2];
+    const dp2 = Math.max(0, dx * dx + dy * dy + dz * dz - dn * dn);
+    return Math.sqrt(dp2 + (PLANE_NORMAL_SCALE * dn) ** 2);
+  };
+}
+
+function pickNearest(cand: { s: Sample; d: number }[]): { s: Sample; d: number }[] {
+  cand.sort((p, q) => p.d - q.d);
+  const perHole = new Map<number, number>();
+  const out: { s: Sample; d: number }[] = [];
+  for (const c of cand) {
+    const k = perHole.get(c.s.h) ?? 0;
+    if (k >= MAX_PER_HOLE) continue;
+    perHole.set(c.s.h, k + 1);
+    out.push(c);
+    if (out.length === MAX_SAMPLES) break;
+  }
+  return out;
+}
+
+/** Plan de filon : RANSAC sur les meilleures intersections aurifères de chaque forage (un point par forage). */
+export function fitGoldPlane(samples: Sample[], seed: number): Plane | null {
+  const best = new Map<number, Sample>();
+  for (const s of samples) if (s.g[1] >= 0.12 && s.g[1] > (best.get(s.h)?.g[1] ?? 0)) best.set(s.h, s);
+  const pts = [...best.values()];
+  if (pts.length < 4) return null;
+  const r = mulberry32(seed * 5 + 1);
+  let bestPlane: Plane | null = null;
+  for (let it = 0; it < 120; it++) {
+    const a = pts[Math.floor(r() * pts.length)], b = pts[Math.floor(r() * pts.length)], c = pts[Math.floor(r() * pts.length)];
+    if (a === b || b === c || a === c) continue;
+    const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz);
+    if (len < 1e-6) continue;
+    nx /= len; ny /= len; nz /= len;
+    if (Math.abs(nz) > 0.7) continue; // les filons aurifères sont portés par des plans à fort pendage
+    let inl = 0;
+    for (const q of pts) if (Math.abs((q.x - a.x) * nx + (q.y - a.y) * ny + (q.z - a.z) * nz) <= 1.5) inl++;
+    if (inl >= 4 && (!bestPlane || inl > bestPlane.inliers)) bestPlane = { n: [nx, ny, nz], p: [a.x, a.y, a.z], inliers: inl };
+  }
+  return bestPlane;
+}
+
 const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
 
 /** Estimation par krigeage ordinaire. Classification par la variance du composite, teneurs par variogramme propre à chaque substance. */
-export function estimateModel(w: World, holes: Hole[], perSubstance = true): BlockModel {
+export function estimateModel(w: World, holes: Hole[], perSubstance = true, anisotropy = true): BlockModel {
   const m = emptyModel(w.seed);
   geometry(w, m);
   if (!holes.length) return m;
@@ -271,6 +332,8 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true): Blo
   m.variogram = vg;
   m.variograms = vgs.slice(0, 4);
   const sill = vg.c0 + vg.c;
+  const plane = anisotropy ? fitGoldPlane(samples, w.seed) : null;
+  m.goldPlane = plane ?? undefined;
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
@@ -295,13 +358,15 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true): Blo
         }
         const n = use.length;
         if (n < 3) continue;
-        const krige = (v: Variogram): { sol: Float64Array; variance: number } | null => {
+        const isoMetric: Metric = (ax, ay, az, bx, by, bz) => Math.hypot(ax - bx, ay - by, (az - bz) * VANISO);
+        const krige = (list: { s: Sample; d: number }[], v: Variogram, metric: Metric): { sol: Float64Array; variance: number } | null => {
+          const n = list.length;
           const A = new Float64Array((n + 1) * (n + 1)), rhs = new Float64Array(n + 1);
           for (let p = 0; p < n; p++) {
-            for (let q = 0; q < n; q++) A[p * (n + 1) + q] = gamma(v, dist(use[p].s, use[q].s.x, use[q].s.y, use[q].s.z));
+            for (let q = 0; q < n; q++) A[p * (n + 1) + q] = gamma(v, metric(list[p].s.x, list[p].s.y, list[p].s.z, list[q].s.x, list[q].s.y, list[q].s.z));
             A[p * (n + 1) + n] = 1;
             A[n * (n + 1) + p] = 1;
-            rhs[p] = gamma(v, use[p].d);
+            rhs[p] = gamma(v, list[p].d);
           }
           rhs[n] = 1;
           const sol = solve(A, rhs.slice(), n + 1);
@@ -310,14 +375,28 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true): Blo
           for (let p = 0; p < n; p++) variance += sol[p] * rhs[p];
           return { sol, variance };
         };
-        const comp = krige(vg);
+        const comp = krige(use, vg, isoMetric);
         if (!comp) continue;
+        // or : anisotropie orientée selon le plan de filon ajusté sur les intersections de forage
+        let auKrig: { list: { s: Sample; d: number }[]; sol: Float64Array } | null = null;
+        if (plane && perSubstance && vgs[1].fitted && distToPlane(plane, cx, cy, cz) < PLANE_BAND) {
+          const metric = planeMetric(plane);
+          const list = pickNearest(cand.map((c) => ({ s: c.s, d: metric(c.s.x, c.s.y, c.s.z, cx, cy, cz) })));
+          if (list.length >= 3) {
+            const r = krige(list, vgs[1], metric);
+            if (r) auKrig = { list, sol: r.sol };
+          }
+        }
         for (let c = 0; c < 4; c++) {
-          if (!use.some((u) => u.s.g[c] > 0)) continue;
-          const k = perSubstance && vgs[c].fitted ? krige(vgs[c]) : comp;
-          const sol = (k ?? comp).sol;
+          if (!use.some((u) => u.s.g[c] > 0) && !(c === 1 && auKrig)) continue;
           let g = 0;
-          for (let p = 0; p < n; p++) g += sol[p] * use[p].s.g[c];
+          if (c === 1 && auKrig) {
+            for (let p = 0; p < auKrig.list.length; p++) g += auKrig.sol[p] * auKrig.list[p].s.g[1];
+          } else {
+            const k = perSubstance && vgs[c].fitted ? krige(use, vgs[c], isoMetric) : comp;
+            const sol = (k ?? comp).sol;
+            for (let p = 0; p < n; p++) g += sol[p] * use[p].s.g[c];
+          }
           m.grade[c][b] = Math.max(0, Math.min(1, g));
         }
         const variance = comp.variance;
