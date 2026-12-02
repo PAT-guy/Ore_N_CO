@@ -1,12 +1,14 @@
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { NX, NY, NZ, idx, type World } from './geology/engine';
+import { BX, BY, BZ, CAT_INFERRED, CAT_NONE, bidx, netValue, type BlockModel } from './blocks';
 
-export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey';
+export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks';
 
 export const VIEW_LABELS: Record<ViewMode, string> = {
   surface: 'Carte géologique de surface',
   relief: 'Relief ombré',
   survey: 'Levé géophysique ou géochimique',
+  blocks: 'Modèle de blocs (tranche)',
   slice: 'Tranche horizontale (omniscient)',
   secEW: 'Coupe est-ouest (omniscient)',
   secNS: 'Coupe nord-sud (omniscient)',
@@ -44,6 +46,7 @@ export interface RenderOpts {
   pos: number;
   overlay: number; // -1 aucun, sinon indice de substance
   survey?: SurveyLayer;
+  blocks?: BlockModel;
 }
 
 const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
@@ -85,6 +88,25 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         const v = data[col];
         if (Number.isNaN(v)) put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.32);
         else put(col, colormap((v - lo) / (hi - lo || 1)), 0.55 + 0.45 * shade[col]);
+      }
+    }
+  } else if (o.mode === 'blocks' && o.blocks) {
+    const m = o.blocks;
+    const k = Math.min(NZ - 1, Math.max(0, o.pos)) / BZ | 0;
+    for (let y = 0; y < NY; y++) {
+      for (let x = 0; x < NX; x++) {
+        const col = y * NX + x;
+        const b = bidx((x / BX) | 0, (y / BY) | 0, k);
+        const zc = Math.min(NZ - 1, k * BZ);
+        const i = idx(x, y, Math.min(zc, w.topZ[col]));
+        if (m.cat[b] === CAT_NONE || m.tonnes[b] <= 0) { put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.3); continue; }
+        const nv = netValue(m, b);
+        const edge = x % BX === 0 || y % BY === 0 ? 0.85 : 1;
+        const pale = m.cat[b] === CAT_INFERRED ? 0.55 : 1;
+        const c: [number, number, number] = nv > 0
+          ? [40 + 60 * (1 - Math.min(1, nv / 80)), 120 + 135 * Math.min(1, nv / 80), 60]
+          : [110 - Math.min(60, -nv), 40, 40];
+        put(col, [c[0] * pale + 90 * (1 - pale), c[1] * pale + 90 * (1 - pale), c[2] * pale + 90 * (1 - pale)], edge);
       }
     }
   } else if (o.mode === 'surface' || o.mode === 'relief') {

@@ -2,6 +2,7 @@ import './style.css';
 import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
+import { estimateModel, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
@@ -28,7 +29,10 @@ let surveyData = new Map<string, Float32Array>();
 interface Rect { x0: number; y0: number; x1: number; y1: number }
 let sel: Rect | null = null;
 let dragStart: { x: number; y: number } | null = null;
-const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice' || mode === 'survey';
+const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice' || mode === 'survey' || mode === 'blocks';
+let estCache: { n: number; model: BlockModel } | null = null;
+let truthCache: BlockModel | null = null;
+let showTruth = false;
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
 
@@ -36,11 +40,11 @@ function fillSelects() {
   const view = $<HTMLSelectElement>('view');
   view.innerHTML = '';
   (Object.keys(VIEW_LABELS) as ViewMode[]).forEach((m) => {
-    if (m === 'survey') return;
+    if (m === 'survey' || m === 'blocks') return;
     if (!god && (m === 'slice' || m === 'secEW' || m === 'secNS')) return;
     view.add(new Option(VIEW_LABELS[m], m));
   });
-  if (mode !== 'survey') view.value = mode;
+  if (mode !== 'survey' && mode !== 'blocks') view.value = mode;
   const sv = $<HTMLSelectElement>('survey');
   if (!sv.options.length) {
     sv.add(new Option('Aucun levé affiché', ''));
@@ -60,12 +64,12 @@ function fillSelects() {
 
 function updateSlider() {
   const sl = $<HTMLInputElement>('pos');
-  const max = mode === 'slice' ? NZ - 1 : mode === 'secEW' ? NY - 1 : NX - 1;
+  const max = mode === 'slice' || mode === 'blocks' ? NZ - 1 : mode === 'secEW' ? NY - 1 : NX - 1;
   sl.max = String(max);
   pos = Math.min(pos, max);
   sl.value = String(pos);
-  sl.disabled = !(mode === 'slice' || mode === 'secEW' || mode === 'secNS');
-  $('posLabel').textContent = sl.disabled ? '' : mode === 'slice' ? `alt. ${pos * CELL_M} m` : `${pos * CELL_M} m`;
+  sl.disabled = !(mode === 'slice' || mode === 'blocks' || mode === 'secEW' || mode === 'secNS');
+  $('posLabel').textContent = sl.disabled ? '' : mode === 'slice' || mode === 'blocks' ? `alt. ${pos * CELL_M} m` : `${pos * CELL_M} m`;
 }
 
 function surveyLayer(): SurveyLayer | undefined {
@@ -77,6 +81,25 @@ function surveyLayer(): SurveyLayer | undefined {
   const lo = vals.length ? vals[Math.floor(vals.length * 0.02)] : 0;
   const hi = vals.length ? vals[Math.floor(vals.length * 0.98)] : 1;
   return { data, lo, hi };
+}
+
+function currentModel(): BlockModel {
+  if (showTruth && god) return (truthCache ??= trueModel(world));
+  if (!estCache || estCache.n !== holes.length) estCache = { n: holes.length, model: estimateModel(world, holes) };
+  return estCache.model;
+}
+
+const fmtT = (t: number) => (t / 1e6).toFixed(2) + ' Mt';
+const fmtM = (v: number) => (v / 1e6).toFixed(1) + ' M$';
+function summaryHtml(title: string, s: Summary): string {
+  const g = s.indicated.grades.map((v, i) => `${COMMODITIES[i].name} ${v.toFixed(COMMODITIES[i].factor > 20 ? 0 : 2)} ${COMMODITIES[i].unit}`).filter((_, i) => s.indicated.grades[i] > 0.05);
+  return `<div class="hint"><b>${title}</b><br>Indiquées : ${fmtT(s.indicated.tonnes)}, marge ${fmtM(s.indicated.margin)}<br>${g.join(', ') || 'aucune teneur'}<br>Inférées : ${fmtT(s.inferred.tonnes)}, marge ${fmtM(s.inferred.margin)}<br>VAN estimée sur indiquées : <b style="color:${s.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(s.npv)}</b></div>`;
+}
+
+function updateResources() {
+  let html = holes.length ? summaryHtml('Estimation sur forages', summarize(estCache && estCache.n === holes.length ? estCache.model : (estCache = { n: holes.length, model: estimateModel(world, holes) }).model)) : '<div class="hint">Aucun forage : pas d\'estimation.</div>';
+  if (god) html += summaryHtml('Vérité (debug)', summarize((truthCache ??= trueModel(world))));
+  $('resources').innerHTML = html;
 }
 
 function updateSurveyUi() {
@@ -104,7 +127,7 @@ function draw() {
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer() }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' ? currentModel() : undefined }), 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
   if (sel) {
@@ -191,6 +214,7 @@ function hud() {
 
 function refresh() {
   updateSlider();
+  updateResources();
   updateSurveyUi();
   draw();
   drawLog();
@@ -206,6 +230,8 @@ function newWorld(seed: number) {
   budget = START_BUDGET;
   surveyData = new Map();
   sel = null;
+  estCache = null;
+  truthCache = null;
   $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
@@ -244,6 +270,8 @@ mapCv.addEventListener('mouseup', (e) => {
   dragStart = null;
 });
 
+$('showBlocks').onclick = () => { mode = 'blocks'; survey = ''; $<HTMLSelectElement>('survey').value = ''; refresh(); };
+$<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
 $('buy').onclick = () => {
   const def = SURVEYS.find((d) => d.kind === survey);
   if (!def || !sel) return;
