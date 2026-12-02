@@ -8,7 +8,7 @@ import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysic
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
 const S = 4;
-const DIFFS = [{ name: 'Facile', budget: 4_000_000, k: 0.5 }, { name: 'Normale', budget: 3_000_000, k: 1 }, { name: 'Difficile', budget: 2_000_000, k: 1.6 }];
+const DIFFS = [{ name: 'Facile', budget: 4_000_000, k: 0.5 }, { name: 'Normale', budget: 3_000_000, k: 1 }, { name: 'Difficile', budget: 2_000_000, k: 1.4 }];
 let diffIdx = 1;
 let START_BUDGET = DIFFS[diffIdx].budget;
 
@@ -40,6 +40,11 @@ let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
 let abandoned = false;
+let viewedBlocks = false;
+let ack0 = false;
+let skipped = new Set<number>();
+let guideHidden = false;
+try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /* stockage indisponible */ }
 let potentialNpv = 0;
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2 };
 
@@ -293,7 +298,46 @@ function hud() {
   $('hud').innerHTML = `<span>Budget : <b>${money(budget)}</b></span><span>Forages : ${holes.length}</span><span>Dépensé : ${money(START_BUDGET - budget)}</span>`;
 }
 
+const GUIDE: { title: string; text: string }[] = [
+  { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). Les vallées sont masquées par les alluvions : la géologie y est invisible, c'est un piège. Quand tu as repéré une cible, clique sur « J'ai compris »." },
+  { title: 'Acheter un levé', text: "Choisis un levé dans le panneau Levés, glisse sur la carte pour tracer la zone, puis achète. Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (attention : l'argilite carbonée donne un faux positif), la géochimie les minéralisations proches de la surface. Coûts à l'avance, rien n'est remboursé." },
+  { title: 'Forer au moins 5 trous', text: "Un clic sur la carte implante un forage vertical. Le journal de carotte montre roches et teneurs. Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Les roches dures coûtent plus cher à forer, et un forage s'arrête quand le budget est épuisé." },
+  { title: 'Lire le modèle de blocs', text: "Clique sur « Afficher le modèle de blocs » et déplace la position pour changer d'altitude. Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). Le panneau Ressources donne tonnages et teneurs, avec les variogrammes ajustés sur tes données." },
+  { title: 'Concevoir la mine', text: "Clique sur « Concevoir la mine ». Fosse : moins chère mais elle exige de retirer du stérile. Souterrain : minerai seul, plus cher au mètre, meilleur en profondeur. Règle la marge minimale et la capacité, et compare la VAN prévue à la VAN prudente. Si la prudente est négative, ton projet est fragile." },
+  { title: 'Décider', text: "Lance l'exploitation ou abandonne. Le résultat réel diffère de la prévision (teneurs vraies, cours, coûts, dilution). Ton efficacité compare ton score au meilleur résultat possible avec une connaissance parfaite. Parfois, abandonner est la bonne décision." },
+];
+
+function stepDone(i: number): boolean {
+  if (skipped.has(i)) return true;
+  return [ack0, surveyData.size > 0, holes.length >= 5, viewedBlocks, designing || closed, closed][i];
+}
+
+function renderGuide() {
+  const box = $('guide');
+  if (guideHidden) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const cur = GUIDE.findIndex((_, i) => !stepDone(i));
+  const items = GUIDE.map((g, i) => `<li class="${stepDone(i) ? 'done' : i === cur ? 'cur' : ''}">${g.title}</li>`).join('');
+  const detail = cur < 0
+    ? '<div class="step"><b>Guide terminé.</b> Change de graine ou de difficulté pour rejouer, ou lance le défi du jour.</div>'
+    : `<div class="step"><b>${cur + 1}. ${GUIDE[cur].title}</b><br>${GUIDE[cur].text}</div>`;
+  box.innerHTML = `<h2>Guide</h2><div class="hint">Objectif : trouver un gisement rentable avec le moins de dépenses possible, puis décider d'ouvrir une mine ou d'abandonner.</div><ol>${items}</ol>${detail}<div class="row">${cur === 0 ? '<button id="g-ack">J\'ai compris</button>' : ''}${cur >= 0 ? '<button id="g-skip">Passer cette étape</button>' : ''}<button id="g-hide">Masquer</button></div>`;
+  const ack = document.getElementById('g-ack');
+  if (ack) ack.onclick = () => { ack0 = true; renderGuide(); };
+  const skip = document.getElementById('g-skip');
+  if (skip) skip.onclick = () => { skipped.add(cur); renderGuide(); };
+  $('g-hide').onclick = () => setGuide(true);
+}
+
+function setGuide(hidden: boolean) {
+  guideHidden = hidden;
+  try { localStorage.setItem('orenco-guide', hidden ? 'off' : 'on'); } catch { /* stockage indisponible */ }
+  renderGuide();
+}
+
 function refresh() {
+  if (mode === 'blocks') viewedBlocks = true;
+  renderGuide();
   renderScores();
   updateSlider();
   updateResources();
@@ -321,6 +365,9 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   abandoned = false;
+  viewedBlocks = false;
+  ack0 = false;
+  skipped = new Set();
   $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
@@ -477,5 +524,6 @@ $<HTMLInputElement>('god').onchange = (e) => {
 $('regen').onclick = () => newWorld(Number($<HTMLInputElement>('seed').value) || 1);
 $('rand').onclick = () => { const s = randomSeed(); $<HTMLInputElement>('seed').value = String(s); newWorld(s); };
 
+$('helpBtn').onclick = () => setGuide(!guideHidden);
 fillSelects();
 newWorld(1);

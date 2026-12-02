@@ -32,10 +32,10 @@ export function realRisk(method: Method, seed: number, diff: number): Risk {
   const r = mulberry32(seed * 17 + 3);
   const n = NOMINAL[method];
   return {
-    dilution: n.dilution * (0.6 + 1.2 * r() * diff),
-    recovery: Math.min(0.99, n.recovery - 0.08 * r() * diff + 0.02),
-    opexMult: 1 + 0.35 * r() * diff - 0.05,
-    capexMult: 1 + 0.5 * r() * diff - 0.05,
+    dilution: n.dilution * (0.7 + 0.9 * r() * diff),
+    recovery: Math.min(0.99, n.recovery - 0.05 * r() * diff + 0.015),
+    opexMult: 1 + 0.25 * r() * diff - 0.03,
+    capexMult: 1 + 0.35 * r() * diff - 0.03,
   };
 }
 
@@ -129,8 +129,8 @@ export function pricePath(seed: number, diff = 1): number[][] {
   return COMMODITIES.map(() => {
     let x = 0;
     return Array.from({ length: MAX_YEARS + 1 }, () => {
-      x = 0.85 * x + 0.22 * diff * gauss();
-      if (r() < 0.07 * diff) x -= 0.35 + 0.2 * r(); // choc de cours
+      x = 0.85 * x + 0.16 * diff * gauss();
+      if (r() < 0.05 * diff) x -= 0.25 + 0.15 * r(); // choc de cours
       return Math.exp(x);
     });
   });
@@ -164,13 +164,18 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   if (oreT > 0 || wasteT > 0) close();
   const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity) * risk.capexMult;
   let npv = -capex;
-  rows.forEach((row, n) => {
+  // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
+  let neg = 0;
+  for (let n = 0; n < rows.length; n++) {
+    const row = rows[n];
     const depreciation = n < DEPRECIATION_YEARS ? capex / DEPRECIATION_YEARS : 0;
     const base = row.revenue - row.cost - depreciation;
     row.tax = Math.max(0, base) * TAX;
     row.cashflow = row.revenue - row.cost - row.tax;
     npv += row.cashflow / (1 + DISCOUNT) ** row.year;
-  });
+    neg = row.cashflow < 0 ? neg + 1 : 0;
+    if (neg >= 2) { rows.length = n + 1; break; }
+  }
   return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows };
 }
 

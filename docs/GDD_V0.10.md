@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.9
+# Ore N Co : document de conception V0.10
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,7 +60,12 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Rééquilibrage et tutoriel (V0.10)
+Mesure sur 8 graines avec connaissance parfaite du gisement et le meilleur plan nominal : avant, 3 graines sur 8 perdaient de l'argent en normal et 5 sur 8 en difficile, avec des pertes jusqu'à -1 984 M$. Après : 1 sur 8 en normal, 3 sur 8 en difficile (pertes limitées à -172 M$ ; les valeurs proches de zéro comptent comme négatives ou positives selon la graine).
+Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu'à +35 % à difficulté 1), volatilité des cours 16 % par an, chocs de 5 % de probabilité et de -25 à -40 %, mise sous cocon après deux années de flux négatif, difficulté Difficile ramenée à x1,4.
+Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
+
 ## Feuille de route
-V1.0 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
+V0.11 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).
