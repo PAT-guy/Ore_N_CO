@@ -1,11 +1,11 @@
 import './style.css';
 import type { ContextId } from './geology/environment';
-import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
+import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { openDebrief } from './debrief';
-import { forecast, nominalRisk, potential, prudent, realize, type Outcome, type Plan, type Method } from './mine';
+import { forecast, founderShare, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
@@ -53,6 +53,7 @@ let guideHidden = false;
 try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /* stockage indisponible */ }
 let potentialNpv = 0;
 let potentialPlan: Plan | null = null;
+let scoreNpv = 0;
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
@@ -165,19 +166,26 @@ function rating(eff: number): string {
   return eff >= 0.8 ? 'Maître géologue' : eff >= 0.5 ? 'Bon projet' : eff >= 0.2 ? 'Correct' : eff > 0 ? 'Faible' : 'Perte';
 }
 
+function finalScore(): { share: number; score: number; eff: number } {
+  const share = founderShare(START_BUDGET - budget, START_BUDGET);
+  const score = abandoned ? 0 : share * scoreNpv;
+  const eff = potentialNpv > 0 ? score / potentialNpv : abandoned ? 1 : score > 0 ? 1 : -1;
+  return { share, score, eff };
+}
+
 function outcomeHtml(r: Outcome): string {
   const spent = START_BUDGET - budget;
-  const score = r.npv - spent;
+  const { share, score, eff } = finalScore();
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   if (abandoned) {
     const wise = potentialNpv <= 0;
-    return `<div class="hint"><b>Projet abandonné</b><br>Résultat final : <b style="color:#e07a7a">${fmtM(-spent)}</b><br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Vous êtes passé à côté.`}</div>`;
+    return `<div class="hint"><b>Projet abandonné</b><br>Score : 0 M$ (${money(spent)} d'exploration financés par les actionnaires).<br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Vous êtes passé à côté.`}</div>`;
   }
   const f = forecast(currentEstimate(), plan);
-  const eff = potentialNpv > 0 ? score / potentialNpv : score > 0 ? 1 : -1;
   const k = r.risk;
-  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} ans, découverture ${r.strip.toFixed(1)}<br>Aléas : dilution ${(100 * k.dilution).toFixed(0)} %, récupération ${(100 * k.recovery).toFixed(0)} %, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle <b style="color:${col(r.npv)}">${fmtM(r.npv)}</b><br>Exploration ${money(spent)}<br>Résultat final : <b style="color:${col(score)}">${fmtM(score)}</b><br>Potentiel du monde (connaissance parfaite) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}</div>`;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} ans, découverture ${r.strip.toFixed(1)}<br>Aléas : dilution ${(100 * k.dilution).toFixed(0)} %, récupération ${(100 * k.recovery).toFixed(0)} %, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN avec les cours réels du marché : ${fmtM(r.npv)} (hors score : vous ne contrôlez pas les cours)<br>Exploration ${money(spent)}, votre part ${(100 * share).toFixed(0)} %<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${(100 * share).toFixed(0)} % de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}</div>`;
 }
+
 const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
 
 function updateResources() {
@@ -194,7 +202,7 @@ function updateResources() {
     const gp = model.goldPlane;
     if (gp) {
       const dip = Math.round((Math.acos(Math.min(1, Math.abs(gp.n[2]))) * 180) / Math.PI);
-      const strike = Math.round((((Math.atan2(gp.n[0], -gp.n[1]) * 180) / Math.PI) + 360) % 180);
+      const strike = (strikeOf(gp.n[0], gp.n[1]) + 90) % 180;
       html += `<div class="hint"><b>Filon aurifère détecté</b> : plan ajusté sur ${gp.inliers} forages, direction N${strike}°, pendage ${dip}°. L'estimation de l'or suit ce plan.</div>`;
     }
     const vs = model.variograms;
@@ -240,6 +248,12 @@ function draw() {
   }
   if (isPlan()) {
     holes.forEach((h) => {
+      if (h.cells > 1 && h.plunge < 89) {
+        ctx.strokeStyle = h.id === selected ? '#fff' : '#ffd400';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo((h.x + 0.5) * S, (h.y + 0.5) * S); ctx.lineTo(h.px[h.cells - 1] * S, h.py[h.cells - 1] * S); ctx.stroke();
+        ctx.lineWidth = 1;
+      }
       ctx.beginPath();
       ctx.arc((h.x + 0.5) * S, (h.y + 0.5) * S, h.id === selected ? 6 : 4, 0, Math.PI * 2);
       ctx.fillStyle = h.id === selected ? '#fff' : '#ffd400';
@@ -304,23 +318,24 @@ function holeList() {
     });
     const el = document.createElement('div');
     el.className = h.id === selected ? 'sel' : '';
-    el.innerHTML = `<b>F${h.id}</b> (${h.x * CELL_M}, ${h.y * CELL_M}) ${h.cells * CELL_M} m<br>${parts.length ? parts.join('<br>') : 'Stérile'}`;
+    el.innerHTML = `<b>F${h.id}</b> (${h.x * CELL_M}, ${h.y * CELL_M}) ${h.cells * CELL_M} m, ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`}<br>${parts.length ? parts.join('<br>') : 'Stérile'}`;
     el.onclick = () => { selected = h.id; refresh(); };
     box.appendChild(el);
   });
 }
 
 function hud() {
-  $('hud').innerHTML = `<span>Budget : <b>${money(budget)}</b></span><span>Forages : ${holes.length}</span><span>Dépensé : ${money(START_BUDGET - budget)}</span>`;
+  const share = founderShare(START_BUDGET - budget, START_BUDGET);
+  $('hud').innerHTML = `<span>Budget : <b>${money(budget)}</b></span><span>Forages : ${holes.length}</span><span>Dépensé : ${money(START_BUDGET - budget)}</span><span title="L'exploration est financée en émettant des actions : chaque dollar dépensé réduit votre part de la future mine.">Votre part : <b>${(100 * share).toFixed(0)} %</b></span>`;
 }
 
 const GUIDE: { title: string; text: string }[] = [
   { title: 'Lire la carte de surface', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque rose ou sombre (intrusion) et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval, où il peut former des placers. Le contexte (montagne, jungle, désert...) change les coûts : lis la ligne Environnement. Quand tu as repéré une cible, clique sur « J'ai compris »." },
   { title: 'Acheter un levé', text: "Choisis un levé dans le panneau Levés, glisse sur la carte pour tracer la zone, puis achète. Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (attention : l'argilite carbonée donne un faux positif), la géochimie les minéralisations proches de la surface. Coûts à l'avance, rien n'est remboursé." },
-  { title: 'Forer au moins 5 trous', text: "Un clic sur la carte implante un forage vertical. Le journal de carotte montre roches et teneurs. Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Les roches dures coûtent plus cher à forer, et un forage s'arrête quand le budget est épuisé." },
+  { title: 'Forer au moins 5 trous', text: "Un clic sur la carte implante un forage vertical. Le journal de carotte montre roches et teneurs. Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Pour une faille ou un filon à fort pendage, incline le forage à contre-pendage : un trou vertical longe la structure au lieu de la recouper. Les roches dures coûtent plus cher à forer, et un forage s'arrête quand le budget est épuisé." },
   { title: 'Lire le modèle de blocs', text: "Clique sur « Afficher le modèle de blocs » et déplace la position pour changer d'altitude. Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). Le panneau Ressources donne tonnages et teneurs, avec les variogrammes ajustés sur tes données." },
   { title: 'Concevoir la mine', text: "Clique sur « Concevoir la mine ». Fosse : moins chère mais elle exige de retirer du stérile. Souterrain : minerai seul, plus cher au mètre, meilleur en profondeur. Règle la marge minimale et la capacité. Le chemin de fer ouvre le fer : il exige de gros tonnages et une forte capacité pour se rentabiliser, sinon c'est un coût perdu. et compare la VAN prévue à la VAN prudente. Si la prudente est négative, ton projet est fragile." },
-  { title: 'Décider', text: "Lance l'exploitation ou abandonne. Le résultat réel diffère de la prévision (teneurs vraies, cours, coûts, dilution). Ton efficacité compare ton score au meilleur résultat possible avec une connaissance parfaite. Parfois, abandonner est la bonne décision." },
+  { title: 'Décider', text: "Lance l'exploitation ou abandonne. Le résultat réel diffère de la prévision (teneurs vraies, cours, coûts, dilution). L'exploration est financée en émettant des actions : chaque dollar dépensé réduit ta part de la future mine (jusqu'à 50 % si tu vides le budget). Forer plus réduit l'incertitude mais coûte une part du gain : c'est l'arbitrage du métier. Le score ignore les cours du marché, que tu ne contrôles pas. Parfois, abandonner est la bonne décision." },
 ];
 
 function stepDone(i: number): boolean {
@@ -351,8 +366,15 @@ function setGuide(hidden: boolean) {
   renderGuide();
 }
 
+function renderHistory() {
+  $('history').innerHTML = god || closed
+    ? world.history.map((l) => `<p>${l}</p>`).join('')
+    : '<p>L\'histoire géologique de ce monde (failles, plis, intrusions) sera révélée au débriefing. À toi de la reconstituer à partir de la carte, des levés et des forages.</p>';
+}
+
 function refresh() {
   if (mode === 'blocks') viewedBlocks = true;
+  renderHistory();
   renderGuide();
   renderScores();
   updateSlider();
@@ -395,7 +417,6 @@ function newWorld(seed: number) {
   viewedBlocks = false;
   ack0 = false;
   skipped = new Set();
-  $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
 
@@ -411,11 +432,12 @@ function drillAt(x: number, y: number) {
   if (closed) { $('coords').textContent = 'Le projet est clos : l\'exploration est terminée.'; return; }
   const cells = Number($<HTMLSelectElement>('holeLen').value);
   if (budget < holeCost(3)) { $('coords').textContent = 'Budget insuffisant pour forer.'; return; }
-  const h = drillHole(world, holes.length + 1, x, y, cells, budget);
+  const az = Number($<HTMLSelectElement>('azimuth').value), pl = Number($<HTMLSelectElement>('plunge').value);
+  const h = drillHole(world, holes.length + 1, x, y, cells, budget, az, pl);
   budget -= h.cost;
   holes.push(h);
   selected = h.id;
-  $('coords').textContent = h.cells < Math.min(cells, world.topZ[y * NX + x] + 1) ? 'Forage interrompu : budget épuisé.' : '';
+  $('coords').textContent = h.truncated ? 'Forage interrompu : budget épuisé.' : h.cells < cells && pl < 90 ? 'Le forage est ressorti à flanc de relief ou a atteint le bord du modèle.' : '';
   refresh();
 }
 
@@ -448,8 +470,9 @@ function finish(o: Outcome) {
   const pot = potential(tru, world.seed, DIFFS[diffIdx].k);
   potentialNpv = pot.npv;
   potentialPlan = pot.plan;
-  const score = (abandoned ? 0 : o.npv) - (START_BUDGET - budget);
-  saveScore(score, potentialNpv > 0 ? score / potentialNpv : score > 0 ? 1 : abandoned ? 1 : -1);
+  scoreNpv = abandoned ? 0 : scoreRealize(currentEstimate(), tru, plan, world.seed, DIFFS[diffIdx].k).npv;
+  const fs = finalScore();
+  saveScore(fs.score, fs.eff);
   refresh();
   if (!abandoned) drawCash(o);
   showDebrief();
@@ -460,6 +483,7 @@ function showDebrief() {
   openDebrief($('dcontent'), {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k,
+    score: finalScore().score, share: finalScore().share,
   });
 }
 $('dclose').onclick = () => { $('debrief').style.display = 'none'; };

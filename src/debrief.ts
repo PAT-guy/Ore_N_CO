@@ -18,6 +18,9 @@ export interface DebriefInput {
   potentialPlan: Plan | null;
   spent: number;
   diff: number;
+  /** score final (part du fondateur x VAN aux cours de référence) et part après dilution */
+  score?: number;
+  share?: number;
 }
 
 const FALLBACK: Plan = { method: 'ug', cutoff: 20, capacity: 3, rail: false };
@@ -84,7 +87,7 @@ export function analyse(inp: DebriefInput): Analysis {
           const bx = i * BX + BX / 2, by = j * BY + BY / 2;
           cx += bx * trueMargin * t; cy += by * trueMargin * t; cw += trueMargin * t;
           trueT += t;
-          if (holes.some((h) => Math.hypot(h.x - bx, h.y - by) <= SEARCH_CELLS)) coveredT += t;
+          if (holes.some((h) => h.px.some((px, q) => Math.hypot(px - bx, h.py[q] - by) <= SEARCH_CELLS))) coveredT += t;
           const centerRock = world.rock[idx(Math.min(NX - 1, i * BX + 1), Math.min(NY - 1, j * BY + 1), Math.min(NZ - 1, k * BZ))];
           const br = revenueBreakdown(tru, b, plan);
           const dom = br.indexOf(Math.max(...br));
@@ -131,7 +134,12 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
   out.push(`${inp.holes.length} forages espacés de ${Math.round(a.holeSpacingM)} m en médiane. ${a.coverage < 0.5 ? `Seuls ${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvaient à moins de 150 m d'un forage : l'essentiel du gisement est resté inexploré.` : `${(100 * a.coverage).toFixed(0)} % du minerai réel se trouvait à moins de 150 m d'un forage : la couverture était correcte.`}`);
   if (vg) {
     const c0 = vg[0], c1 = vg[1];
-    out.push(`Le variogramme de ${COMMODITIES[0].name.toLowerCase()} a une portée de ${Math.round(c0.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour ${COMMODITIES[1].name.toLowerCase()}, la portée apparente est de ${Math.round(c1.a * CELL_M)} m, mais ce type de minéralisation est étroit ou en couche mince : le variogramme peut surestimer la continuité dans la direction où elle est la plus courte.`);
+    out.push(`Le variogramme « ${COMMODITIES[0].name} » a une portée de ${Math.round(c0.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour « ${COMMODITIES[1].name} », la portée apparente est de ${Math.round(c1.a * CELL_M)} m, mais ce type de minéralisation est étroit ou en couche mince : le variogramme peut surestimer la continuité dans la direction où elle est la plus courte.`);
+  }
+  if (w.structures.length && w.province.id !== 'layered') {
+    const main = w.structures[0];
+    const inclined = inp.holes.filter((h) => h.plunge < 89).length / inp.holes.length;
+    out.push(`Failles réelles : ${w.structures.map((f) => `direction N${f.strike}°, pendage ${f.dip}° vers N${f.dipDir}°`).join(' ; ')}. ${inclined < 0.3 ? `Tes forages étaient surtout verticaux : sur une faille à ${main.dip}°, un forage vertical la longe presque. Incliné vers N${(main.dipDir + 180) % 360}° (à contre-pendage), il l'aurait recoupée franchement, avec une épaisseur apparente proche de la vraie.` : `${Math.round(100 * inclined)} % de tes forages étaient inclinés : c'est la bonne pratique pour recouper une structure à fort pendage, à condition de forer à contre-pendage (vers N${(main.dipDir + 180) % 360}° pour la faille principale).`}`);
   }
   if (inp.est.anisotropy) out.push(`Anisotropie ajustée : continuité ${inp.est.anisotropy.toFixed(1)} fois plus longue à l'horizontale qu'à la verticale. ${inp.est.anisotropy > 6 ? 'C\'est la signature d\'une minéralisation stratiforme : une couche mince mais très étendue, que le krigeage ne reconstitue bien que si l\'anisotropie est prise en compte.' : 'La minéralisation est plutôt compacte, avec une continuité proche dans toutes les directions.'}`);
   if (a.tonnes[3] > 0) out.push(`${mt(a.tonnes[3])} de minerai réel n'ont pas été identifiés (${mm(a.missedValue)} de marge laissés). Ce sont des blocs hors des zones forées ou classés trop pauvres par le lissage du krigeage.`);
@@ -165,6 +173,16 @@ function paint(cv: HTMLCanvasElement, img: ImageData) {
   g.drawImage(off, 0, 0, cv.width, cv.height);
 }
 
+function drawHoles(g: CanvasRenderingContext2D, holes: Hole[]) {
+  holes.forEach((h) => {
+    if (h.cells > 1 && h.plunge < 89) {
+      g.strokeStyle = '#ffd400';
+      g.beginPath(); g.moveTo((h.x + 0.5) * S, (h.y + 0.5) * S); g.lineTo(h.px[h.cells - 1] * S, h.py[h.cells - 1] * S); g.stroke();
+    }
+    g.beginPath(); g.arc((h.x + 0.5) * S, (h.y + 0.5) * S, 3, 0, 7); g.fillStyle = '#ffd400'; g.fill(); g.strokeStyle = '#000'; g.stroke();
+  });
+}
+
 export function openDebrief(root: HTMLElement, inp: DebriefInput) {
   const a = analyse(inp);
   const shade = hillshade(inp.world);
@@ -187,7 +205,8 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
   });
 
   function bilan() {
-    const score = (inp.outcome ? inp.outcome.npv : 0) - inp.spent;
+    const score = inp.score ?? 0;
+    const share = inp.share ?? 1;
     const parts: string[] = [];
     if (!inp.played) parts.push(`<p>Projet abandonné après ${mm(inp.spent)} d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {
@@ -197,7 +216,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
         const wd = Math.round((Math.abs(s.npv) / max) * 100);
         return `<div class="wf"><div class="wl">${s.label}</div><div class="bar"><i style="width:${wd}%;background:${s.npv >= 0 ? '#4f9e4f' : '#b85a5a'}"></i></div><div class="wv">${mm(s.npv)}${delta !== null ? ` <span style="color:${delta >= 0 ? '#7fd17f' : '#e07a7a'}">(${delta >= 0 ? '+' : ''}${mm(delta)})</span>` : ''}</div></div>`;
       }).join(''));
-      parts.push(`<p>Exploration : ${mm(inp.spent)}. Résultat final : <b>${mm(score)}</b>. Potentiel du monde : ${mm(inp.potentialNpv)}${inp.potentialNpv > 0 ? ` (efficacité ${Math.max(-100, (100 * score) / inp.potentialNpv).toFixed(0)} %)` : ''}.</p>`);
+      parts.push(`<p>La cascade inclut les cours réels pour expliquer l'écart, mais le score utilise les cours de référence : la chance sur le marché n'est pas récompensée.</p><p>Exploration : ${(inp.spent / 1e6).toFixed(2)} M$, financée par émission d'actions : votre part tombe à ${(100 * share).toFixed(0)} %. Score : <b>${mm(score)}</b>. Potentiel du monde : ${mm(inp.potentialNpv)}${inp.potentialNpv > 0 ? ` (efficacité ${Math.max(-100, (100 * score) / inp.potentialNpv).toFixed(0)} %)` : ''}.</p>`);
     }
     body.innerHTML = parts.join('');
   }
@@ -220,7 +239,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
       const overlay = Number((document.getElementById('dOv') as HTMLSelectElement).value);
       paint(cvMap, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay, hideVeg: true }));
       const g = cvMap.getContext('2d')!;
-      inp.holes.forEach((h) => { g.beginPath(); g.arc((h.x + 0.5) * S, (h.y + 0.5) * S, 3, 0, 7); g.fillStyle = '#ffd400'; g.fill(); g.strokeStyle = '#000'; g.stroke(); });
+      drawHoles(g, inp.holes);
       g.strokeStyle = '#fff';
       g.setLineDash([4, 3]);
       g.beginPath(); g.moveTo(0, a.centroid.y * S); g.lineTo(NX * S, a.centroid.y * S); g.moveTo(a.centroid.x * S, 0); g.lineTo(a.centroid.x * S, NY * S); g.stroke();
@@ -228,12 +247,13 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
       for (const [cv, mode, pos] of [[cvEW, 'secEW', a.centroid.y], [cvNS, 'secNS', a.centroid.x]] as [HTMLCanvasElement, ViewMode, number][]) {
         paint(cv, renderView(inp.world, shade, { mode, pos, overlay }));
         const gg = cv.getContext('2d')!;
-        inp.holes.filter((h) => Math.abs((mode === 'secEW' ? h.y : h.x) - pos) <= 3).forEach((h) => {
-          const u = mode === 'secEW' ? h.x : h.y;
-          const top = inp.world.topZ[h.y * NX + h.x];
-          gg.strokeStyle = '#ffd400';
-          gg.beginPath(); gg.moveTo((u + 0.5) * S, (NZ - 1 - top) * S); gg.lineTo((u + 0.5) * S, (NZ - 1 - (top - h.cells + 1)) * S); gg.stroke();
-        });
+        gg.fillStyle = '#ffd400';
+        inp.holes.forEach((h) => h.px.forEach((px, q) => {
+          const across = mode === 'secEW' ? h.py[q] : px;
+          if (Math.abs(across - 0.5 - pos) > 3) return;
+          const u = mode === 'secEW' ? px : h.py[q];
+          gg.fillRect(u * S - 1, (NZ - 1 - h.pz[q]) * S + 1, 2, S - 1);
+        }));
       }
     };
     (document.getElementById('dOv') as HTMLSelectElement).onchange = draw;
@@ -274,7 +294,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
         }
       paint(cv, img);
       const g = cv.getContext('2d')!;
-      inp.holes.forEach((h) => { g.beginPath(); g.arc((h.x + 0.5) * S, (h.y + 0.5) * S, 3, 0, 7); g.fillStyle = '#ffd400'; g.fill(); g.strokeStyle = '#000'; g.stroke(); });
+      drawHoles(g, inp.holes);
     };
     (document.getElementById('dAlt') as HTMLInputElement).oninput = draw;
     draw();

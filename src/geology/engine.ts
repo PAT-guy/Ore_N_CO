@@ -50,11 +50,19 @@ export interface World {
   /** intensité du réseau hydrographique, 0 (aucun) à 255 (fleuve) */
   river: Uint8Array;
   province: Province;
+  /** failles du monde : direction, pendage, sens du pendage (vérité, montrée au débriefing) */
+  structures: Structure[];
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
+/** Azimut géographique (degrés depuis le nord, sens horaire) d'un vecteur de la carte (x vers l'est, y vers le sud). */
+export const azimuthOf = (vx: number, vy: number) => (((Math.atan2(vx, -vy) * 180) / Math.PI) + 360) % 360;
+/** Direction d'un plan ou d'un axe, ramenée entre 0 et 180 degrés. */
+export const strikeOf = (vx: number, vy: number) => Math.round(azimuthOf(vx, vy) % 180);
+
+export interface Structure { strike: number; dip: number; dipDir: number; throwM: number; lengthM: number }
 
 /** Placers : l'or des affleurements est transporté vers l'aval par les cours d'eau et se dépose dans les alluvions. */
 function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noise: Noise, hydro: Hydro) {
@@ -152,7 +160,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
   const tilt = range(rng, prov.fold.tilt[0], prov.fold.tilt[1]);
   const ca = Math.cos(foldAz), sa = Math.sin(foldAz);
   history.push(
-    `Plissement : axes N${deg(foldAz)}°, longueur d'onde ${Math.round(foldL1 * CELL_M)} m, amplitude ${Math.round(foldA1 * CELL_M)} m, plis croisés secondaires.`,
+    `Plissement : axes N${strikeOf(-sa, ca)}°, longueur d'onde ${Math.round(foldL1 * CELL_M)} m, amplitude ${Math.round(foldA1 * CELL_M)} m, plis croisés secondaires.`,
   );
   const fold = (x: number, y: number) => {
     const u = x * ca + y * sa;
@@ -167,6 +175,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   // ---- 3. Failles ------------------------------------------------------
   const faults: Fault[] = [];
+  const structures: Structure[] = [];
   const nFaults = prov.faults.n[0] + Math.floor(rng() * (prov.faults.n[1] - prov.faults.n[0] + 1));
   const mainAz = foldAz + Math.PI / 2 + range(rng, -0.5, 0.5);
   for (let i = 0; i < nFaults; i++) {
@@ -183,8 +192,9 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
       seed: Math.floor(rng() * 1e6),
     };
     faults.push(f);
+    structures.push({ strike: strikeOf(sx, sy), dip: deg(dip), dipDir: Math.round(azimuthOf(hx, hy)), throwM: Math.abs(f.throw) * CELL_M, lengthM: Math.round(f.halfLen * 2 * CELL_M) });
     history.push(
-      `Faille ${i + 1} : direction N${deg(((az % Math.PI) + Math.PI) % Math.PI)}°, pendage ${deg(dip)}°, rejet ${(Math.abs(f.throw) * CELL_M).toFixed(0)} m, longueur ${Math.round(f.halfLen * 2 * CELL_M)} m.`,
+      `Faille ${i + 1} : direction N${strikeOf(sx, sy)}°, pendage ${deg(dip)}° vers N${Math.round(azimuthOf(hx, hy))}°, rejet ${(Math.abs(f.throw) * CELL_M).toFixed(0)} m, longueur ${Math.round(f.halfLen * 2 * CELL_M)} m.`,
     );
   }
 
@@ -462,7 +472,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   if (prov.placers) addPlacers(rock, grade, topZ, nMin, hydro);
   history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov };
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov, structures };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

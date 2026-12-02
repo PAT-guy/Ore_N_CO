@@ -133,7 +133,6 @@ export function estimateIdw(w: World, holes: Hole[]): BlockModel {
   const m = emptyModel(w);
   geometry(w, m);
   if (!holes.length) return m;
-  const tops = holes.map((h) => w.topZ[h.y * NX + h.x]);
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
@@ -143,13 +142,16 @@ export function estimateIdw(w: World, holes: Hole[]): BlockModel {
         const acc = [0, 0, 0, 0];
         let wsum = 0, nSamples = 0, nHoles = 0, nearest = Infinity;
         holes.forEach((h, hi) => {
-          const dh = Math.hypot(h.x + 0.5 - cx, h.y + 0.5 - cy);
-          if (dh > SEARCH_H) return;
+          void hi;
           let used = false;
+          let dh = Infinity;
           for (let s = 0; s < h.cells; s++) {
-            const dz = tops[hi] - s - cz;
+            const dhs = Math.hypot(h.px[s] - cx, h.py[s] - cy);
+            if (dhs > SEARCH_H) continue;
+            dh = Math.min(dh, dhs);
+            const dz = h.pz[s] - cz;
             if (Math.abs(dz) > SEARCH_V) continue;
-            const wt = 1 / (dh * dh + dz * dz + 2);
+            const wt = 1 / (dhs * dhs + dz * dz + 2);
             for (let c = 0; c < 4; c++) acc[c] += wt * h.grade[c][s];
             wsum += wt;
             nSamples++;
@@ -198,13 +200,12 @@ interface Sample { x: number; y: number; z: number; h: number; g: number[]; comp
 /** rapport de continuité horizontale sur verticale, estimé sur les forages (1,5 par défaut) */
 let vaniso = 1.5;
 
-function collectSamples(w: World, holes: Hole[]): Sample[] {
+function collectSamples(_w: World, holes: Hole[]): Sample[] {
   const out: Sample[] = [];
   holes.forEach((h, hi) => {
-    const top = w.topZ[h.y * NX + h.x];
     for (let k = 0; k < h.cells; k++) {
       const g = COMMODITIES.map((_, c) => h.grade[c][k]);
-      out.push({ x: h.x + 0.5, y: h.y + 0.5, z: top - k, h: hi, g, comp: g[0] + g[1] + g[2] + g[3] });
+      out.push({ x: h.px[k], y: h.py[k], z: h.pz[k], h: hi, g, comp: g[0] + g[1] + g[2] + g[3] });
     }
   });
   return out;

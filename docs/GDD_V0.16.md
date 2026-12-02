@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.15
+# Ore N Co : document de conception V0.16
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,13 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Corrections issues du council (V0.16)
+Forages inclinés : plongée (90, 75, 60 ou 45 degrés) et azimut (8 directions). Le trou avance par pas de 10 m ; il s'arrête s'il ressort à flanc de relief, sort du modèle ou épuise le budget. Les échantillons gardent leur position réelle, utilisée par le krigeage, l'ajustement du plan de filon, l'anisotropie et le débriefing. Mesure sur la graine 1 (province mixte), grille de collets à 50 m, 400 m de forage : 52 trous recoupent l'or de faille à contre-pendage contre 41 en vertical. Sans orientation choisie (moyenne sur quatre azimuts), l'avantage disparaît : la leçon porte sur l'orientation, pas sur l'inclinaison seule.
+Dilution : l'exploration est financée par émission d'actions ; la part du fondateur passe de 100 % à 50 % quand tout le budget est dépensé. Score = part x VAN réelle. L'argent non dépensé garde donc une valeur et forer devient un arbitrage sur la valeur de l'information.
+Cours : le score utilise la VAN aux cours de référence (teneurs vraies et aléas d'exploitation réels) ; la VAN aux cours du marché reste affichée pour information et dans la cascade du débriefing. Le potentiel est calculé de la même façon.
+Corrections géologiques : les directions de failles, d'axes de plis et du plan de filon étaient des angles mesurés depuis l'est présentés comme des azimuts ; elles sont maintenant de vrais azimuts géographiques, avec le sens du pendage. L'histoire géologique du monde n'est plus affichée en cours de partie (elle donnait les réponses) ; elle est révélée au débriefing ou en mode omniscient.
+Débriefing : liste des failles réelles et conseil d'orientation des forages (à contre-pendage).
+
 ## Provinces magmatiques (V0.15)
 Le monde est maintenant une province géologique cohérente, tirée de la graine entre deux provinces magmatiques (ou imposée dans l'interface). La province « mixte » de l'ancien moteur reste disponible pour comparaison.
 Arc magmatique (magmato-hydrothermal) : pile de volcanites, tufs et calcaires faiblement plissée, deux à trois stocks avec dykes, porphyre cuprifère au toit des plutons, skarn Cu-Zn-Fe au contact des calcaires (zinc-plomb distal, magnétite), or épithermal limité aux volcanites et porphyres à moins de 180 m de la surface. Pas d'argilite carbonée ni de formation ferrifère sédimentaire.
@@ -102,7 +109,9 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.16 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) (les provinces cohérentes sont faites).
-V0.17 : saisons et météo, permis et impact environnemental chiffrés.
-V0.18 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
+V0.17 : prédiction avant forage notée, puis mode d'interprétation (pendages, contacts, coupe).
+V0.18 : ergonomie (onglets, infobulles, glossaire, téléphone), puis test avec des étudiants.
+V0.19 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) (les provinces cohérentes sont faites).
+V0.20 : saisons et météo, permis et impact environnemental chiffrés.
+V0.21 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
 Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage de fosse, classement partagé des scores.

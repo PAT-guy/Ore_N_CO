@@ -241,10 +241,25 @@ export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: numb
 }
 
 /** Meilleure VAN atteignable avec une connaissance parfaite du gisement, dans les mêmes conditions réelles. */
+/**
+ * Résultat servant au score : teneurs vraies et aléas d'exploitation, mais cours de référence constants.
+ * Le joueur ne contrôle pas les cours, le score ne doit pas récompenser la chance sur le marché.
+ */
+export function scoreRealize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1): Outcome {
+  return simulate(est, tru, plan, design(est, plan), undefined, realRisk(plan.method, seed, diff));
+}
+
+/**
+ * Part du fondateur après financement de l'exploration par émission d'actions :
+ * dépenser tout le budget dilue la part à 50 %. L'argent non dépensé garde donc une valeur.
+ */
+export const founderShare = (spent: number, budget: number) => Math.max(0.5, 1 - 0.5 * (spent / budget));
+
+/** Meilleure VAN atteignable avec connaissance parfaite, mêmes aléas, cours de référence (comme le score). */
 export function potential(tru: BlockModel, seed: number, diff = 1): { npv: number; plan: Plan | null } {
   let best = 0;
   let bestPlan: Plan | null = null;
-  const path = pricePath(seed, diff);
+  const path = undefined;
   for (const method of ['pit', 'ug'] as const)
     for (const cutoff of [0, 20, 40])
     for (const rail of [false, true])

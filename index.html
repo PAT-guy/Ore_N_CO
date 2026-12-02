@@ -67,7 +67,8 @@
         <div class="card">
           <h2>Sondage</h2>
           <div class="row"><label>Longueur <select id="holeLen"></select></label></div>
-          <div class="hint">Clique sur la carte pour implanter un forage vertical.</div>
+          <div class="row"><label>Plongée <select id="plunge"><option value="90">Vertical</option><option value="75">75°</option><option value="60">60°</option><option value="45">45°</option></select></label><label>Azimut <select id="azimuth"><option value="0">N</option><option value="45">NE</option><option value="90">E</option><option value="135">SE</option><option value="180">S</option><option value="225">SO</option><option value="270">O</option><option value="315">NO</option></select></label></div>
+          <div class="hint">Clique sur la carte pour implanter un forage. Un forage incliné recoupe mieux une faille ou un filon à fort pendage.</div>
           <canvas id="log" width="300" height="380"></canvas>
           <div id="holes"></div>
         </div>

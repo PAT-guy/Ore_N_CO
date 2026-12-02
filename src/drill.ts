@@ -1,5 +1,6 @@
 import { COMMODITIES } from './geology/rocks';
-import { CELL_M, idx, NX, type World } from './geology/engine';
+import { CELL_M, idx, NX, NY, NZ, type World } from './geology/engine';
+import { Rock } from './geology/rocks';
 
 export const COST_PER_M = 150;
 
@@ -9,6 +10,15 @@ export interface Hole {
   y: number;
   cells: number;
   cost: number;
+  /** azimut (degrés depuis le nord, sens horaire) et plongée (degrés sous l'horizontale, 90 = vertical) */
+  az: number;
+  plunge: number;
+  /** position de chaque échantillon, en coordonnées de cellule (x et y au centre, z indice de cellule) */
+  px: number[];
+  py: number[];
+  pz: number[];
+  /** interrompu faute de budget */
+  truncated: boolean;
   rock: number[];
   grade: number[][]; // [substance][intervalle], 0..1
 }
@@ -18,26 +28,40 @@ const ROCK_COST = [1, 0.8, 1, 0.8, 0.9, 1.3, 1.1, 1.5, 1.4, 1.3, 1.4, 1.3, 0.9, 
 
 export const holeCost = (cells: number) => cells * CELL_M * COST_PER_M;
 
-export function drillHole(w: World, id: number, x: number, y: number, maxCells: number, budget = Infinity): Hole {
+/** Direction d'un forage dans le repère de la carte : x vers l'est, y vers le sud, z vers le haut. */
+export function holeDir(az: number, plunge: number): [number, number, number] {
+  const a = (az * Math.PI) / 180, p = (plunge * Math.PI) / 180;
+  return [Math.sin(a) * Math.cos(p), -Math.cos(a) * Math.cos(p), -Math.sin(p)];
+}
+
+/** Fore depuis la cellule (x, y), le long d'une direction, par pas d'une cellule (10 m). */
+export function drillHole(w: World, id: number, x: number, y: number, maxCells: number, budget = Infinity, az = 0, plunge = 90): Hole {
   const top = w.topZ[y * NX + x];
-  const cells = Math.min(maxCells, top + 1);
+  const [dx, dy, dz] = holeDir(az, plunge);
   const rock: number[] = [];
   const grade: number[][] = COMMODITIES.map(() => []);
-  let cost = 0;
-  for (let k = 0; k < cells; k++) {
-    const i = idx(x, y, top - k);
+  const px: number[] = [], py: number[] = [], pz: number[] = [];
+  let cost = 0, truncated = false;
+  let fx = x + 0.5, fy = y + 0.5, fz = top + 0.5;
+  for (let k = 0; k < maxCells; k++) {
+    const cx = Math.floor(fx), cy = Math.floor(fy), cz = Math.floor(fz);
+    if (cx < 0 || cy < 0 || cx >= NX || cy >= NY || cz < 0 || cz >= NZ) break;
+    const i = idx(cx, cy, cz);
+    if (w.rock[i] === Rock.Air) break; // le trou ressort à flanc de relief
     const c = CELL_M * COST_PER_M * ROCK_COST[w.rock[i]] * w.env.drill;
-    if (cost + c > budget) break;
+    if (cost + c > budget) { truncated = true; break; }
     cost += c;
     rock.push(w.rock[i]);
-    COMMODITIES.forEach((_, c) => grade[c].push(w.grade[c][i] / 255));
+    COMMODITIES.forEach((_, s) => grade[s].push(w.grade[s][i] / 255));
+    px.push(cx + 0.5); py.push(cy + 0.5); pz.push(cz);
+    fx += dx; fy += dy; fz += dz;
   }
-  return { id, x, y, cells: rock.length, cost, rock, grade };
+  return { id, x, y, cells: rock.length, cost, rock, grade, az, plunge, px, py, pz, truncated };
 }
 
 export interface Intercept { from: number; to: number; avg: number }
 
-/** Meilleur intervalle continu au-dessus du seuil de coupure (en mètres de profondeur). */
+/** Meilleur intervalle continu au-dessus du seuil de coupure (en mètres le long du trou). */
 export function bestIntercept(h: Hole, c: number): Intercept | null {
   const com = COMMODITIES[c];
   const cut = com.cutoff / com.factor;

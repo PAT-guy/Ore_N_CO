@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
 import { estimateModel, trueModel } from '../src/blocks';
-import { forecast, realize, pricePath, potential, realRisk, type Plan } from '../src/mine';
+import { forecast, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
 
 const w = generateWorld(1, undefined, 'mixte');
 const holes = [];
@@ -54,5 +54,20 @@ describe('phase production', () => {
     console.log('potentiel', p, Date.now() - t, 'ms');
     expect(p.npv).toBeGreaterThanOrEqual(0);
     expect(Date.now() - t).toBeLessThan(20000);
+  });
+
+  it('la dilution réduit la part du fondateur de 100 % à 50 %', () => {
+    expect(founderShare(0, 3e6)).toBe(1);
+    expect(founderShare(1.5e6, 3e6)).toBeCloseTo(0.75);
+    expect(founderShare(3e6, 3e6)).toBe(0.5);
+  });
+
+  it('le score ignore les cours du marché mais garde les aléas d\'exploitation', () => {
+    const p: Plan = { method: 'ug', cutoff: 10, capacity: 2 };
+    const s = scoreRealize(est, trueModel(w), p, w.seed, 1);
+    const withMarket = realize(est, trueModel(w), p, w.seed, 1);
+    expect(Number.isFinite(s.npv)).toBe(true);
+    expect(s.npv).not.toBeCloseTo(withMarket.npv, 0);
+    expect(s.risk).toEqual(withMarket.risk);
   });
 });
