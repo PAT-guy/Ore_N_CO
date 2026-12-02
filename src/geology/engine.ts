@@ -1,0 +1,303 @@
+import { mulberry32, range, type Rng } from '../rng';
+import { Noise, smoothstep } from '../noise';
+import { Rock, ROCK_INFO } from './rocks';
+
+export const NX = 160;
+export const NY = 160;
+export const NZ = 72;
+/** taille d'une cellule en mètres (cubique) */
+export const CELL_M = 10;
+
+interface Fault {
+  cx: number; cy: number; cz: number;
+  nx: number; ny: number; nz: number; // normale unitaire
+  sx: number; sy: number; // direction de la strike
+  halfLen: number;
+  throw: number; // positif : compartiment supérieur descend (faille normale)
+  seed: number;
+}
+
+interface Stock {
+  cx: number; cy: number; cz: number;
+  rx: number; ry: number; rz: number;
+  meanR: number;
+  top: number;
+  mineralDepth: number;
+  seed: number;
+}
+
+interface Dike {
+  ox: number; oy: number;
+  dx: number; dy: number; // direction horizontale unitaire
+  length: number; halfWidth: number;
+}
+
+export interface World {
+  seed: number;
+  nx: number; ny: number; nz: number;
+  rock: Uint8Array;
+  /** une grille par substance (cu, au, pz, fe), valeurs 0..255 */
+  grade: Uint8Array[];
+  /** indice de la dernière cellule solide de chaque colonne */
+  topZ: Uint8Array;
+  history: string[];
+}
+
+export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
+
+interface StratUnit { rock: number; min: number; max: number }
+const STRATIGRAPHY: StratUnit[] = [
+  { rock: Rock.Sandstone, min: 9, max: 13 },
+  { rock: Rock.Shale, min: 5, max: 8 },
+  { rock: Rock.Limestone, min: 8, max: 12 },
+  { rock: Rock.Sandstone, min: 6, max: 9 },
+  { rock: Rock.Volcanics, min: 9, max: 14 },
+  { rock: Rock.CarbShale, min: 4, max: 6 },
+  { rock: Rock.Limestone, min: 6, max: 9 },
+  { rock: Rock.Iron, min: 4, max: 6 },
+];
+
+const deg = (r: number) => Math.round((r * 180) / Math.PI);
+
+export function generateWorld(seed: number): World {
+  const rng: Rng = mulberry32(seed * 7919 + 13);
+  const nTopo = new Noise(seed + 101);
+  const nWarp = new Noise(seed + 202);
+  const nMin = new Noise(seed + 303);
+  const nSedex = new Noise(seed + 404);
+  const history: string[] = [];
+
+  // ---- 1. Sédimentation : empilement stratigraphique -------------------
+  const tops: number[] = []; // profondeur cumulée de la base de chaque unité
+  let acc = 0;
+  const thick: number[] = [];
+  for (const u of STRATIGRAPHY) {
+    const t = Math.round(range(rng, u.min, u.max));
+    acc += t;
+    tops.push(acc);
+    thick.push(t);
+  }
+  const pileThickness = acc;
+  const S0 = 66 + Math.round(range(rng, -3, 5));
+  history.push(
+    `Dépôt : ${STRATIGRAPHY.length} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${pileThickness * CELL_M} m.`,
+  );
+
+  // ---- 2. Plissement ---------------------------------------------------
+  const foldAz = range(rng, 0, Math.PI);
+  const foldL1 = range(rng, 70, 110);
+  const foldA1 = range(rng, 8, 13);
+  const foldL2 = range(rng, 60, 90);
+  const foldA2 = range(rng, 2, 5);
+  const foldPh1 = range(rng, 0, Math.PI * 2);
+  const foldPh2 = range(rng, 0, Math.PI * 2);
+  const tilt = range(rng, -0.05, 0.05);
+  const ca = Math.cos(foldAz), sa = Math.sin(foldAz);
+  history.push(
+    `Plissement : axes N${deg(foldAz)}°, longueur d'onde ${Math.round(foldL1 * CELL_M)} m, amplitude ${Math.round(foldA1 * CELL_M)} m, plis croisés secondaires.`,
+  );
+  const fold = (x: number, y: number) => {
+    const u = x * ca + y * sa;
+    const v = -x * sa + y * ca;
+    return (
+      foldA1 * Math.sin((2 * Math.PI * u) / foldL1 + foldPh1) +
+      foldA2 * Math.sin((2 * Math.PI * v) / foldL2 + foldPh2) +
+      tilt * u +
+      3 * (nWarp.fbm(x / 40, y / 40, 0, 3) - 0.5)
+    );
+  };
+
+  // ---- 3. Failles ------------------------------------------------------
+  const faults: Fault[] = [];
+  const nFaults = 2 + Math.floor(rng() * 3);
+  const mainAz = foldAz + Math.PI / 2 + range(rng, -0.5, 0.5);
+  for (let i = 0; i < nFaults; i++) {
+    const az = i === 0 ? mainAz : mainAz + range(rng, -1.0, 1.0);
+    const dip = range(rng, 55, 82) * (Math.PI / 180);
+    const sx = Math.cos(az), sy = Math.sin(az);
+    const hx = -sy, hy = sx;
+    const f: Fault = {
+      cx: range(rng, 30, NX - 30), cy: range(rng, 30, NY - 30), cz: 40,
+      nx: hx * Math.sin(dip), ny: hy * Math.sin(dip), nz: Math.cos(dip),
+      sx, sy,
+      halfLen: range(rng, 45, 85),
+      throw: range(rng, 3, 8) * (rng() < 0.85 ? 1 : -1),
+      seed: Math.floor(rng() * 1e6),
+    };
+    faults.push(f);
+    history.push(
+      `Faille ${i + 1} : direction N${deg(((az % Math.PI) + Math.PI) % Math.PI)}°, pendage ${deg(dip)}°, rejet ${(Math.abs(f.throw) * CELL_M).toFixed(0)} m, longueur ${Math.round(f.halfLen * 2 * CELL_M)} m.`,
+    );
+  }
+
+  // ---- 4. Intrusions ---------------------------------------------------
+  const stocks: Stock[] = [];
+  const nStocks = 1 + Math.floor(rng() * 2);
+  for (let i = 0; i < nStocks; i++) {
+    const rx = range(rng, 9, 17), ry = range(rng, 9, 17), rz = range(rng, 28, 40);
+    const top = range(rng, 34, 50);
+    const s: Stock = {
+      cx: range(rng, 35, NX - 35), cy: range(rng, 35, NY - 35),
+      cz: top - rz, rx, ry, rz, meanR: (rx + ry + rz) / 3, top,
+      mineralDepth: range(rng, 14, 24), seed: Math.floor(rng() * 1e6),
+    };
+    stocks.push(s);
+    history.push(
+      `Intrusion ${i + 1} : stock granitique de ${Math.round(rx * 2 * CELL_M)} x ${Math.round(ry * 2 * CELL_M)} m, toit vers ${Math.round(top * CELL_M)} m d'altitude relative.`,
+    );
+  }
+  const dikes: Dike[] = [];
+  for (const s of stocks) {
+    const nd = 2 + Math.floor(rng() * 3);
+    for (let i = 0; i < nd; i++) {
+      const a = range(rng, 0, Math.PI * 2);
+      dikes.push({
+        ox: s.cx, oy: s.cy, dx: Math.cos(a), dy: Math.sin(a),
+        length: range(rng, 30, 60), halfWidth: range(rng, 0.8, 1.8),
+      });
+    }
+  }
+  history.push(`Dykes de porphyre : ${dikes.length} injections rayonnantes autour des stocks.`);
+
+  // ---- 5. Hydrothermalisme et altération (grades) ----------------------
+  history.push(
+    'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
+  );
+
+  // ---- 6. Érosion : topographie ----------------------------------------
+  const topo = new Float32Array(NX * NY);
+  const riverPhase = range(rng, 0, 100);
+  const riverBase = range(rng, 50, NY - 50);
+  for (let y = 0; y < NY; y++) {
+    for (let x = 0; x < NX; x++) {
+      const relief = nTopo.fbm(x / 55, y / 55, 0, 5);
+      let h = 30 + 28 * relief;
+      const ry = riverBase + 22 * Math.sin(x / 26 + riverPhase) + 14 * (nTopo.value(x / 30, 0, 9) - 0.5);
+      const d = Math.abs(y - ry);
+      h -= 9 * Math.exp(-((d / 11) ** 2));
+      topo[y * NX + x] = Math.max(6, Math.min(NZ - 2, h));
+    }
+  }
+  history.push('Érosion : relief collinaire incisé par un réseau de drainage, couverture alluviale dans les vallées.');
+
+  const rock = new Uint8Array(NX * NY * NZ);
+  const grade = [0, 1, 2, 3].map(() => new Uint8Array(NX * NY * NZ));
+  const topZ = new Uint8Array(NX * NY);
+
+  const stratAt = (depth: number): number => {
+    if (depth <= 0) return STRATIGRAPHY[0].rock;
+    for (let i = 0; i < tops.length; i++) if (depth < tops[i]) return STRATIGRAPHY[i].rock;
+    return Rock.Schist;
+  };
+  const aureole = 7;
+
+  for (let y = 0; y < NY; y++) {
+    for (let x = 0; x < NX; x++) {
+      const col = y * NX + x;
+      const h = topo[col];
+      const zTop = Math.floor(h);
+      topZ[col] = zTop;
+      const alluT = Math.max(0, Math.min(4, (34 - h) * 0.5));
+      const warp = 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5);
+      const fOff = fold(x, y);
+      const wt = h - 9; // toit de la nappe
+
+      for (let z = 0; z <= zTop; z++) {
+        // inversion de la déformation : failles (récentes) puis plis
+        let zz = z;
+        let minFaultDist = Infinity;
+        let faultAu = 0;
+        for (const f of faults) {
+          const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
+          const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+          const taper = Math.max(0, 1 - (along / f.halfLen) ** 2);
+          if (s > 0) zz += f.throw * taper;
+          const ad = Math.abs(s);
+          if (taper > 0 && ad < minFaultDist) minFaultDist = ad;
+          if (taper > 0 && ad < 5) {
+            const shoot = smoothstep(0.42, 0.68, nMin.fbm(x * 0.09 + f.seed, y * 0.09, z * 0.09, 2));
+            faultAu = Math.max(faultAu, Math.exp(-((ad / 1.7) ** 2)) * taper * shoot);
+          }
+        }
+        zz = zz - fOff + warp;
+        let r = stratAt(S0 - zz);
+
+        // intrusions
+        let sdMin = Infinity;
+        let best: Stock | null = null;
+        for (const s of stocks) {
+          const ex = (x - s.cx) / s.rx, ey = (y - s.cy) / s.ry, ez = (z - s.cz) / s.rz;
+          let e = Math.sqrt(ex * ex + ey * ey + ez * ez);
+          if (e < 2.2) {
+            e += 0.22 * (nMin.fbm(x * 0.07 + s.seed, y * 0.07, z * 0.07, 3) - 0.5);
+            const sd = (e - 1) * s.meanR;
+            if (sd < sdMin) { sdMin = sd; best = s; }
+          }
+        }
+        let inDike = false;
+        if (!best || sdMin > 0) {
+          for (const d of dikes) {
+            const rx = x - d.ox, ry = y - d.oy;
+            const along = rx * d.dx + ry * d.dy;
+            if (along < 0 || along > d.length) continue;
+            const perp = Math.abs(-rx * d.dy + ry * d.dx);
+            if (perp < d.halfWidth * (1 - (along / d.length) * 0.5) && z < 55) { inDike = true; break; }
+          }
+        }
+
+        const host = r;
+        if (best && sdMin < 0) {
+          r = sdMin > -5 && z > best.top - 22 ? Rock.Porphyry : Rock.Granite;
+        } else if (inDike) {
+          r = Rock.Porphyry;
+        } else if (best && sdMin < aureole && host !== Rock.Iron) {
+          if (host === Rock.Limestone) r = Rock.Skarn;
+          else if (sdMin < aureole * 0.7) r = Rock.Hornfels;
+        }
+        const alluvial = z > h - alluT && z > 0;
+        if (alluvial) r = Rock.Alluvium;
+
+        const i = idx(x, y, z);
+        rock[i] = r;
+        if (r === Rock.Alluvium) continue;
+
+        // ---- teneurs ----
+        let cu = 0, au = 0, pz = 0, fe = 0;
+        if (best && sdMin > -14 && sdMin < 22) {
+          const shell = Math.exp(-(((sdMin + 2) / 7) ** 2));
+          const roof = Math.exp(-Math.max(0, best.top - z) / best.mineralDepth);
+          const n1 = 0.5 + 0.5 * nMin.fbm(x * 0.15, y * 0.15, z * 0.15, 3);
+          cu += 0.95 * shell * roof * n1;
+          au += 0.3 * shell * roof * (0.4 + 0.6 * nMin.value(x * 0.2, y * 0.2, z * 0.2));
+        }
+        if (r === Rock.Skarn) {
+          const n2 = nMin.fbm(x * 0.12, y * 0.12, z * 0.12 + 50, 3);
+          cu += 0.6 * smoothstep(0.35, 0.6, n2);
+          pz += 0.55 * smoothstep(0.4, 0.65, 1 - n2);
+        }
+        if (faultAu > 0 && ROCK_INFO[r].competent) au += 0.9 * faultAu;
+        if (r === Rock.CarbShale) {
+          let m = smoothstep(0.5, 0.65, nSedex.fbm(x / 28, y / 28, 0, 3));
+          if (minFaultDist < 10) m = Math.max(m, 0.6 * (1 - minFaultDist / 10));
+          pz += 0.85 * m * (0.7 + 0.3 * nMin.value(x * 0.2, y * 0.2, z * 0.2));
+        }
+        if (r === Rock.Iron) fe += 0.7 + 0.25 * nMin.fbm(x * 0.1, y * 0.1, z * 0.1 + 99, 3);
+
+        // oxydation et enrichissement supergène du cuivre
+        if (cu > 0) {
+          if (z > wt) cu *= 0.35;
+          else if (z > wt - 5) cu *= 1.7;
+        }
+        grade[0][i] = Math.min(255, Math.round(cu * 255));
+        grade[1][i] = Math.min(255, Math.round(au * 255));
+        grade[2][i] = Math.min(255, Math.round(pz * 255));
+        grade[3][i] = Math.min(255, Math.round(fe * 255));
+      }
+    }
+  }
+
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history };
+}
+
+/** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */
+export const randomSeed = () => 1 + Math.floor(Math.random() * 99999);
