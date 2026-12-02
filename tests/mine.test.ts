@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
 import { estimateModel, trueModel } from '../src/blocks';
-import { forecast, realize, pricePath, type Plan } from '../src/mine';
+import { forecast, realize, pricePath, potential, realRisk, type Plan } from '../src/mine';
 
 const w = generateWorld(1);
 const holes = [];
@@ -40,5 +40,19 @@ describe('phase production', () => {
     const p: Plan = { method: 'ug', cutoff: 10, capacity: 2 };
     const r = realize(est, trueModel(w), p, w.seed);
     expect(Number.isFinite(r.npv)).toBe(true);
+  });
+
+  it('les aléas réels croissent avec la difficulté', () => {
+    const e = realRisk('ug', 1, 0.5), h = realRisk('ug', 1, 1.6);
+    expect(h.capexMult).toBeGreaterThanOrEqual(e.capexMult);
+    expect(h.recovery).toBeLessThanOrEqual(e.recovery);
+  });
+
+  it('le potentiel est positif ou nul et se calcule en moins de 20 s', () => {
+    const t = Date.now();
+    const p = potential(trueModel(w), 1, 1);
+    console.log('potentiel', p, Date.now() - t, 'ms');
+    expect(p.npv).toBeGreaterThanOrEqual(0);
+    expect(Date.now() - t).toBeLessThan(20000);
   });
 });

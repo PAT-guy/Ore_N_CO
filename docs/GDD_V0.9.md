@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.8
+# Ore N Co : document de conception V0.9
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -51,7 +51,16 @@ Simulation année par année : redevance 3 %, impôt 30 % après amortissement l
 Prévision : teneurs estimées, cours constants. Réalité : teneurs vraies et cours qui fluctuent (retour à la moyenne, environ 18 % de volatilité). Score final = VAN réelle moins dépenses d'exploration.
 Limites : pas de phasage de la fosse, pas de dilution ni de pertes d'extraction, pas de cut-off variable dans le temps, un seul calendrier simple.
 
+## Risque et rejouabilité (V0.9)
+Aléas de l'exploitation : dilution (nominale 4 % en fosse, 8 % en souterrain, multipliée de 0,6 à 1,8 en réel), récupération 97 % ou 92 % (réduite en réel), dérapage des coûts d'exploitation jusqu'à +35 % et du capex jusqu'à +50 %, tous proportionnels à la difficulté. Cours : volatilité de 22 % par an et chocs baissiers avec 7 % de probabilité annuelle par métal.
+Forages : coût par mètre selon la roche (de 0,8 pour l'argilite à 1,5 pour le granite) et interruption quand le budget est épuisé.
+Difficulté : Facile (4 M$, aléas x0,5), Normale (3 M$, x1), Difficile (2 M$, x1,6). Défi du jour : graine tirée de la date.
+Le panneau Production affiche une VAN prudente (aléas défavorables) à côté de la prévision.
+Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
+Meilleurs scores par graine et difficulté en stockage local du navigateur.
+Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
 ## Feuille de route
-V0.9 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
+V1.0 : anisotropie orientée, réserves contre ressources, calcul incrémental du krigeage.
 V0.4 : phase production : fosse ou souterrain, rampes, flotte, concentrateur, cours des métaux.
 V0.5 : plus de gîtes (BIF supergène, bauxite, placers).

@@ -3,12 +3,14 @@ import { generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geo
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
-import { forecast, realize, type Outcome, type Plan, type Method } from './mine';
+import { forecast, nominalRisk, potential, prudent, realize, type Outcome, type Plan, type Method } from './mine';
 import { SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, type Hole } from './drill';
 
 const S = 4;
-const START_BUDGET = 3_000_000;
+const DIFFS = [{ name: 'Facile', budget: 4_000_000, k: 0.5 }, { name: 'Normale', budget: 3_000_000, k: 1 }, { name: 'Difficile', budget: 2_000_000, k: 1.6 }];
+let diffIdx = 1;
+let START_BUDGET = DIFFS[diffIdx].budget;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const mapCv = $<HTMLCanvasElement>('map');
@@ -37,6 +39,8 @@ let showTruth = false;
 let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
+let abandoned = false;
+let potentialNpv = 0;
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2 };
 
 const money = (n: number) => n.toLocaleString('fr-FR') + ' $';
@@ -111,10 +115,12 @@ function updateProduction() {
   $('cutoffLabel').textContent = `${plan.cutoff} $/t`;
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('launch').disabled = closed;
+  $<HTMLButtonElement>('abandon').disabled = closed;
   for (const id of ['method', 'cutoff', 'capacity']) $<HTMLInputElement>(id).disabled = closed;
   const f = forecast(currentEstimate(), plan);
+  const pr = prudent(currentEstimate(), plan);
   $('forecast').innerHTML = f.oreT
-    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, découverture ${f.strip.toFixed(1)}<br>Durée ${f.years} ans, capex ${fmtM(f.capex)}<br>VAN prévue : <b style="color:${f.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(f.npv)}</b>`
+    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, découverture ${f.strip.toFixed(1)}<br>Durée ${f.years} ans, capex ${fmtM(f.capex)}<br>VAN prévue : <b style="color:${f.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(f.npv)}</b><br>VAN prudente (aléas défavorables) : <b style="color:${pr.npv > 0 ? '#7fd17f' : '#e07a7a'}">${fmtM(pr.npv)}</b><br>Le réel peut être pire : les cours et les coûts varient.`
     : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Forez davantage ou baissez la marge minimale.';
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
 }
@@ -142,13 +148,22 @@ function drawCash(o: Outcome) {
   g.fillText(`${n} ans`, cv.width - 44, cv.height - 6);
 }
 
+function rating(eff: number): string {
+  return eff >= 0.8 ? 'Maître géologue' : eff >= 0.5 ? 'Bon projet' : eff >= 0.2 ? 'Correct' : eff > 0 ? 'Faible' : 'Perte';
+}
+
 function outcomeHtml(r: Outcome): string {
   const spent = START_BUDGET - budget;
   const score = r.npv - spent;
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
+  if (abandoned) {
+    const wise = potentialNpv <= 0;
+    return `<div class="hint"><b>Projet abandonné</b><br>Résultat final : <b style="color:#e07a7a">${fmtM(-spent)}</b><br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Vous êtes passé à côté.`}</div>`;
+  }
   const f = forecast(currentEstimate(), plan);
-  const verdict = score > 0 ? 'Projet rentable après déduction de l\'exploration.' : r.npv > 0 ? 'La mine est rentable, mais l\'exploration a coûté plus que le gain.' : 'La mine détruit de la valeur : teneurs ou cours plus faibles que prévu.';
-  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} ans, découverture ${r.strip.toFixed(1)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle <b style="color:${col(r.npv)}">${fmtM(r.npv)}</b><br>Exploration ${money(spent)}<br>Résultat final : <b style="color:${col(score)}">${fmtM(score)}</b><br>${verdict}</div>`;
+  const eff = potentialNpv > 0 ? score / potentialNpv : score > 0 ? 1 : -1;
+  const k = r.risk;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} ans, découverture ${r.strip.toFixed(1)}<br>Aléas : dilution ${(100 * k.dilution).toFixed(0)} %, récupération ${(100 * k.recovery).toFixed(0)} %, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle <b style="color:${col(r.npv)}">${fmtM(r.npv)}</b><br>Exploration ${money(spent)}<br>Résultat final : <b style="color:${col(score)}">${fmtM(score)}</b><br>Potentiel du monde (connaissance parfaite) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}</div>`;
 }
 const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
 
@@ -279,6 +294,7 @@ function hud() {
 }
 
 function refresh() {
+  renderScores();
   updateSlider();
   updateResources();
   updateProduction();
@@ -299,9 +315,12 @@ function newWorld(seed: number) {
   sel = null;
   estCache = null;
   truthCache = null;
+  START_BUDGET = DIFFS[diffIdx].budget;
+  budget = START_BUDGET;
   closed = false;
   mineOutcome = null;
   designing = false;
+  abandoned = false;
   $('history').innerHTML = world.history.map((l) => `<p>${l}</p>`).join('');
   refresh();
 }
@@ -315,14 +334,14 @@ const cellAt = (e: MouseEvent) => {
 };
 
 function drillAt(x: number, y: number) {
-  if (closed) { $('coords').textContent = 'La mine est ouverte : l\'exploration est terminée.'; return; }
+  if (closed) { $('coords').textContent = 'Le projet est clos : l\'exploration est terminée.'; return; }
   const cells = Number($<HTMLSelectElement>('holeLen').value);
-  const real = Math.min(cells, world.topZ[y * NX + x] + 1);
-  if (holeCost(real) > budget) { $('coords').textContent = 'Budget insuffisant pour ce forage.'; return; }
-  const h = drillHole(world, holes.length + 1, x, y, cells);
+  if (budget < holeCost(3)) { $('coords').textContent = 'Budget insuffisant pour forer.'; return; }
+  const h = drillHole(world, holes.length + 1, x, y, cells, budget);
   budget -= h.cost;
   holes.push(h);
   selected = h.id;
+  $('coords').textContent = h.cells < Math.min(cells, world.topZ[y * NX + x] + 1) ? 'Forage interrompu : budget épuisé.' : '';
   refresh();
 }
 
@@ -347,13 +366,59 @@ $('openMine').onclick = () => { if (!holes.length) return; designing = true; ref
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
 $<HTMLInputElement>('capacity').oninput = (e) => { plan.capacity = Number((e.target as HTMLInputElement).value); refresh(); };
+function finish(o: Outcome) {
+  mineOutcome = o;
+  closed = true;
+  const tru = (truthCache ??= trueModel(world));
+  potentialNpv = potential(tru, world.seed, DIFFS[diffIdx].k).npv;
+  const score = (abandoned ? 0 : o.npv) - (START_BUDGET - budget);
+  saveScore(score, potentialNpv > 0 ? score / potentialNpv : score > 0 ? 1 : abandoned ? 1 : -1);
+  refresh();
+  if (!abandoned) drawCash(o);
+}
+
 $('launch').onclick = () => {
   if (closed) return;
-  mineOutcome = realize(currentEstimate(), (truthCache ??= trueModel(world)), plan, world.seed);
-  closed = true;
-  refresh();
-  drawCash(mineOutcome);
+  finish(realize(currentEstimate(), (truthCache ??= trueModel(world)), plan, world.seed, DIFFS[diffIdx].k));
 };
+$('abandon').onclick = () => {
+  if (closed) return;
+  abandoned = true;
+  finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [] });
+};
+
+const SCORE_KEY = 'orenco-scores';
+function readScores(): Record<string, { best: number; eff: number; runs: number }> {
+  try { return JSON.parse(localStorage.getItem(SCORE_KEY) || '{}'); } catch { return {}; }
+}
+function saveScore(score: number, eff: number) {
+  try {
+    const all = readScores();
+    const key = `${world.seed}|${DIFFS[diffIdx].name}`;
+    const e = all[key] ?? { best: -1e12, eff: -1, runs: 0 };
+    e.runs++;
+    if (score > e.best) { e.best = score; e.eff = eff; }
+    all[key] = e;
+    localStorage.setItem(SCORE_KEY, JSON.stringify(all));
+  } catch { /* stockage indisponible */ }
+}
+function renderScores() {
+  const rows = Object.entries(readScores()).sort((a, b) => b[1].eff - a[1].eff).slice(0, 5);
+  $('scores').innerHTML = rows.length
+    ? '<b>Meilleurs scores</b><br>' + rows.map(([k, v]) => { const [sd, df] = k.split('|'); return `graine ${sd} (${df}) : ${fmtM(v.best)}, efficacité ${Math.max(-100, 100 * v.eff).toFixed(0)} % (${v.runs} essai${v.runs > 1 ? 's' : ''})`; }).join('<br>')
+    : '';
+}
+$<HTMLSelectElement>('diff').onchange = (e) => {
+  diffIdx = Number((e.target as HTMLSelectElement).value);
+  newWorld(world.seed);
+};
+$('daily').onclick = () => {
+  const d = new Date();
+  const s = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  $<HTMLInputElement>('seed').value = String(s);
+  newWorld(s);
+};
+
 $('buy').onclick = () => {
   const def = SURVEYS.find((d) => d.kind === survey);
   if (!def || !sel || closed) return;

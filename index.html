@@ -21,7 +21,9 @@
         <div class="card">
           <h2>Monde</h2>
           <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label>
-          <button id="regen">Générer</button><button id="rand">Aléatoire</button></div>
+          <button id="regen">Générer</button><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
+          <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
+          <div id="scores" class="hint"></div>
           <div id="history"></div>
         </div>
         <div class="card">
@@ -51,7 +53,7 @@
           <div class="row"><label>Marge minimale <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
           <div class="row"><label>Capacité <input id="capacity" type="range" min="0.5" max="8" step="0.5" value="2" /></label><span id="capLabel"></span></div>
           <div id="forecast" class="hint"></div>
-          <div class="row"><button id="launch">Lancer l'exploitation</button></div>
+          <div class="row"><button id="launch">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
           <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
           <div id="outcome"></div>
         </div>

@@ -19,7 +19,28 @@ const MAX_YEARS = 40;
 const PIT_SLOPE = 2; // 1 bloc de recul horizontal par 2 blocs de profondeur
 
 export interface YearRow { year: number; oreT: number; wasteT: number; revenue: number; cost: number; tax: number; cashflow: number }
+export interface Risk { dilution: number; recovery: number; opexMult: number; capexMult: number }
+
+const NOMINAL: Record<Method, { dilution: number; recovery: number }> = {
+  pit: { dilution: 0.04, recovery: 0.97 },
+  ug: { dilution: 0.08, recovery: 0.92 },
+};
+export const nominalRisk = (m: Method): Risk => ({ ...NOMINAL[m], opexMult: 1, capexMult: 1 });
+
+/** Aléas de l'exploitation réelle, propres au monde. `diff` vaut 0,5 (facile), 1 (normal) ou 1,6 (difficile). */
+export function realRisk(method: Method, seed: number, diff: number): Risk {
+  const r = mulberry32(seed * 17 + 3);
+  const n = NOMINAL[method];
+  return {
+    dilution: n.dilution * (0.6 + 1.2 * r() * diff),
+    recovery: Math.min(0.99, n.recovery - 0.08 * r() * diff + 0.02),
+    opexMult: 1 + 0.35 * r() * diff - 0.05,
+    capexMult: 1 + 0.5 * r() * diff - 0.05,
+  };
+}
+
 export interface Outcome {
+  risk: Risk;
   oreT: number;
   wasteT: number;
   strip: number;
@@ -75,7 +96,9 @@ export function design(est: BlockModel, plan: Plan): Design {
 
 function pitShell(est: BlockModel, ore: number[]): Uint8Array {
   const shell = new Uint8Array(NBX * NBY * NBZ);
-  for (const b of ore) {
+  // du plus profond au plus haut : un bloc déjà dans la coque a son cône inclus dans celui d'un bloc plus profond
+  for (const b of [...ore].sort((a, c) => a - c)) {
+    if (shell[b]) continue;
     const i = b % NBX, j = Math.floor(b / NBX) % NBY, k = Math.floor(b / (NBX * NBY));
     for (let k2 = k; k2 < NBZ; k2++) {
       const r = Math.floor((k2 - k) / PIT_SLOPE);
@@ -100,20 +123,21 @@ function pitSequence(shell: Uint8Array): number[] {
 }
 
 /** Trajectoire de cours propre au monde : retour à la moyenne, volatilité d'environ 18 % par an. */
-export function pricePath(seed: number): number[][] {
+export function pricePath(seed: number, diff = 1): number[][] {
   const r = mulberry32(seed * 13 + 5);
   const gauss = () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
   return COMMODITIES.map(() => {
     let x = 0;
     return Array.from({ length: MAX_YEARS + 1 }, () => {
-      x = 0.85 * x + 0.18 * gauss();
+      x = 0.85 * x + 0.22 * diff * gauss();
+      if (r() < 0.07 * diff) x -= 0.35 + 0.2 * r(); // choc de cours
       return Math.exp(x);
     });
   });
 }
 
 /** Simule l'exploitation du plan avec les teneurs de `source`. Sans trajectoire, les cours restent constants. */
-export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Design, path?: number[][]): Outcome {
+export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Design, path: number[][] | undefined, risk: Risk): Outcome {
   const oreSet = new Set(d.ore);
   const capT = plan.capacity * 1e6;
   const rows: YearRow[] = [];
@@ -128,17 +152,17 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     const t = est.tonnes[b];
     if (oreSet.has(b)) {
       const p = path ? path.map((s) => s[Math.min(year, MAX_YEARS)]) : undefined;
-      rev += t * revenueAt(est, b, source.grade, p);
-      cost += t * oreCost(est, b, plan.method);
+      rev += t * revenueAt(est, b, source.grade, p) * risk.recovery;
+      cost += t * oreCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
       oreT += t; totalOre += t;
     } else {
-      cost += t * METHODS[plan.method].mine;
+      cost += t * METHODS[plan.method].mine * risk.opexMult;
       wasteT += t; totalWaste += t;
     }
     if (oreT >= capT && year < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity;
+  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity) * risk.capexMult;
   let npv = -capex;
   rows.forEach((row, n) => {
     const depreciation = n < DEPRECIATION_YEARS ? capex / DEPRECIATION_YEARS : 0;
@@ -147,15 +171,39 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     row.cashflow = row.revenue - row.cost - row.tax;
     npv += row.cashflow / (1 + DISCOUNT) ** row.year;
   });
-  return { oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows };
+  return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows };
 }
 
-/** Prévision sur le modèle estimé, cours constants. */
+/** Prévision sur le modèle estimé, cours constants, aléas nominaux. */
 export function forecast(est: BlockModel, plan: Plan): Outcome {
-  return simulate(est, est, plan, design(est, plan));
+  return simulate(est, est, plan, design(est, plan), undefined, nominalRisk(plan.method));
 }
 
-/** Résultat réel : mêmes blocs, teneurs vraies et cours variables. */
-export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number): Outcome {
-  return simulate(est, tru, plan, design(est, plan), pricePath(seed));
+/** Scénario prudent : dilution x1,5, récupération -3 points, coûts +10 %, capex +25 %, cours constants. */
+export function prudent(est: BlockModel, plan: Plan): Outcome {
+  const n = nominalRisk(plan.method);
+  return simulate(est, est, plan, design(est, plan), undefined, { dilution: n.dilution * 1.5, recovery: n.recovery - 0.03, opexMult: 1.1, capexMult: 1.25 });
+}
+
+/** Résultat réel : mêmes blocs, teneurs vraies, cours variables et aléas tirés. */
+export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1): Outcome {
+  return simulate(est, tru, plan, design(est, plan), pricePath(seed, diff), realRisk(plan.method, seed, diff));
+}
+
+/** Meilleure VAN atteignable avec une connaissance parfaite du gisement, dans les mêmes conditions réelles. */
+export function potential(tru: BlockModel, seed: number, diff = 1): { npv: number; plan: Plan | null } {
+  let best = 0;
+  let bestPlan: Plan | null = null;
+  const path = pricePath(seed, diff);
+  for (const method of ['pit', 'ug'] as const)
+    for (const cutoff of [0, 20, 40])
+    {
+      const d = design(tru, { method, cutoff, capacity: 1 });
+      for (const capacity of [1.5, 3, 5]) {
+        const plan = { method, cutoff, capacity };
+        const o = simulate(tru, tru, plan, d, path, realRisk(method, seed, diff));
+        if (o.npv > best) { best = o.npv; bestPlan = plan; }
+      }
+    }
+  return { npv: best, plan: bestPlan };
 }
