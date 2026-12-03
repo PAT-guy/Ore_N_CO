@@ -216,7 +216,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
         const wd = Math.round((Math.abs(s.npv) / max) * 100);
         return `<div class="wf"><div class="wl">${s.label}</div><div class="bar"><i style="width:${wd}%;background:${s.npv >= 0 ? '#4f9e4f' : '#b85a5a'}"></i></div><div class="wv">${mm(s.npv)}${delta !== null ? ` <span style="color:${delta >= 0 ? '#7fd17f' : '#e07a7a'}">(${delta >= 0 ? '+' : ''}${mm(delta)})</span>` : ''}</div></div>`;
       }).join(''));
-      parts.push(`<p>La cascade inclut les cours réels pour expliquer l'écart, mais le score utilise les cours de référence : la chance sur le marché n'est pas récompensée.</p><p>Exploration : ${(inp.spent / 1e6).toFixed(2)} M$, financée par émission d'actions : votre part tombe à ${(100 * share).toFixed(0)} %. Score : <b>${mm(score)}</b>. Potentiel du monde : ${mm(inp.potentialNpv)}${inp.potentialNpv > 0 ? ` (efficacité ${Math.max(-100, (100 * score) / inp.potentialNpv).toFixed(0)} %)` : ''}.</p>`);
+      parts.push(`<p>La cascade inclut les cours réels pour expliquer l'écart, mais le score utilise les cours de référence : la chance sur le marché n'est pas récompensée.</p><p>Exploration : ${(inp.spent / 1e6).toFixed(2)} M$, financée par émission d'actions : ta part tombe à ${(100 * share).toFixed(0)} %. Score : <b>${mm(score)}</b>. Potentiel du monde : ${mm(inp.potentialNpv)}${inp.potentialNpv > 0 ? ` (efficacité ${Math.max(-100, (100 * score) / inp.potentialNpv).toFixed(0)} %)` : ''}.</p>`);
     }
     body.innerHTML = parts.join('');
   }

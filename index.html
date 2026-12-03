@@ -9,73 +9,127 @@
   <div id="app">
     <header>
       <h1>Ore N Co</h1>
-      <div><button id="helpBtn">Guide</button><span id="hud"></span></div>
+      <div id="hud"></div>
+      <div class="hbtns">
+        <button id="newGameBtn">Nouvelle partie</button>
+        <button id="helpBtn">Guide</button>
+        <button id="glossBtn">Glossaire</button>
+      </div>
     </header>
     <main>
-      <section id="mapPane">
-        <canvas id="map" width="640" height="640"></canvas>
+      <section id="mapCol">
+        <div id="toolbar">
+          <div class="tools" role="tablist">
+            <button data-tool="inspect" title="Inspecter (I) : aucun coût">Inspecter</button>
+            <button data-tool="drill" title="Forer (F) : aperçu, puis validation">Forer</button>
+            <button data-tool="survey" title="Lever une zone (L)">Lever une zone</button>
+          </div>
+          <div id="drillOpts" class="opts">
+            <label>Longueur <select id="holeLen"></select></label>
+            <label>Plongée <select id="plunge"><option value="90">Vertical</option><option value="75">75°</option><option value="60">60°</option><option value="45">45°</option></select></label>
+            <label>Azimut <select id="azimuth"><option value="0">N</option><option value="45">NE</option><option value="90">E</option><option value="135">SE</option><option value="180">S</option><option value="225">SO</option><option value="270">O</option><option value="315">NO</option></select></label>
+          </div>
+          <div id="surveyOpts" class="opts"><select id="survey"></select></div>
+          <div class="opts view">
+            <label>Vue <select id="view"></select></label>
+            <label id="posWrap"><input id="pos" type="range" min="0" max="71" value="40" /><span id="posLabel"></span></label>
+            <label id="ovWrap">Teneurs <select id="overlay"></select></label>
+          </div>
+        </div>
+        <div id="guide"></div>
+        <div id="mapWrap">
+          <canvas id="map" width="640" height="640"></canvas>
+          <div id="pending" class="pop" style="display:none"></div>
+        </div>
         <div id="coords"></div>
+        <div id="scale"></div>
         <div id="legend"></div>
       </section>
       <aside id="side">
-        <div class="card" id="guide"></div>
-        <div class="card">
-          <h2>Monde</h2>
-          <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label>
-          <button id="regen">Générer</button><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
-          <div class="row"><label>Province <select id="prov"><option value="">Selon la graine (magmatique)</option><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="mixte">Mixte (historique)</option></select></label></div>
-          <div class="row"><label>Contexte <select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label></div>
-          <div id="envInfo" class="hint"></div>
-          <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
-          <div id="scores" class="hint"></div>
-          <div id="history"></div>
+        <nav id="tabs">
+          <button data-tab="explore">Explorer</button>
+          <button data-tab="estimate">Estimer</button>
+          <button data-tab="exploit">Exploiter</button>
+          <button data-tab="world">Monde</button>
+        </nav>
+        <div class="tab" id="tab-explore">
+          <div id="core" class="card" style="display:none">
+            <div class="pophead"><h2 id="coreTitle" style="margin:0"></h2><button id="coreClose" title="Fermer">×</button></div>
+            <div class="corebody"><canvas id="log" width="280" height="330"></canvas><div id="coreText"></div></div>
+          </div>
+          <div class="card">
+            <h2>Levés</h2>
+            <div id="surveyHelp" class="hint"></div>
+            <div id="surveyInfo" class="hint"></div>
+          </div>
+          <div class="card">
+            <h2>Forages</h2>
+            <div id="holes"></div>
+          </div>
         </div>
-        <div class="card">
-          <h2>Vue</h2>
-          <div class="row"><select id="view"></select></div>
-          <div class="row"><label>Position <input id="pos" type="range" min="0" max="71" value="40" /></label><span id="posLabel"></span></div>
-          <div class="row"><label>Teneurs <select id="overlay"></select></label></div>
-          <div class="row"><label><input id="god" type="checkbox" /> Mode omniscient (debug)</label></div>
-          <div class="row"><label><input id="noveg" type="checkbox" /> Masquer la végétation (debug)</label></div>
+        <div class="tab" id="tab-estimate">
+          <div class="card">
+            <h2>Ressources</h2>
+            <div class="row"><button id="showBlocks">Afficher le modèle de blocs</button></div>
+            <div id="resources"></div>
+          </div>
         </div>
-        <div class="card">
-          <h2>Levés</h2>
-          <div class="row"><select id="survey"></select></div>
-          <div class="hint">Glisse sur la carte pour tracer la zone, puis achète le levé. Un simple clic implante un forage.</div>
-          <div class="row"><button id="buy" disabled>Acheter</button><span id="surveyInfo"></span></div>
-          <div id="scale"></div>
+        <div class="tab" id="tab-exploit">
+          <div class="card" id="prodIntro">
+            <h2>Production</h2>
+            <div id="prices" class="hint"></div>
+            <div class="row"><button id="openMine">Concevoir la mine</button></div>
+          </div>
+          <div class="card" id="prod" style="display:none">
+            <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
+            <div class="row"><label><span id="cutoffTerm"></span> <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
+            <div class="row"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
+            <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
+            <div id="forecast" class="hint"></div>
+            <div class="row"><button id="launch" class="primary">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
+            <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
+            <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
+            <div id="outcome"></div>
+          </div>
         </div>
-        <div class="card">
-          <h2>Ressources</h2>
-          <div class="row"><button id="showBlocks">Afficher le modèle de blocs</button><button id="openMine">Concevoir la mine</button></div>
-          <div id="prices" class="hint"></div>
-          <div class="row"><label><input id="truth" type="checkbox" /> Modèle vrai (debug)</label></div>
-          <div id="resources"></div>
-        </div>
-        <div class="card" id="prod" style="display:none">
-          <h2>Production</h2>
-          <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
-          <div class="row"><label>Marge minimale <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
-          <div class="row"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
-          <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
-          <div id="forecast" class="hint"></div>
-          <div class="row"><button id="launch">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
-          <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
-          <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
-          <div id="outcome"></div>
-        </div>
-        <div class="card">
-          <h2>Sondage</h2>
-          <div class="row"><label>Longueur <select id="holeLen"></select></label></div>
-          <div class="row"><label>Plongée <select id="plunge"><option value="90">Vertical</option><option value="75">75°</option><option value="60">60°</option><option value="45">45°</option></select></label><label>Azimut <select id="azimuth"><option value="0">N</option><option value="45">NE</option><option value="90">E</option><option value="135">SE</option><option value="180">S</option><option value="225">SO</option><option value="270">O</option><option value="315">NO</option></select></label></div>
-          <div class="hint">Clique sur la carte pour implanter un forage. Un forage incliné recoupe mieux une faille ou un filon à fort pendage.</div>
-          <canvas id="log" width="300" height="380"></canvas>
-          <div id="holes"></div>
+        <div class="tab" id="tab-world">
+          <div class="card">
+            <h2>Ce monde</h2>
+            <div id="envInfo" class="hint"></div>
+            <div id="history" class="hint"></div>
+          </div>
+          <div class="card">
+            <h2>Meilleurs scores</h2>
+            <div id="scores" class="hint"></div>
+          </div>
+          <details class="card">
+            <summary>Options de débogage</summary>
+            <div class="row"><label><input id="god" type="checkbox" /> Mode omniscient</label></div>
+            <div class="row"><label><input id="noveg" type="checkbox" /> Masquer la végétation</label></div>
+            <div class="row"><label><input id="truth" type="checkbox" /> Modèle de blocs vrai</label></div>
+          </details>
         </div>
       </aside>
     </main>
   </div>
-  <div id="debrief" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="dcontent"></div></div></div>
+
+  <div id="newGame" class="modal" style="display:none">
+    <div class="dbox small">
+      <div class="dhead"><h2>Nouvelle partie</h2><button id="ngClose" title="Fermer">×</button></div>
+      <p class="hint">Tu es géologue d'exploration. Trouve un gisement rentable en dépensant le moins possible, puis décide d'ouvrir une mine ou d'abandonner.</p>
+      <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
+      <div class="row"><label>Province <select id="prov"><option value="">Selon la graine (magmatique)</option><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="mixte">Mixte (historique)</option></select></label></div>
+      <div class="row"><label>Contexte <select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label></div>
+      <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
+      <div class="row"><button id="regen" class="primary">Commencer</button></div>
+    </div>
+  </div>
+
+  <div id="gloss" class="modal" style="display:none">
+    <div class="dbox"><div class="dhead"><h2>Glossaire</h2><button id="glossClose" title="Fermer">×</button></div><div id="glossBody" class="gloss"></div></div>
+  </div>
+
+  <div id="debrief" class="modal" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="dcontent"></div></div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

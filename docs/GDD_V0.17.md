@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.16
+# Ore N Co : document de conception V0.17
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,14 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Ergonomie (V0.17)
+Constats de départ, mesurés : sur un portable 1366 x 768, la page faisait 2 348 px de haut ; sur un iPhone 13, elle débordait horizontalement (415 px pour 390) et la sélection de zone au doigt était impossible ; un clic sur la carte forait immédiatement, sans aperçu, dans toutes les vues ; le résultat du forage s'affichait hors de l'écran.
+Barre d'outils au-dessus de la carte : Inspecter (par défaut, gratuit), Forer, Lever une zone (raccourcis I, F, L). En mode Forer, un fantôme du trou suit le curseur avec sa trace ; un clic ouvre un aperçu (longueur, orientation, fourchette de coût selon la dureté des roches, part avant et après) ; Entrée ou second clic valide, Échap annule. Le levé se trace par glissé ou par deux appuis sur deux coins opposés, puis se valide de la même façon.
+Carotte : la colonne se déroule en animation dans l'onglet Explorer (toujours visible sur grand écran), dans un tiroir en bas d'écran sur téléphone. Une première version posée sur la carte masquait l'endroit du forage suivant : sur un test de 25 forages, 5 seulement passaient.
+Organisation par phase : écran Nouvelle partie (graine, province, contexte, difficulté) ; colonne en onglets Explorer, Estimer, Exploiter, Monde ; options de débogage repliées ; guide réduit à une ligne et une action, détails dépliables. Échelle graphique de 200 m et flèche du nord sur la carte. La carte est dimensionnée sur la hauteur d'écran.
+Lisibilité : glossaire de 38 termes, infobulles sur les termes techniques (survol ou appui), tutoiement partout. Palette revue avec une simulation de deutéranopie et de protanopie (Machado 2009, écart ΔE dans l'espace Lab) : écart minimal porté de 3,5 à 8,8 dans l'arc et de 7,1 à 11,3 dans l'intrusion litée. La province mixte historique garde deux paires proches (fer et argilite carbonée, 4,5).
+Tactile : événements pointeur, plus de débordement horizontal, carte en pleine largeur.
+
 ## Corrections issues du council (V0.16)
 Forages inclinés : plongée (90, 75, 60 ou 45 degrés) et azimut (8 directions). Le trou avance par pas de 10 m ; il s'arrête s'il ressort à flanc de relief, sort du modèle ou épuise le budget. Les échantillons gardent leur position réelle, utilisée par le krigeage, l'ajustement du plan de filon, l'anisotropie et le débriefing. Mesure sur la graine 1 (province mixte), grille de collets à 50 m, 400 m de forage : 52 trous recoupent l'or de faille à contre-pendage contre 41 en vertical. Sans orientation choisie (moyenne sur quatre azimuts), l'avantage disparaît : la leçon porte sur l'orientation, pas sur l'inclinaison seule.
 Dilution : l'exploration est financée par émission d'actions ; la part du fondateur passe de 100 % à 50 % quand tout le budget est dépensé. Score = part x VAN réelle. L'argent non dépensé garde donc une valeur et forer devient un arbitrage sur la valeur de l'information.
@@ -110,7 +118,7 @@ Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 
 
 ## Feuille de route
 V0.17 : prédiction avant forage notée, puis mode d'interprétation (pendages, contacts, coupe).
-V0.18 : ergonomie (onglets, infobulles, glossaire, téléphone), puis test avec des étudiants.
+V0.18 : test avec des étudiants.
 V0.19 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) (les provinces cohérentes sont faites).
 V0.20 : saisons et météo, permis et impact environnemental chiffrés.
 V0.21 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
