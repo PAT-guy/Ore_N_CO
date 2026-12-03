@@ -82,16 +82,16 @@ export function bestIntercept(h: Hole, c: number): Intercept | null {
 }
 
 /** Tracé prévu d'un forage, calculé sur la seule topographie (connue du joueur), sans révéler les roches. */
-export function previewTrace(w: World, x: number, y: number, maxCells: number, az: number, plunge: number): { px: number[]; py: number[]; cells: number; estCost: number } {
+export function previewTrace(w: World, x: number, y: number, maxCells: number, az: number, plunge: number): { px: number[]; py: number[]; pz: number[]; cells: number; estCost: number } {
   const top = w.topZ[y * NX + x];
   const [dx, dy, dz] = holeDir(az, plunge);
-  const px: number[] = [], py: number[] = [];
+  const px: number[] = [], py: number[] = [], pz: number[] = [];
   let fx = x + 0.5, fy = y + 0.5, fz = top + 0.5;
   for (let k = 0; k < maxCells; k++) {
     const cx = Math.floor(fx), cy = Math.floor(fy), cz = Math.floor(fz);
     if (cx < 0 || cy < 0 || cx >= NX || cy >= NY || cz < 0 || cz > w.topZ[cy * NX + cx]) break;
-    px.push(cx + 0.5); py.push(cy + 0.5);
+    px.push(cx + 0.5); py.push(cy + 0.5); pz.push(cz);
     fx += dx; fy += dy; fz += dz;
   }
-  return { px, py, cells: px.length, estCost: px.length * CELL_M * COST_PER_M * w.env.drill };
+  return { px, py, pz, cells: px.length, estCost: px.length * CELL_M * COST_PER_M * w.env.drill };
 }
