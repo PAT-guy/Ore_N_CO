@@ -10,6 +10,7 @@ import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
+import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
 const S = 4;
 const DIFFS = [{ name: 'Facile', budget: 4_000_000, k: 0.5 }, { name: 'Normale', budget: 3_000_000, k: 1 }, { name: 'Difficile', budget: 2_000_000, k: 1.4 }];
@@ -64,6 +65,8 @@ try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /*
 let potentialNpv = 0;
 let potentialPlan: Plan | null = null;
 let scoreNpv = 0;
+let preds = new Map<number, Prediction>();
+const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
 const money = (n: number) => Math.round(n).toLocaleString('fr-FR') + ' $';
@@ -119,6 +122,7 @@ function updateSlider() {
 function setTool(t: Tool) {
   tool = t;
   pendingDrill = null;
+  $('plan').style.display = 'none';
   corner = null;
   if (t !== 'survey') sel = null;
   document.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
@@ -213,11 +217,14 @@ function rating(eff: number): string {
   return eff >= 0.8 ? 'Maître géologue' : eff >= 0.5 ? 'Bon projet' : eff >= 0.2 ? 'Correct' : eff > 0 ? 'Faible' : 'Perte';
 }
 
-function finalScore(): { share: number; score: number; eff: number } {
+function finalScore(): { share: number; score: number; eff: number; note: number; acc: number } {
   const sh = share();
   const score = abandoned ? 0 : sh * scoreNpv;
   const eff = potentialNpv > 0 ? score / potentialNpv : abandoned ? 1 : score > 0 ? 1 : -1;
-  return { share: sh, score, eff };
+  const acc = predictionStats(holes, preds).accuracy ?? 0;
+  // note sur 20 : moitié décision économique, moitié justesse du raisonnement géologique
+  const note = 10 * Math.max(0, Math.min(1, eff)) + 10 * acc;
+  return { share: sh, score, eff, note, acc };
 }
 
 const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
@@ -228,11 +235,11 @@ function outcomeHtml(r: Outcome): string {
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   if (abandoned) {
     const wise = potentialNpv <= 0;
-    return `<div class="hint"><b>Projet abandonné</b><br>Score : 0 M$ (${money(spent)} d'exploration financés par les actionnaires).<br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Tu es passé à côté.`}</div>`;
+    return `<div class="hint"><b>Projet abandonné</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (justesse des prédictions ${pct(finalScore().acc)})<br>Score : 0 M$ (${money(spent)} d'exploration financés par les actionnaires).<br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Tu es passé à côté.`}</div>`;
   }
   const f = forecast(currentEstimate(), plan);
   const k = r.risk;
-  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}</div>`;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
 }
 
 function updateResources() {
@@ -388,13 +395,40 @@ function hidePending() {
 function showPendingDrill(c: Cell) {
   const len = Number($<HTMLSelectElement>('holeLen').value), az = Number($<HTMLSelectElement>('azimuth').value), pl = Number($<HTMLSelectElement>('plunge').value);
   const p = previewTrace(world, c.x, c.y, len, az, pl);
-  const el = $('pending');
-  if (!p.cells) { el.innerHTML = 'Impossible de forer ici.'; placePop(el, c); return; }
+  const el = $('plan');
+  hidePending();
+  setTab('explore');
+  el.style.display = '';
+  if (!p.cells) { el.innerHTML = '<h2>Préparer le forage</h2>Impossible de forer ici.'; return; }
   const afford = p.estCost <= budget;
-  el.innerHTML = `<b>Forage F${holes.length + 1}</b> en E ${c.x * CELL_M} m, N ${c.y * CELL_M} m<br>${p.cells * CELL_M} m le long du trou, ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>Coût estimé : ${money(p.estCost * 0.8)} à ${money(p.estCost * 1.5)} selon la dureté des roches traversées<br>${T('Dilution du capital', 'Ta part')} : ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}<div class="row"><button id="pdOk" class="primary">Forer (Entrée)</button><button id="pdNo">Annuler (Échap)</button></div>`;
-  placePop(el, c);
+  const maxD = (p.cells - 1) * CELL_M;
+  if (predForm.depth > maxD) predForm.depth = Math.floor(maxD / 50) * 50;
+  const k = Math.min(p.cells - 1, Math.floor(predForm.depth / CELL_M));
+  const rocks = provinceRocks(world);
+  if (!rocks.includes(predForm.rock)) predForm.rock = rocks[0];
+  const depths: number[] = [];
+  for (let d = 50; d <= maxD; d += 50) depths.push(d);
+  if (!depths.length) depths.push(0);
+  el.innerHTML = `<div class="pophead"><h2 style="margin:0">Préparer F${holes.length + 1}</h2><button id="pdNo2" title="Annuler (Échap)">×</button></div>
+    <div class="hint">E ${c.x * CELL_M} m, N ${c.y * CELL_M} m · ${p.cells * CELL_M} m le long du trou · ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>Coût : ${money(p.estCost * 0.8)} à ${money(p.estCost * 1.5)} selon la dureté des roches · ${T('Dilution du capital', 'ta part')} ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}</div>
+    <div class="study"><b>Étude géologique</b> (ce que tu sais déjà)<br>${studyHtml(world, holes, surveyData, c.x, c.y, p.pz[k])}</div>
+    <label class="row"><input type="checkbox" id="prOn" ${predForm.on ? 'checked' : ''}/> Je fais une prédiction (notée)</label>
+    <div class="pred" style="${predForm.on ? '' : 'display:none'}">
+      <span>À</span><select id="prDepth">${depths.map((d) => `<option value="${d}" ${d === predForm.depth ? 'selected' : ''}>${d} m le long du trou (altitude ${p.pz[Math.min(p.cells - 1, d / CELL_M)] * CELL_M} m)</option>`).join('')}</select>
+      <span>Roche</span><select id="prRock">${rocks.map((r) => `<option value="${r}" ${r === predForm.rock ? 'selected' : ''}>${ROCK_INFO[r].name}</option>`).join('')}</select>
+      <span>Minéralisation</span><select id="prMin"><option value="-1">Stérile sur tout le trou</option>${COMMODITIES.map((cm, i) => `<option value="${i}" ${i === predForm.mineral ? 'selected' : ''}>${cm.name} au-dessus de ${cm.cutoff} ${cm.unit}</option>`).join('')}</select>
+      <span>Confiance</span><select id="prConf">${[0.5, 0.7, 0.9].map((v) => `<option value="${v}" ${v === predForm.conf ? 'selected' : ''}>${pct(v)}</option>`).join('')}</select>
+    </div>
+    <div class="row" style="margin-top:8px"><button id="pdOk" class="primary">Forer (Entrée)</button><button id="pdNo">Annuler (Échap)</button></div>`;
+  const cancel = () => { pendingDrill = null; el.style.display = 'none'; drawOverlays(); };
   $('pdOk').onclick = confirmDrill;
-  $('pdNo').onclick = () => { pendingDrill = null; hidePending(); drawOverlays(); };
+  $('pdNo').onclick = cancel;
+  $('pdNo2').onclick = cancel;
+  $<HTMLInputElement>('prOn').onchange = (e) => { predForm.on = (e.target as HTMLInputElement).checked; showPendingDrill(c); };
+  $<HTMLSelectElement>('prDepth').onchange = (e) => { predForm.depth = Number((e.target as HTMLSelectElement).value); showPendingDrill(c); };
+  $<HTMLSelectElement>('prRock').onchange = (e) => { predForm.rock = Number((e.target as HTMLSelectElement).value); };
+  $<HTMLSelectElement>('prMin').onchange = (e) => { predForm.mineral = Number((e.target as HTMLSelectElement).value); };
+  $<HTMLSelectElement>('prConf').onchange = (e) => { predForm.conf = Number((e.target as HTMLSelectElement).value); };
 }
 
 function showPendingSurvey() {
@@ -438,8 +472,18 @@ function interceptsHtml(h: Hole): string {
   return parts.length ? parts.join('<br>') : 'Aucun intervalle au-dessus des seuils : stérile.';
 }
 
+function verdictHtml(h: Hole): string {
+  const p = preds.get(h.id);
+  if (!p) return '<span class="hint">Forage à l\'aveugle : aucune prédiction.</span><br>';
+  const v = evaluate(h, p);
+  const mark = (ok: boolean | null) => (ok === null ? '<span class="hint">non vérifiable</span>' : ok ? '<span class="ok">juste</span>' : '<span class="ko">faux</span>');
+  const exp = p.mineral < 0 ? 'stérile' : COMMODITIES[p.mineral].name.toLowerCase();
+  const got = v.found.length ? v.found.map((c) => COMMODITIES[c].name.toLowerCase()).join(', ') : 'stérile';
+  return `<b>Ta prédiction</b> (confiance ${pct(p.conf)})<br>Roche à ${p.depthM} m : ${ROCK_INFO[p.rock].name.toLowerCase()}, ${mark(v.rockOk)}${v.actualRock !== null && !v.rockOk ? ` (c'était ${ROCK_INFO[v.actualRock].name.toLowerCase()})` : ''}<br>Minéralisation : ${exp}, ${mark(v.mineralOk)}${v.mineralOk ? '' : ` (trouvé : ${got})`}<br>`;
+}
+
 function coreText(h: Hole) {
-  $('coreText').innerHTML = `${interceptsHtml(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  $('coreText').innerHTML = `${verdictHtml(h)}${interceptsHtml(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
 }
 
 function drawLog(h: Hole, rows: number) {
@@ -477,7 +521,9 @@ function holeList() {
   holes.forEach((h) => {
     const el = document.createElement('div');
     el.className = h.id === selected ? 'sel' : '';
-    el.innerHTML = `<b>F${h.id}</b> (${h.x * CELL_M}, ${h.y * CELL_M}) ${h.cells * CELL_M} m, ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`}<br>${interceptsHtml(h)}`;
+    const pv = preds.get(h.id); const vv = pv ? evaluate(h, pv) : null;
+    const tag = vv ? ` <span class="${vv.mineralOk && vv.rockOk !== false ? 'ok' : 'ko'}">${[vv.rockOk, vv.mineralOk].filter((x) => x !== null).filter(Boolean).length}/${[vv.rockOk, vv.mineralOk].filter((x) => x !== null).length}</span>` : ' <span class="hint">aveugle</span>';
+    el.innerHTML = `<b>F${h.id}</b>${tag} (${h.x * CELL_M}, ${h.y * CELL_M}) ${h.cells * CELL_M} m, ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`}<br>${interceptsHtml(h)}`;
     el.onclick = () => { openCore(h, false); drawOverlays(); };
     box.appendChild(el);
   });
@@ -492,7 +538,7 @@ function hud() {
 const GUIDE: { title: string; short: string; text: string }[] = [
   { title: 'Lire la carte', short: 'Repère plis, failles, intrusions et rivières avant de dépenser.', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. Quand tu as une cible, clique sur « J'ai compris »." },
   { title: 'Acheter un levé', short: 'Outil « Lever une zone », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
-  { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, vérifie le coût, valide. La carotte se déroule.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Pour une faille ou un filon à fort pendage, incline le trou à contre-pendage : un trou vertical longe la structure au lieu de la recouper. Les roches dures coûtent plus cher à forer." },
+  { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
   { title: 'Lire les blocs', short: 'Onglet Estimer : affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
   { title: 'Concevoir la mine', short: 'Onglet Exploiter : méthode, marge minimale, capacité.', text: "Fosse : moins chère par tonne mais il faut retirer du stérile. Souterrain : minerai seul, meilleur en profondeur. Compare la VAN prévue à la VAN prudente : si la prudente est négative, le projet est fragile." },
   { title: 'Décider', short: 'Lance l\'exploitation ou abandonne. Puis lis le débriefing.', text: "Le résultat réel diffère de la prévision (teneurs vraies, dilution, coûts). Ton score est ta part de la VAN réelle aux cours de référence. Parfois, abandonner est la bonne décision." },
@@ -562,6 +608,8 @@ function newWorld(seed: number) {
   $('envInfo').innerHTML = `Graine ${seed}, difficulté ${DIFFS[diffIdx].name.toLowerCase()}<br><b>${world.province.label}</b><br>${world.province.summary}<br><b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
   holes = [];
+  preds = new Map();
+  $('plan').style.display = 'none';
   selected = -1;
   budget = START_BUDGET;
   surveyData = new Map();
@@ -604,8 +652,10 @@ function confirmDrill() {
   const h = drillHole(world, holes.length + 1, c.x, c.y, cells, budget, az, pl);
   budget -= h.cost;
   holes.push(h);
+  if (predForm.on) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
   pendingDrill = null;
   hidePending();
+  $('plan').style.display = 'none';
   $('coords').textContent = h.truncated ? 'Forage interrompu : budget épuisé.' : h.cells < cells && pl < 90 ? 'Le forage est ressorti à flanc de relief ou a atteint le bord du modèle.' : '';
   refresh();
   openCore(h, true);
@@ -676,8 +726,10 @@ mapCv.addEventListener('pointerup', (e) => {
 
 document.addEventListener('keydown', (e) => {
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
-  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
-  if (e.key === 'Escape') { pendingDrill = null; sel = null; corner = null; hidePending(); $('core').style.display = 'none'; drawOverlays(); }
+  const inPlan = !!document.activeElement?.closest('#plan');
+  if (e.key === 'Enter' && inPlan && pendingDrill) { e.preventDefault(); confirmDrill(); return; }
+  if ((tag === 'input' || tag === 'select' || tag === 'textarea') && e.key !== 'Escape') return;
+  if (e.key === 'Escape') { pendingDrill = null; sel = null; corner = null; hidePending(); $('plan').style.display = 'none'; $('core').style.display = 'none'; drawOverlays(); }
   else if (e.key === 'Enter') { if (pendingDrill) confirmDrill(); else if (sel) buySurvey(); }
   else if (e.key === 'i' || e.key === 'I') setTool('inspect');
   else if (e.key === 'f' || e.key === 'F') setTool('drill');
@@ -708,7 +760,7 @@ function finish(o: Outcome) {
   potentialPlan = pot.plan;
   scoreNpv = abandoned ? 0 : scoreRealize(currentEstimate(), tru, plan, world.seed, DIFFS[diffIdx].k).npv;
   const fs = finalScore();
-  saveScore(fs.score, fs.eff);
+  saveScore(fs.score, fs.eff, fs.note);
   refresh();
   if (!abandoned) drawCash(o);
   showDebrief();
@@ -719,7 +771,7 @@ function showDebrief() {
   openDebrief($('dcontent'), {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k,
-    score: finalScore().score, share: finalScore().share,
+    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: finalScore().note,
   });
 }
 $('dclose').onclick = () => { $('debrief').style.display = 'none'; };
@@ -736,16 +788,17 @@ $('abandon').onclick = () => {
 };
 
 const SCORE_KEY = 'orenco-scores';
-function readScores(): Record<string, { best: number; eff: number; runs: number }> {
+function readScores(): Record<string, { best: number; eff: number; runs: number; note?: number }> {
   try { return JSON.parse(localStorage.getItem(SCORE_KEY) || '{}'); } catch { return {}; }
 }
-function saveScore(score: number, eff: number) {
+function saveScore(score: number, eff: number, note: number) {
   try {
     const all = readScores();
     const key = `${world.seed}|${DIFFS[diffIdx].name}`;
     const e = all[key] ?? { best: -1e12, eff: -1, runs: 0 };
     e.runs++;
     if (score > e.best) { e.best = score; e.eff = eff; }
+    e.note = Math.max(e.note ?? 0, note);
     all[key] = e;
     localStorage.setItem(SCORE_KEY, JSON.stringify(all));
   } catch { /* stockage indisponible */ }
@@ -753,7 +806,7 @@ function saveScore(score: number, eff: number) {
 function renderScores() {
   const rows = Object.entries(readScores()).sort((a, b) => b[1].eff - a[1].eff).slice(0, 5);
   $('scores').innerHTML = rows.length
-    ? rows.map(([k, v]) => { const [sd, df] = k.split('|'); return `graine ${sd} (${df}) : ${fmtM(v.best)}, efficacité ${Math.max(-100, 100 * v.eff).toFixed(0)} % (${v.runs} essai${v.runs > 1 ? 's' : ''})`; }).join('<br>')
+    ? rows.map(([k, v]) => { const [sd, df] = k.split('|'); return `graine ${sd} (${df}) : ${v.note !== undefined ? `${v.note.toFixed(1)}/20, ` : ''}${fmtM(v.best)}, efficacité ${Math.max(-100, 100 * v.eff).toFixed(0)} % (${v.runs} essai${v.runs > 1 ? 's' : ''})`; }).join('<br>')
     : 'Aucune partie terminée.';
 }
 

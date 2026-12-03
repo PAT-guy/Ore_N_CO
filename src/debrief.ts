@@ -4,6 +4,7 @@ import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
 import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
 import { hillshade, renderView, type ViewMode } from './render';
+import type { PredictionStats } from './study';
 
 export interface DebriefInput {
   world: World;
@@ -21,6 +22,9 @@ export interface DebriefInput {
   /** score final (part du fondateur x VAN aux cours de référence) et part après dilution */
   score?: number;
   share?: number;
+  /** justesse des prédictions avant forage et note sur 20 */
+  preds?: PredictionStats;
+  note?: number;
 }
 
 const FALLBACK: Plan = { method: 'ug', cutoff: 20, capacity: 3, rail: false };
@@ -173,6 +177,14 @@ function paint(cv: HTMLCanvasElement, img: ImageData) {
   g.drawImage(off, 0, 0, cv.width, cv.height);
 }
 
+function predHtml(p: PredictionStats): string {
+  if (!p.n) return `<h3>Ton raisonnement géologique</h3><p>Aucune prédiction : ${p.blind} forage${p.blind > 1 ? 's' : ''} à l'aveugle. La moitié de la note est perdue, et surtout tu n'as pas testé ta compréhension du sous-sol avant de payer pour la voir.</p>`;
+  const r = (v: number | null) => (v === null ? 'n/a' : `${Math.round(100 * v)} %`);
+  const cal = p.calibration.map((c) => `confiance ${Math.round(100 * c.conf)} % : ${r(c.rate)} de réussite sur ${c.n} forage${c.n > 1 ? 's' : ''}${Math.abs(c.rate - c.conf) > 0.25 ? (c.rate < c.conf ? ' (trop sûr de toi)' : ' (trop prudent)') : ' (bien calibré)'}`).join('<br>');
+  const trend = p.firstHalf !== null && p.secondHalf !== null ? `<br>Première moitié des forages : ${r(p.firstHalf)} ; seconde moitié : ${r(p.secondHalf)}. ${p.secondHalf > p.firstHalf + 0.1 ? 'Tu as appris en cours de partie.' : p.secondHalf < p.firstHalf - 0.1 ? 'Tes prédictions se sont dégradées : tu t\'es peut-être éloigné de ce que tu connaissais.' : 'Pas de progression nette.'}` : '';
+  return `<h3>Ton raisonnement géologique</h3><p>${p.n} prédiction${p.n > 1 ? 's' : ''}, ${p.blind} forage${p.blind > 1 ? 's' : ''} à l'aveugle. Roche à la profondeur visée : ${r(p.rockRate)} juste. Minéralisation : ${r(p.mineralRate)} juste.${trend}</p><p>${cal}</p>`;
+}
+
 function drawHoles(g: CanvasRenderingContext2D, holes: Hole[]) {
   holes.forEach((h) => {
     if (h.cells > 1 && h.plunge < 89) {
@@ -208,7 +220,9 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
     const score = inp.score ?? 0;
     const share = inp.share ?? 1;
     const parts: string[] = [];
-    if (!inp.played) parts.push(`<p>Projet abandonné après ${mm(inp.spent)} d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
+    if (inp.note !== undefined) parts.push(`<h3>Note : ${inp.note.toFixed(1)} / 20</h3><p class="hint">10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
+    if (inp.preds) parts.push(predHtml(inp.preds));
+    if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {
       const max = Math.max(...a.waterfall.map((s) => Math.abs(s.npv)), 1);
       parts.push('<h3>Pourquoi le résultat diffère de la prévision</h3>' + a.waterfall.map((s, i) => {

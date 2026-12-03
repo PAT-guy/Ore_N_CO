@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.17
+# Ore N Co : document de conception V0.18
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,6 +60,15 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
+## Prédiction avant forage (V0.18)
+Avant chaque forage, un panneau « Préparer le forage » réunit l'étude géologique, limitée à ce que le joueur sait déjà : affleurement au collet (masqué sous la végétation ou les alluvions, selon la même règle que la carte), forages voisins à moins de 200 m avec la roche rencontrée à l'altitude visée et leurs meilleurs intervalles, levés achetés au collet avec leur valeur et leur rang dans la zone levée. Aucune information cachée n'est révélée.
+Le joueur prédit, s'il le souhaite : la roche à une profondeur choisie le long du trou, la minéralisation (stérile, ou une substance au-dessus de son seuil) et sa confiance (50, 70 ou 90 %). La carotte affiche ensuite le verdict (juste, faux, non vérifiable si le trou est trop court).
+Note sur 20 : 10 points pour la décision économique (efficacité par rapport au potentiel du monde, bornée entre 0 et 1), 10 points pour la justesse moyenne des prédictions (un forage sans prédiction rapporte 0). Le débriefing montre la justesse par question, la comparaison première et seconde moitié des forages et la calibration par niveau de confiance (« trop sûr de toi » si l'écart dépasse 25 points).
+Limites : la profondeur prédite est par pas de 50 m ; la minéralisation est jugée sur tout le trou, pas sur un intervalle ; la calibration n'a de sens qu'à partir d'une dizaine de prédictions.
+
+## Publication
+Le jeu est compilé et publié sur GitHub Pages par un workflow GitHub Actions à chaque push.
+
 ## Ergonomie (V0.17)
 Constats de départ, mesurés : sur un portable 1366 x 768, la page faisait 2 348 px de haut ; sur un iPhone 13, elle débordait horizontalement (415 px pour 390) et la sélection de zone au doigt était impossible ; un clic sur la carte forait immédiatement, sans aperçu, dans toutes les vues ; le résultat du forage s'affichait hors de l'écran.
 Barre d'outils au-dessus de la carte : Inspecter (par défaut, gratuit), Forer, Lever une zone (raccourcis I, F, L). En mode Forer, un fantôme du trou suit le curseur avec sa trace ; un clic ouvre un aperçu (longueur, orientation, fourchette de coût selon la dureté des roches, part avant et après) ; Entrée ou second clic valide, Échap annule. Le levé se trace par glissé ou par deux appuis sur deux coins opposés, puis se valide de la même façon.
@@ -117,7 +126,6 @@ Réglages : aléas plafonnés (coûts d'exploitation jusqu'à +25 %, capex jusqu
 Tutoriel : panneau Guide en six étapes (lire la carte, acheter un levé, forer 5 trous, lire les blocs, concevoir la mine, décider) avec validation automatique, possibilité de passer une étape, de masquer le guide (mémorisé) et de le rouvrir par le bouton Guide.
 
 ## Feuille de route
-V0.17 : prédiction avant forage notée, puis mode d'interprétation (pendages, contacts, coupe).
 V0.18 : test avec des étudiants.
 V0.19 : mode d'interprétation noté (mesures de pendage, tracé de contacts et de failles, coupe construite par le joueur) (les provinces cohérentes sont faites).
 V0.20 : saisons et météo, permis et impact environnemental chiffrés.
