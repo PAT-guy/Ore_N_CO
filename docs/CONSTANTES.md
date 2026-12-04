@@ -1,4 +1,4 @@
-# Registre des constantes, Ore N Co V0.25
+# Registre des constantes, Ore N Co V0.29
 
 Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : aligné (dans la fourchette publiée), ajusté (écart volontaire, motivé), simplifié (ordre de grandeur juste, modèle réduit), non aligné (écart à corriger), non sourcé (pas de repère trouvé).
 
@@ -23,13 +23,13 @@ Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : 
 
 | Grandeur | Jeu | Repère publié | Statut |
 |---|---|---|---|
-| Cuivre | 9 000 $/t, payable 85 % | LME 2025-2026 : 9 000 à 11 000 $/t, record en 2026 | ajusté (prudent) |
-| Or | 74 $/g soit 2 300 $/oz, payable 75 % | Kitco 1er décembre 2026 : 3 609 $/oz ; prévision Goldman 4 150 $/oz | non aligné (trop bas d'un tiers) |
+| Cuivre | 11 000 $/t, payable 85 % | LME 27/11/2026 : 12 312 $/t | ajusté (décote de 10 %, comme une étude de faisabilité) |
+| Or | 104 $/g soit 3 230 $/oz, payable 75 % | Kitco 1er décembre 2026 : 3 609 $/oz | ajusté (décote de 10 %) |
 | Coût de forage carotté | 150 $/m | NRCan 2024 : 284 $CA/m tout compris ; tarifs 110 à 250 $/m hors analyses | aligné (bas de fourchette) |
-| Coût minier fosse | 18 $/t de minerai | 2 à 3 $/t déplacée ; 18 $/t de minerai implique un ratio stérile/minerai de 6 à 8 | simplifié |
+| Coût minier fosse | 10 $/t déplacée (minerai et stérile) | 2 à 3 $/t déplacée | ajusté (voir décisions) |
 | Coût minier souterrain | 45 $/t | Ordre de grandeur publié 30 à 80 $/t selon méthode | non sourcé précisément |
-| Traitement | 40 $/t | Concentrateurs de porphyre 5,6 à 11,3 $/t (Southern Copper, études 2025) | non aligné (trop haut, voulu pour des gisements petits) |
-| Capex | 80 à 140 M$ fixes + 55 M$ par Mt/an | Intensité capitalistique des projets cuivre 2020-2025 : 30 à 60 k$ par t de cuivre annuelle | simplifié |
+| Traitement | 34 $/t | Concentrateurs de porphyre 5,6 à 11,3 $/t (Southern Copper, études 2025) | ajusté (voir décisions) |
+| Capex | 150 à 250 M$ fixes + 110 M$ par Mt/an | Intensité capitalistique des projets cuivre 2020-2025 : 30 à 60 k$ par t de cuivre annuelle | simplifié |
 | Taux d'actualisation | 10 % | Standard des études NI 43-101 : 5 à 10 % | aligné |
 | Impôt | 30 % | Taux d'impôt sur les sociétés courants 25 à 35 % | aligné |
 | Redevance | 3 % des revenus | Redevances NSR courantes 1 à 5 % | aligné |
@@ -37,7 +37,7 @@ Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : 
 
 ## Décisions
 
-Le prix de l'or reste volontairement prudent : les études de faisabilité utilisent des prix longs termes inférieurs au cours du jour. L'écart est signalé dans la page « Réel ou simplifié ? ». Le coût de traitement élevé compense la petite taille des gisements du jeu (pas d'économie d'échelle modélisée). Il sera recalibré en V0.27.
+V0.29 : les prix sont alignés sur le marché avec une décote de 10 %, pratique courante des études de faisabilité (prix long terme). Les coûts unitaires restent au-dessus des valeurs réelles, et c'est un choix assumé : avec les coûts réels (3 $/t en fosse, 14 $/t au traitement), tous les mondes testés devenaient très rentables, car les gisements du jeu sont plus riches et plus concentrés que la moyenne réelle. Les coûts majorés jouent le rôle de ce que le jeu ne modélise pas : dilution fine, récupération métallurgique variable, frais généraux, transport du concentré. Mesure sur 36 mondes (12 par province) : 32 rentables avec connaissance parfaite, contre 29 avant la recalibration ; les VAN potentielles sont 1,5 à 3 fois plus élevées. Le capex a été relevé vers les intensités réelles.
 
 ## Sources
 

@@ -23,7 +23,7 @@ export const MARKET: Record<string, MarketQuote> = {
 };
 
 /** Prix du métal retenu par le jeu ($ par unité de teneur et par tonne), avant part payable et variation de cours. */
-export const GAME_PRICE: Record<string, number> = { cu: 90, au: 74, pz: 27, fe: 1.5, ni: 140, pge: 26, cr: 2.8 };
+export const GAME_PRICE: Record<string, number> = { cu: 110, au: 104, pz: 25, fe: 1.5, ni: 140, pge: 31, cr: 2.8 };
 
 const fmtUnit = (key: string, v: number) =>
   key === 'au' || key === 'pge' ? `${Math.round(v * 31.1035).toLocaleString('fr-FR')} $/oz`

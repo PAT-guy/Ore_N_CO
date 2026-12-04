@@ -77,7 +77,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   mixte: {
     id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
     commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
-    rev0: [0.85 * 90, 0.75 * 74, 0.48 * 27, 0.9 * 1.5],
+    rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
     phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
     geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
     bulkSlot: 3, placers: true, strat: MIXTE_STRAT, basement: Rock.Schist,
@@ -95,7 +95,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   arc: {
     id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
     commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255]), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70])],
-    rev0: [0.85 * 90, 0.75 * 74, 0.48 * 27, 0.9 * 1.5],
+    rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
     phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
     geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
     bulkSlot: 3, placers: true, strat: ARC_STRAT, basement: Rock.Schist,
@@ -118,7 +118,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
       C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40]),
       C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200]),
     ],
-    rev0: [0.8 * 140, 0.75 * 26, 0.85 * 90, 0.9 * 2.8],
+    rev0: [0.8 * 140, 0.75 * 31, 0.85 * 110, 0.9 * 2.8],
     phys: { dens: [0.5, 0, 0.15, 1.2], mag: [0.2, 0, 0.1, 0.5], ip: [0.9, 0.2, 0.7, 0] },
     geochem: { A: [700, 300, 900], bg: [60, 3, 40], units: ['ppm', 'ppb', 'ppm'] },
     bulkSlot: -1, placers: false, strat: LAYERED_STRAT, basement: Rock.Schist,

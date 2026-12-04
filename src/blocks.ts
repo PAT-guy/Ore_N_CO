@@ -41,7 +41,7 @@ export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
     mult,
     rev: prov.rev0.map((r, i) => r * mult[i]),
     bulkSlot: prov.bulkSlot,
-    baseCost: 85,
+    baseCost: 25,
     depthCost: 0.15,
     capexFixed: 150e6,
     capexPerT: 12,

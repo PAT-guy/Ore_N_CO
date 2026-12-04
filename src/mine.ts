@@ -14,15 +14,15 @@ export interface Plan {
 }
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
-  pit: { name: 'Fosse à ciel ouvert', mine: 18, proc: 40, depth: 0.06, fixed: 80e6 },
-  ug: { name: 'Souterrain', mine: 45, proc: 40, depth: 0.15, fixed: 140e6 },
+  pit: { name: 'Fosse à ciel ouvert', mine: 10, proc: 34, depth: 0.06, fixed: 150e6 },
+  ug: { name: 'Souterrain', mine: 45, proc: 34, depth: 0.15, fixed: 250e6 },
 };
 
-const CAPEX_PER_MT = 55e6;
+const CAPEX_PER_MT = 110e6;
 export const RAIL_CAPEX = 200e6;
 /** Fer : concassage et criblage seulement, plus le transport ferroviaire. */
 const IRON: Record<Method, { mine: number; proc: number; rail: number; depth: number }> = {
-  pit: { mine: 8, proc: 6, rail: 14, depth: 0.03 },
+  pit: { mine: 3, proc: 6, rail: 14, depth: 0.03 },
   ug: { mine: 22, proc: 6, rail: 12, depth: 0.08 },
 };
 const IRON_MIN = 45 / 68;
