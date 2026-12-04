@@ -163,3 +163,8 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   html, body { overflow: auto; height: auto; }
   #app { height: auto; min-height: 100%; }
 }
+
+/* texte justifié, avec césure française */
+.card .hint, .card p, .study, .lesson, .gloss p, #guide .gmore, #history p, #dcontent p, #coreText, #forecast, #outcome, #resources .hint, .dbox > .hint, .term::after {
+  text-align: justify; hyphens: auto; -webkit-hyphens: auto;
+}
