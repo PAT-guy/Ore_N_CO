@@ -4,54 +4,36 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ore N Co</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
   <div id="app">
     <header>
-      <h1>Ore N Co</h1>
+      <div class="brand"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.6"></path></svg><h1>Ore N Co</h1></div>
       <div id="hud"></div>
       <div class="hbtns">
-        <button id="newGameBtn">Nouvelle partie</button>
-        <button id="helpBtn">Guide</button>
-        <button id="glossBtn">Glossaire</button>
+        <button id="helpBtn" class="ghost">Guide</button>
+        <button id="glossBtn" class="ghost">Glossaire</button>
       </div>
     </header>
-    <main>
-      <section id="mapCol">
-        <div id="toolbar">
-          <div class="tools" role="tablist">
-            <button data-tool="inspect" title="Inspecter (I) : aucun coût">Inspecter</button>
-            <button data-tool="drill" title="Forer (F) : aperçu, puis validation">Forer</button>
-            <button data-tool="survey" title="Lever une zone (L)">Lever une zone</button>
-          </div>
-          <div id="drillOpts" class="opts">
-            <label>Longueur <select id="holeLen"></select></label>
-            <label>Plongée <select id="plunge"><option value="90">Vertical</option><option value="75">75°</option><option value="60">60°</option><option value="45">45°</option></select></label>
-            <label>Azimut <select id="azimuth"><option value="0">N</option><option value="45">NE</option><option value="90">E</option><option value="135">SE</option><option value="180">S</option><option value="225">SO</option><option value="270">O</option><option value="315">NO</option></select></label>
-          </div>
-          <div id="surveyOpts" class="opts"><select id="survey"></select></div>
-          <div class="opts view">
-            <label>Vue <select id="view"></select></label>
-            <label id="posWrap"><input id="pos" type="range" min="0" max="71" value="40" /><span id="posLabel"></span></label>
-            <label id="ovWrap">Teneurs <select id="overlay"></select></label>
-          </div>
-        </div>
-        <div id="guide"></div>
+    <div id="guide"></div>
+    <div id="stage">
+      <section id="mapArea">
         <div id="mapWrap">
           <canvas id="map" width="640" height="640"></canvas>
           <div id="pending" class="pop" style="display:none"></div>
         </div>
-        <div id="coords"></div>
-        <div id="scale"></div>
-        <div id="legend"></div>
+        <div id="coords" class="chip"></div>
+        <div id="viewCtl" class="chip">
+          <label>Vue <select id="view"></select></label>
+          <label id="posWrap"><input id="pos" type="range" min="0" max="71" value="40" /><span id="posLabel"></span></label>
+          <label id="ovWrap">Teneurs <select id="overlay"></select></label>
+        </div>
+        <div id="mapFoot"><div id="scale"></div><div id="legend"></div></div>
       </section>
       <aside id="side">
-        <nav id="tabs">
-          <button data-tab="explore">Explorer</button>
-          <button data-tab="estimate">Estimer</button>
-          <button data-tab="exploit">Exploiter</button>
-          <button data-tab="world">Monde</button>
-        </nav>
+        <div class="flyhead"><span id="flyTitle">Explorer</span><button id="flyClose" aria-label="Fermer le panneau">×</button></div>
         <div class="tab" id="tab-explore">
           <div id="plan" class="card" style="display:none"></div>
           <div id="core" class="card" style="display:none">
@@ -111,7 +93,28 @@
           </details>
         </div>
       </aside>
-    </main>
+      <nav id="tabs" aria-label="Phases du jeu"><button data-tab="explore" aria-label="Explorer" title="Explorer"><svg viewBox="0 0 24 24" fill="none"><circle cx="10" cy="10" r="6" stroke="currentColor" stroke-width="1.8"/><path d="M15 15 L20 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg><span>Explorer</span></button><button data-tab="estimate" aria-label="Estimer" title="Estimer"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M12 12 L12 3 A9 9 0 0 1 19.8 16.5 Z" fill="currentColor" opacity="0.35"/></svg><span>Estimer</span></button><button data-tab="exploit" aria-label="Exploiter" title="Exploiter"><svg viewBox="0 0 24 24" fill="none"><rect x="4" y="10" width="16" height="10" rx="1.5" stroke="currentColor" stroke-width="1.8"/><path d="M4 10 L12 4 L20 10" stroke="currentColor" stroke-width="1.8"/></svg><span>Exploiter</span></button><button data-tab="world" aria-label="Monde" title="Monde"><svg viewBox="0 0 24 24" fill="none"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.8"/><path d="M3 12h18M12 3c3 2.5 3 15.5 0 18M12 3c-3 2.5 -3 15.5 0 18" stroke="currentColor" stroke-width="1.4"/></svg><span>Monde</span></button></nav>
+    </div>
+    <div id="console">
+      <div class="tools" role="tablist" aria-label="Outils">
+        <button data-tool="inspect" title="Inspecter (I) : aucun coût">Inspecter</button>
+        <button data-tool="drill" title="Forer (F) : aperçu, puis validation">Forer</button>
+        <button data-tool="survey" title="Lever une zone (L)">Lever</button>
+      </div>
+      <div class="sep"></div>
+      <div id="drillOpts" class="opts">
+        <select id="holeLen" aria-label="Longueur"></select>
+        <div class="pills" id="plPills"><button class="pill" data-pl="90">Vert.</button><button class="pill" data-pl="75">75°</button><button class="pill" data-pl="60">60°</button><button class="pill" data-pl="45">45°</button></div>
+        <div class="pills" id="azPills"><button class="pill" data-az="0">N</button><button class="pill" data-az="45">NE</button><button class="pill" data-az="90">E</button><button class="pill" data-az="135">SE</button><button class="pill" data-az="180">S</button><button class="pill" data-az="225">SO</button><button class="pill" data-az="270">O</button><button class="pill" data-az="315">NO</button></div>
+        <select id="plunge" hidden><option value="90">Vertical</option><option value="75">75°</option><option value="60">60°</option><option value="45">45°</option></select>
+        <select id="azimuth" hidden><option value="0">N</option><option value="45">NE</option><option value="90">E</option><option value="135">SE</option><option value="180">S</option><option value="225">SO</option><option value="270">O</option><option value="315">NO</option></select>
+        <span id="drillCost"></span>
+      </div>
+      <div id="surveyOpts" class="opts"><div class="pills" id="svPills"></div><select id="survey" hidden></select></div>
+      <div id="inspectOpts" class="opts"><span class="hint">Clique sur la carte : aucun coût.</span></div>
+      <div class="grow"></div>
+      <button id="newGameBtn" class="primary">Nouvelle partie</button>
+    </div>
   </div>
 
   <div id="newGame" class="modal" style="display:none">

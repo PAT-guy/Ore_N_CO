@@ -92,6 +92,9 @@ function fillSelects() {
   sv.add(new Option('Choisir un levé...', ''));
   SURVEYS.forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
   sv.value = survey;
+  $('svPills').innerHTML = SURVEYS.map((d) => `<button class="pill${d.kind === survey ? ' on' : ''}" data-sv="${d.kind}" title="${d.rate} $ par station">${d.label.replace('Polarisation provoquée', 'PP').replace('Géochimie des sols', 'Géochimie').replace('Magnétisme aéroporté', 'Magnétisme').replace('Gravimétrie au sol', 'Gravimétrie')}</button>`).join('');
+  document.querySelectorAll<HTMLButtonElement>('#svPills .pill').forEach((b) => (b.onclick = () => { sv.value = b.dataset.sv!; sv.dispatchEvent(new Event('change')); }));
+  syncPills();
   const ov = $<HTMLSelectElement>('overlay');
   ov.innerHTML = '';
   ov.add(new Option('Aucune', '-1'));
@@ -128,14 +131,20 @@ function setTool(t: Tool) {
   document.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => b.classList.toggle('on', b.dataset.tool === t));
   $('drillOpts').classList.toggle('show', t === 'drill');
   $('surveyOpts').classList.toggle('show', t === 'survey');
+  $('inspectOpts').classList.toggle('show', t === 'inspect');
   mapCv.className = `t-${t}${t === 'survey' ? ' drag' : ''}`;
   if (t === 'survey' && survey) mode = 'survey';
-  if (t !== 'inspect') setTab('explore');
+  if (t !== 'inspect') setTab('explore', !narrow());
   hidePending();
   refresh();
 }
 
-function setTab(t: Tab) {
+const TAB_TITLES: Record<Tab, string> = { explore: 'Explorer', estimate: 'Estimer', exploit: 'Exploiter', world: 'Monde' };
+let curTab: Tab = 'explore';
+function setTab(t: Tab, open = true) {
+  curTab = t;
+  $('flyTitle').textContent = TAB_TITLES[t];
+  if (open) $('side').classList.remove('closed');
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll<HTMLElement>('.tab').forEach((el) => el.classList.toggle('on', el.id === `tab-${t}`));
 }
@@ -272,8 +281,8 @@ const SURVEY_TERM: Record<string, string> = { mag: 'Magnétisme', grav: 'Gravim�
 function updateSurveyUi() {
   const def = SURVEYS.find((d) => d.kind === survey);
   $('surveyHelp').innerHTML = def
-    ? `<b>${def.label}</b> : ${GLOSSARY[SURVEY_TERM[def.kind]]}<br>${def.rate} $ par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever une zone » pour en acheter.'}`
-    : 'Choisis l\'outil « Lever une zone », puis un levé dans la barre au-dessus de la carte. Les levés sont des indices, jamais des preuves.';
+    ? `<b>${def.label}</b> : ${GLOSSARY[SURVEY_TERM[def.kind]]}<br>${def.rate} $ par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
+    : 'Choisis l\'outil « Lever », puis un levé dans la barre console en bas. Les levés sont des indices, jamais des preuves.';
   const bought = [...surveyData.keys()].map((k) => SURVEYS.find((d) => d.kind === k)!.label);
   $('surveyInfo').innerHTML = bought.length ? `Levés achetés : ${bought.join(', ')}.` : '';
   const layer = surveyLayer();
@@ -435,7 +444,7 @@ function showPendingSurvey() {
   const def = SURVEYS.find((d) => d.kind === survey);
   const el = $('pending');
   if (!sel) return;
-  if (!def) { el.innerHTML = 'Choisis d\'abord un levé dans la barre au-dessus de la carte.'; placePop(el, { x: sel.x1, y: sel.y0 }); return; }
+  if (!def) { el.innerHTML = 'Choisis d\'abord un levé dans la barre console en bas.'; placePop(el, { x: sel.x1, y: sel.y0 }); return; }
   const n = stationCount(def, sel.x1 - sel.x0 + 1, sel.y1 - sel.y0 + 1);
   const cost = n * def.rate;
   el.innerHTML = `<b>${def.label}</b><br>Zone ${(sel.x1 - sel.x0 + 1) * CELL_M} x ${(sel.y1 - sel.y0 + 1) * CELL_M} m, ${n} stations<br>Coût : ${money(cost)}<br>${T('Dilution du capital', 'Ta part')} : ${pct(share())} → ${pct(share(cost))}${cost > budget ? '<br><b>Budget insuffisant.</b>' : ''}<div class="row"><button id="psOk" class="primary" ${cost > budget ? 'disabled' : ''}>Acheter (Entrée)</button><button id="psNo">Annuler (Échap)</button></div>`;
@@ -530,14 +539,28 @@ function holeList() {
 }
 
 function hud() {
-  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Ta part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span class="hint">${world.province.label}, ${world.env.label.toLowerCase()}</span>`;
+  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span>Graine <b>${world.seed.toLocaleString('fr-FR')}</b></span>`;
+}
+
+const narrow = () => window.matchMedia('(max-width: 900px)').matches;
+
+/** Pastilles de la barre console : elles pilotent les listes cachées lues par la logique de forage. */
+function syncPills() {
+  const pl = $<HTMLSelectElement>('plunge').value, az = $<HTMLSelectElement>('azimuth').value;
+  document.querySelectorAll<HTMLButtonElement>('#plPills .pill').forEach((b) => b.classList.toggle('on', b.dataset.pl === pl));
+  document.querySelectorAll<HTMLButtonElement>('#azPills .pill').forEach((b) => b.classList.toggle('on', b.dataset.az === az));
+  const azBox = $('azPills');
+  azBox.style.opacity = pl === '90' ? '0.4' : '1';
+  azBox.title = pl === '90' ? 'Sans effet pour un forage vertical' : '';
+  const cells = Number($<HTMLSelectElement>('holeLen').value || 40);
+  if (world) $('drillCost').innerHTML = `Coût ≈ <b>${money(cells * CELL_M * 150 * world.env.drill * 0.8)} à ${money(cells * CELL_M * 150 * world.env.drill * 1.5)}</b>`;
 }
 
 // ------------------------------------------------------------------ guide
 
 const GUIDE: { title: string; short: string; text: string }[] = [
   { title: 'Lire la carte', short: 'Repère plis, failles, intrusions et rivières avant de dépenser.', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. Quand tu as une cible, clique sur « J'ai compris »." },
-  { title: 'Acheter un levé', short: 'Outil « Lever une zone », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
+  { title: 'Acheter un levé', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
   { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
   { title: 'Lire les blocs', short: 'Onglet Estimer : affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
   { title: 'Concevoir la mine', short: 'Onglet Exploiter : méthode, marge minimale, capacité.', text: "Fosse : moins chère par tonne mais il faut retirer du stérile. Souterrain : minerai seul, meilleur en profondeur. Compare la VAN prévue à la VAN prudente : si la prudente est négative, le projet est fragile." },
@@ -631,7 +654,8 @@ function newWorld(seed: number) {
   viewedBlocks = false;
   ack0 = false;
   skipped = new Set();
-  setTab('explore');
+  setTab('explore', !narrow());
+  if (narrow()) $('side').classList.add('closed');
   setTool('inspect');
 }
 
@@ -737,8 +761,16 @@ document.addEventListener('keydown', (e) => {
 });
 
 document.querySelectorAll<HTMLButtonElement>('.tools button').forEach((b) => (b.onclick = () => setTool(b.dataset.tool as Tool)));
-document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab as Tab)));
-for (const id of ['holeLen', 'plunge', 'azimuth']) $<HTMLSelectElement>(id).onchange = () => { if (pendingDrill) showPendingDrill(pendingDrill); drawOverlays(); };
+document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.onclick = () => {
+  const t = b.dataset.tab as Tab;
+  if (t === curTab && !$('side').classList.contains('closed')) $('flyClose').click();
+  else setTab(t);
+}));
+for (const id of ['holeLen', 'plunge', 'azimuth']) $<HTMLSelectElement>(id).onchange = () => { syncPills(); if (pendingDrill) showPendingDrill(pendingDrill); drawOverlays(); };
+const pickSelect = (id: string, v: string) => { const el = $<HTMLSelectElement>(id); el.value = v; el.dispatchEvent(new Event('change')); };
+document.querySelectorAll<HTMLButtonElement>('#plPills .pill').forEach((b) => (b.onclick = () => pickSelect('plunge', b.dataset.pl!)));
+document.querySelectorAll<HTMLButtonElement>('#azPills .pill').forEach((b) => (b.onclick = () => pickSelect('azimuth', b.dataset.az!)));
+$('flyClose').onclick = () => { $('side').classList.add('closed'); document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.remove('on')); };
 $('coreClose').onclick = () => { $('core').style.display = 'none'; };
 
 $('showBlocks').onclick = () => { mode = 'blocks'; refresh(); };

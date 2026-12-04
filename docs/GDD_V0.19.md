@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.18
+# Ore N Co : document de conception V0.19
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,9 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Refonte visuelle « barre console » (V0.19)
+Application de la maquette Refonte UI (barre console) : carte en plein écran sur fond quadrillé, coordonnées et choix de vue en surimpression, légende et échelle en bas de carte ; barre console en bas avec les outils Inspecter, Forer, Lever, puis leurs options en pastilles (plongée, azimut, levés) et le coût estimé ; rail d'icônes à droite (Explorer, Estimer, Exploiter, Monde) qui ouvre ou ferme un panneau latéral ; en-tête fin avec budget, part, forages et graine ; accent cuivre (#c87f4a), polices Space Grotesk et Inter. Sur téléphone, le rail devient une barre d'onglets en bas et le panneau un tiroir. Toute la logique de jeu est inchangée.
 
 ## Prédiction avant forage (V0.18)
 Avant chaque forage, un panneau « Préparer le forage » réunit l'étude géologique, limitée à ce que le joueur sait déjà : affleurement au collet (masqué sous la végétation ou les alluvions, selon la même règle que la carte), forages voisins à moins de 200 m avec la roche rencontrée à l'altitude visée et leurs meilleurs intervalles, levés achetés au collet avec leur valeur et leur rang dans la zone levée. Aucune information cachée n'est révélée.
