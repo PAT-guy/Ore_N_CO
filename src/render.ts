@@ -1,5 +1,5 @@
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
-import { NX, NY, NZ, idx, type World } from './geology/engine';
+import { ALT_INFO, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, CAT_INFERRED, CAT_NONE, bidx, netValue, type BlockModel } from './blocks';
 
 export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks' | 'blocksSec' | 'interpSec';
@@ -166,6 +166,13 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         } else {
           const i = idx(x, y, z);
           let c = cellColor(i, w.rock[i]);
+          // altération visible à l'affleurement : roches blanchies, chapeau de fer, auréole verte
+          const al = w.alt[i];
+          if (al && al !== 6 && o.overlay < 0) {
+            const t = al === 5 ? 0.7 : al === 4 || al === 2 ? 0.55 : 0.35;
+            const ac = ALT_INFO[al].color;
+            c = [c[0] * (1 - t) + ac[0] * t, c[1] * (1 - t) + ac[1] * t, c[2] * (1 - t) + ac[2] * t];
+          }
           if (!o.hideVeg && o.overlay < 0) {
             const v = w.veg[col] / 255;
             const sl = Math.abs(w.topZ[y * NX + Math.min(NX - 1, x + 1)] - w.topZ[y * NX + Math.max(0, x - 1)]) + Math.abs(w.topZ[Math.min(NY - 1, y + 1) * NX + x] - w.topZ[Math.max(0, y - 1) * NX + x]);

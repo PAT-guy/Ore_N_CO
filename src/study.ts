@@ -1,5 +1,5 @@
 import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
-import { CELL_M, NX, NY, idx, azimuthOf, type World } from './geology/engine';
+import { ALT_INFO, CELL_M, NX, NY, idx, azimuthOf, type World } from './geology/engine';
 import { bestIntercept, type Hole } from './drill';
 import { SURVEYS } from './geophysics';
 
@@ -55,7 +55,8 @@ export function studyHtml(w: World, holes: Hole[], surveys: Map<string, Float32A
   const v = w.veg[c] / 255;
   const sl = Math.abs(w.topZ[y * NX + Math.min(NX - 1, x + 1)] - w.topZ[y * NX + Math.max(0, x - 1)]) + Math.abs(w.topZ[Math.min(NY - 1, y + 1) * NX + x] - w.topZ[Math.max(0, y - 1) * NX + x]);
   const visible = 1 - v + 0.3 * sl >= 0.5;
-  out.push(`<b>Au collet</b> : ${r === Rock.Alluvium ? 'alluvions, la roche en place est masquée' : visible ? `affleurement de ${ROCK_INFO[r].name.toLowerCase()}` : 'couvert végétal, affleurement invisible'}${w.river[c] ? ', au bord d\'un cours d\'eau' : ''}.`);
+  const al = w.alt[idx(x, y, z)];
+  out.push(`<b>Au collet</b> : ${r === Rock.Alluvium ? 'alluvions, la roche en place est masquée' : visible ? `affleurement de ${ROCK_INFO[r].name.toLowerCase()}${al && al !== 6 ? `, altération ${ALT_INFO[al].name.toLowerCase()} (${ALT_INFO[al].desc})` : ''}` : 'couvert végétal, affleurement invisible'}${w.river[c] ? ', au bord d\'un cours d\'eau' : ''}.`);
   // forages voisins : roche rencontrée à l'altitude visée
   const near = holes
     .map((h) => ({ h, d: Math.hypot(h.x - x, h.y - y) }))

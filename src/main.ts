@@ -12,6 +12,8 @@ import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } f
 import { bestIntercept, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
 import { scoreInterp, type Measure, type Trace } from './interp';
+import { readHole } from './system';
+import { ALT_INFO } from './geology/engine';
 import { GAME_VERSION, SAVE_FORMAT, clearSave, fingerprint, parseSave, readSave, writeSave, type SaveData, type SavedSurvey } from './save';
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
@@ -445,15 +447,18 @@ function draw() {
   renderBase();
   drawOverlays();
   const used = new Set<number>();
+  const altSeen = new Set<number>();
   if (mode === 'surface') for (let i = 0; i < world.topZ.length; i++) {
     const z = world.topZ[i];
-    used.add(world.rock[(z * NY + Math.floor(i / NX)) * NX + (i % NX)]);
+    const c = (z * NY + Math.floor(i / NX)) * NX + (i % NX);
+    used.add(world.rock[c]);
+    if (world.alt[c] && world.alt[c] !== 6) altSeen.add(world.alt[c]);
   }
   const rocks = mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1);
   $('legend').innerHTML = mode === 'blocks' || mode === 'blocksSec'
     ? '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
     : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('') +
-      (mode === 'surface' ? '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
+      (mode === 'surface' ? [...altSeen].map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${ALT_INFO[a].name}</span>`).join('') + '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
 }
 
 function rectOf(a: Cell, b: Cell): Rect {
@@ -569,8 +574,15 @@ function verdictHtml(h: Hole): string {
   return `<b>Ta prédiction</b> (confiance ${pct(p.conf)})<br>Roche à ${p.depthM} m : ${ROCK_INFO[p.rock].name.toLowerCase()}, ${mark(v.rockOk)}${v.actualRock !== null && !v.rockOk ? ` (c'était ${ROCK_INFO[v.actualRock].name.toLowerCase()})` : ''}<br>Minéralisation : ${exp}, ${mark(v.mineralOk)}${v.mineralOk ? '' : ` (trouvé : ${got})`}<br>`;
 }
 
+function systemHtml(h: Hole): string {
+  const r = readHole(world, h);
+  const icon = (st: string) => (st === 'prouvé' ? '<span class="ok">●</span>' : st === 'probable' ? '<span class="mid">◐</span>' : st === 'absent ici' ? '<span class="ko">✕</span>' : '<span class="hint">○</span>');
+  const row = (label: string, o: { state: string; text: string }) => `<div class="sysrow">${icon(o.state)}<b>${label}</b><span><em>${o.state}</em> : ${o.text}</span></div>`;
+  return `<h3>Ce que ce forage prouve (${T('Système minéral', 'système minéral')})</h3><div class="sys">${row('Source', r.source)}${row('Transport', r.transport)}${row('Piège', r.trap)}${row('Préservation', r.preservation)}</div><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
+}
+
 function coreText(h: Hole) {
-  $('coreText').innerHTML = `${verdictHtml(h)}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  $('coreText').innerHTML = `${verdictHtml(h)}${systemHtml(h)}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
 }
 
 interface Run { from: number; to: number; rock: number; g: number[] }
@@ -598,7 +610,9 @@ function drawLog(h: Hole, rows: number) {
     return cells ? `<div class="cmin"><em style="--c:rgb(${cm.color.join(',')})">${cm.name.split(' ')[0]}</em><div class="ctrack" style="--c:rgb(${cm.color.join(',')})">${cells}</div></div>` : '';
   }).join('');
   const used = [...new Set(runs.map((r) => r.rock))];
-  $('coreStrip').innerHTML = `<div class="cticks">${ticks.map((t) => `<span>${t} m</span>`).join('')}</div><div class="cbar">${seg}</div>${minRow || '<div class="hint">Aucune minéralisation au-dessus des seuils.</div>'}<div class="clegend">${used.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('')}</div>`;
+  const altCells = Array.from({ length: rows }, (_, k) => h.alt[k] ? `<i style="left:${(100 * k) / total}%;width:${100 / total}%;background:rgb(${ALT_INFO[h.alt[k]].color.join(',')})" title="${ALT_INFO[h.alt[k]].name}"></i>` : '').join('');
+  const altUsed = [...new Set(h.alt.slice(0, rows).filter(Boolean))];
+  $('coreStrip').innerHTML = `<div class="cticks">${ticks.map((t) => `<span>${t} m</span>`).join('')}</div><div class="cbar">${seg}</div>${altUsed.length ? `<div class="cmin"><em style="--c:#c2c6cf">Altération</em><div class="ctrack alttrack">${altCells}</div></div>` : ''}${minRow || '<div class="hint">Aucune minéralisation au-dessus des seuils.</div>'}<div class="clegend">${used.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('')}${altUsed.map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${T(ALT_INFO[a].name.split(' (')[0], 'Alt. ' + ALT_INFO[a].name.toLowerCase())}</span>`).join('')}</div>`;
 }
 
 /** Tableau des intervalles et interprétation générée à partir de la carotte. */

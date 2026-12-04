@@ -20,6 +20,8 @@ export interface Hole {
   /** interrompu faute de budget */
   truncated: boolean;
   rock: number[];
+  /** zone d'altération de chaque échantillon */
+  alt: number[];
   grade: number[][]; // [substance][intervalle], 0..1
 }
 
@@ -39,6 +41,7 @@ export function drillHole(w: World, id: number, x: number, y: number, maxCells: 
   const top = w.topZ[y * NX + x];
   const [dx, dy, dz] = holeDir(az, plunge);
   const rock: number[] = [];
+  const alt: number[] = [];
   const grade: number[][] = COMMODITIES.map(() => []);
   const px: number[] = [], py: number[] = [], pz: number[] = [];
   let cost = 0, truncated = false;
@@ -52,11 +55,12 @@ export function drillHole(w: World, id: number, x: number, y: number, maxCells: 
     if (cost + c > budget) { truncated = true; break; }
     cost += c;
     rock.push(w.rock[i]);
+    alt.push(w.alt[i]);
     COMMODITIES.forEach((_, s) => grade[s].push(w.grade[s][i] / 255));
     px.push(cx + 0.5); py.push(cy + 0.5); pz.push(cz);
     fx += dx; fy += dy; fz += dz;
   }
-  return { id, x, y, cells: rock.length, cost, rock, grade, az, plunge, px, py, pz, truncated };
+  return { id, x, y, cells: rock.length, cost, rock, alt, grade, az, plunge, px, py, pz, truncated };
 }
 
 export interface Intercept { from: number; to: number; avg: number }

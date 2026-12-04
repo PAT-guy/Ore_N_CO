@@ -1,0 +1,88 @@
+import { Alt, ALT_INFO, CELL_M, NX, type World } from './geology/engine';
+import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
+import { bestIntercept, type Hole } from './drill';
+
+/** État d'un maillon du système minéral, vu par un forage. */
+export type Link = 'prouvé' | 'probable' | 'non observé' | 'absent ici';
+
+export interface SystemReading {
+  source: { state: Link; text: string };
+  transport: { state: Link; text: string };
+  trap: { state: Link; text: string };
+  preservation: { state: Link; text: string };
+  /** où chercher ensuite, déduit de la zonation */
+  vector: string;
+  /** cause résumée d'un forage stérile, null s'il est minéralisé */
+  barrenCause: 'hors système' | 'système sans piège' | 'lessivé' | 'horizon non atteint' | null;
+}
+
+const at = (k: number) => `${k * CELL_M} m`;
+const first = (h: Hole, pred: (k: number) => boolean) => { for (let k = 0; k < h.cells; k++) if (pred(k)) return k; return -1; };
+const dirName = (az: number) => ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(az / 45) % 8];
+
+/** Lecture du forage selon le système minéral : source, transport, piège, préservation, et vecteur vers la cible. */
+export function readHole(w: World, h: Hole): SystemReading {
+  const intercepts = COMMODITIES.map((c, i) => ({ c, ic: bestIntercept(h, i) })).filter((o) => o.ic);
+  const trapped = intercepts.length > 0;
+  const trapText = trapped
+    ? intercepts.map((o) => `${o.c.name.toLowerCase()} ${o.ic!.avg.toFixed(o.c.factor > 20 ? 0 : 2).replace('.', ',')} ${o.c.unit} sur ${o.ic!.to - o.ic!.from} m (à ${o.ic!.from} m)`).join(' ; ')
+    : 'aucun intervalle au-dessus des seuils';
+  const kOx = first(h, (k) => h.alt[k] === Alt.Oxidized);
+  let kOxEnd = kOx;
+  for (let k = 0; k < h.cells; k++) if (h.alt[k] === Alt.Oxidized) kOxEnd = k + 1;
+
+  if (w.province.id === 'layered') {
+    const layered = new Set(w.province.strat.map((u) => u.rock));
+    const kLay = first(h, (k) => layered.has(h.rock[k]));
+    const kChr = first(h, (k) => h.rock[k] === Rock.Chromitite);
+    const kPyx = first(h, (k) => h.rock[k] === Rock.Pyroxenite);
+    const kBase = first(h, (k) => h.alt[k] === Alt.Contaminated || h.rock[k] === Rock.Schist);
+    const horizons = [kPyx >= 0 ? `zone critique (pyroxénite) à ${at(kPyx)}` : '', kChr >= 0 ? `chromitite à ${at(kChr)}` : '', kBase >= 0 ? `contact de base à ${at(kBase)}` : ''].filter(Boolean);
+    const b = w.bedding(h.x, h.y, w.topZ[h.y * NX + h.x]);
+    const vector = b
+      ? `Le litage plonge de ${b.dip}° vers le ${dirName(b.dipDir)} : en allant vers le ${dirName(b.dipDir)}, chaque couche est plus profonde ; vers le ${dirName((b.dipDir + 180) % 360)}, elle remonte et peut affleurer. ${kPyx < 0 ? 'Ton forage n\'a pas atteint la zone critique : fore plus long, ou plus en amont du pendage.' : ''}`
+      : 'Le collet est sur une roche sans litage : place le forage sur la bande litée.';
+    return {
+      source: { state: kLay >= 0 ? 'prouvé' : 'non observé', text: kLay >= 0 ? 'magma mafique et ultramafique venu du manteau (roches litées traversées)' : 'aucune roche de l\'intrusion traversée' },
+      transport: { state: kLay >= 0 ? 'probable' : 'non observé', text: 'le métal voyage dans le magma lui-même, pas dans un fluide' },
+      trap: { state: trapped ? 'prouvé' : horizons.length ? 'absent ici' : 'non observé', text: trapped ? trapText : horizons.length ? `horizons traversés sans teneur suffisante : ${horizons.join(', ')}` : 'aucun horizon porteur traversé (récif, chromitite, base)' },
+      preservation: { state: 'prouvé', text: 'les couches magmatiques sont stables : pas de lessivage notable' },
+      vector,
+      barrenCause: trapped ? null : horizons.length ? 'système sans piège' : 'horizon non atteint',
+    };
+  }
+
+  // arc magmatique (et province mixte) : système porphyrique, skarn et épithermal
+  const kInt = first(h, (k) => h.rock[k] === Rock.Granite || h.rock[k] === Rock.Porphyry);
+  const zones = [Alt.Potassic, Alt.Phyllic, Alt.Propylitic, Alt.AdvArgillic].map((a) => ({ a, k: first(h, (k) => h.alt[k] === a) })).filter((z) => z.k >= 0);
+  const has = (a: number) => zones.some((z) => z.a === a);
+  const kFault = first(h, (k) => w.faultPlanes.some((f) => Math.abs((h.px[k] - f.cx) * f.nx + (h.py[k] - f.cy) * f.ny + (h.pz[k] - f.cz) * f.nz) < 1.5 && Math.abs((h.px[k] - f.cx) * f.sx + (h.py[k] - f.cy) * f.sy) < f.halfLen));
+  const kSkarn = first(h, (k) => h.rock[k] === Rock.Skarn);
+  const zoneTxt = zones.map((z) => `${ALT_INFO[z.a].name.toLowerCase()} à ${at(z.k)}`).join(', ');
+  const source: SystemReading['source'] = kInt >= 0 ? { state: 'prouvé', text: `intrusion traversée à ${at(kInt)} (${ROCK_INFO[h.rock[kInt]].name.toLowerCase()})` }
+    : has(Alt.Potassic) ? { state: 'prouvé', text: 'altération potassique : le cœur chaud d\'un système magmatique est là' }
+    : zones.length ? { state: 'probable', text: 'altération hydrothermale sans intrusion : un pluton est proche, mais pas sous le collet' }
+    : { state: 'non observé', text: 'ni intrusion ni altération : pas de source de fluides ici' };
+  const transport: SystemReading['transport'] = kFault >= 0 || has(Alt.Phyllic) || has(Alt.AdvArgillic)
+    ? { state: 'prouvé', text: [kFault >= 0 ? `faille recoupée à ${at(kFault)}` : '', zoneTxt ? `fluides passés : ${zoneTxt}` : ''].filter(Boolean).join(' ; ') }
+    : has(Alt.Propylitic) ? { state: 'probable', text: `seule l'auréole propylitique (${zoneTxt}) : les fluides ont à peine atteint ce point` }
+    : { state: 'non observé', text: 'aucune faille ni altération : les fluides ne sont pas passés ici' };
+  const trap: SystemReading['trap'] = trapped ? { state: 'prouvé', text: `${trapText}${kSkarn >= 0 ? ` ; skarn à ${at(kSkarn)} (contact réactif avec le calcaire)` : ''}` }
+    : { state: zones.length || kFault >= 0 ? 'absent ici' : 'non observé', text: zones.length || kFault >= 0 ? 'les fluides sont passés, mais n\'ont rien déposé ici (pas de chute de température, de contact réactif ou de mélange)' : 'pas de piège sans fluides' };
+  const preservation: SystemReading['preservation'] = kOx >= 0
+    ? { state: 'probable', text: `zone oxydée (chapeau de fer) de ${at(kOx)} à ${at(kOxEnd)} : au-dessus de la nappe, le cuivre est lessivé ; il peut être reconcentré juste dessous (enrichissement supergène)` }
+    : { state: 'prouvé', text: 'pas d\'oxydation notable dans ce forage' };
+  const vector = has(Alt.Potassic)
+    ? 'Tu es dans le cœur potassique. Le cuivre se concentre souvent au contact potassique-phyllique, en coquille autour et au-dessus. Si le cœur est stérile, la coquille riche est peut-être plus haut, ou déjà érodée.'
+    : has(Alt.Phyllic)
+      ? 'Tu es dans la coquille phyllique à pyrite : c\'est l\'enveloppe du porphyre. Le cœur potassique, souvent plus riche en cuivre à sa bordure, est en dessous et vers le pluton.'
+      : has(Alt.Propylitic)
+        ? 'Tu es en périphérie propylitique, la partie la plus froide du système. Le cœur (phyllique puis potassique) est vers le pluton, en général à 100 ou 200 m.'
+        : has(Alt.AdvArgillic)
+          ? 'Lessivage acide épithermal en surface : l\'or et l\'argent sont dans les veines dessous. Recoupe la faille à contre-pendage.'
+          : kFault >= 0
+            ? 'Faille recoupée sans altération : ce chemin n\'a pas été emprunté par les fluides ici. Suis-la vers un pluton.'
+            : 'Aucun indice hydrothermal : ce forage est hors du système. Cherche une intrusion (magnétisme), une faille, ou une roche blanchie à l\'affleurement.';
+  const barrenCause: SystemReading['barrenCause'] = trapped ? null : kOx >= 0 && (has(Alt.Phyllic) || has(Alt.Potassic)) ? 'lessivé' : zones.length || kFault >= 0 ? 'système sans piège' : 'hors système';
+  return { source, transport, trap, preservation, vector, barrenCause };
+}

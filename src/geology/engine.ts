@@ -41,6 +41,8 @@ export interface World {
   rock: Uint8Array;
   /** une grille par substance (cu, au, pz, fe), valeurs 0..255 */
   grade: Uint8Array[];
+  /** zone d'altération par cellule (voir Alt) */
+  alt: Uint8Array;
   /** indice de la dernière cellule solide de chaque colonne */
   topZ: Uint8Array;
   history: string[];
@@ -59,6 +61,18 @@ export interface World {
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
+
+/** Zones d'altération et d'oxydation, une par cellule. */
+export const Alt = { None: 0, Potassic: 1, Phyllic: 2, Propylitic: 3, AdvArgillic: 4, Oxidized: 5, Contaminated: 6 } as const;
+export const ALT_INFO: { name: string; color: [number, number, number]; desc: string }[] = [
+  { name: 'Aucune', color: [0, 0, 0], desc: '' },
+  { name: 'Potassique', color: [214, 130, 120], desc: 'feldspath potassique et biotite, cœur chaud du système, avec magnétite' },
+  { name: 'Phyllique', color: [232, 224, 196], desc: 'séricite, quartz et pyrite : roche blanchie, la magnétite est détruite' },
+  { name: 'Propylitique', color: [120, 170, 120], desc: 'chlorite, épidote et calcite : périphérie verte et froide du système' },
+  { name: 'Argilique avancée', color: [246, 242, 232], desc: 'kaolinite et alunite : lessivage acide près de la surface, au-dessus des veines épithermales' },
+  { name: 'Oxydée (chapeau de fer)', color: [168, 78, 32], desc: 'sulfures oxydés au-dessus de la nappe : limonite rouille, métal en partie lessivé' },
+  { name: 'Contamination basale', color: [90, 80, 60], desc: 'roches encaissantes assimilées par le magma à la base de l\'intrusion' },
+];
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
 /** Azimut géographique (degrés depuis le nord, sens horaire) d'un vecteur de la carte (x vers l'est, y vers le sud). */
@@ -328,6 +342,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   const rock = new Uint8Array(NX * NY * NZ);
   const grade = [0, 1, 2, 3].map(() => new Uint8Array(NX * NY * NZ));
+  const alt = new Uint8Array(NX * NY * NZ);
   const topZ = new Uint8Array(NX * NY);
 
   const stratIdx = (depth: number): number => {
@@ -461,6 +476,23 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
           if (depthBelow < 14) fe = Math.min(0.97, fe + 0.22 * (1 - depthBelow / 14));
         }
 
+        // altération hydrothermale zonée (système porphyrique et épithermal) ; contamination basale (intrusion litée)
+        let a: number = Alt.None;
+        if (prov.id !== 'layered') {
+          if (best && sdMin > -12 && sdMin < 20 && z > best.top - 34) {
+            if (sdMin < -1) a = Alt.Potassic;
+            else if (sdMin < 6) a = Alt.Phyllic;
+            else if (sdMin < 18) a = Alt.Propylitic;
+          }
+          if (prov.id === 'arc' && minFaultDist < 2.5 && h - z < 16 && (r === Rock.Volcanics || r === Rock.Porphyry || r === Rock.Sandstone)) a = Alt.AdvArgillic;
+        } else {
+          const ui = stratIdx(S0 - zz);
+          if ((ui === 4 || ui === 5) && tops[tops.length - 1] - (S0 - zz) < 3) a = Alt.Contaminated;
+        }
+        // chapeau de fer : sulfures oxydés au-dessus de la nappe
+        if (z > wt && (cu > 0.08 || pz > 0.08) && r !== Rock.Iron) a = Alt.Oxidized;
+        alt[i] = a;
+
         // oxydation et enrichissement supergène du cuivre
         if (cu > 0 && prov.id !== 'layered') {
           if (z > wt) cu *= 0.35;
@@ -500,7 +532,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
     return { strike: (dipDir + 270) % 180, dip, dipDir };
   };
   const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen }));
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, alt, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

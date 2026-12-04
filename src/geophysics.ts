@@ -96,9 +96,13 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
   const g = [0, 1, 2, 3].map((k) => w.grade[k][i] / 255);
   const ph = w.province.phys;
   const sum = (coef: number[]) => g.reduce((acc, v, k) => acc + coef[k] * v, 0);
+  // l'altération change les propriétés : la phyllique détruit la magnétite et apporte la pyrite (creux magnétique, forte PP)
+  const a = w.alt[i];
+  const magK = a === 1 ? 1.6 : a === 2 ? 0.15 : a === 4 ? 0.2 : a === 5 ? 0.5 : 1;
+  const ipAdd = a === 2 ? 0.3 : a === 1 ? 0.08 : a === 3 ? 0.05 : a === 4 ? 0.12 : a === 5 ? -0.1 : 0;
   if (kind === 'grav') return dens + sum(ph.dens) - 2.67;
-  if (kind === 'mag') return Math.max(0, susc + sum(ph.mag));
-  return chg + sum(ph.ip);
+  if (kind === 'mag') return Math.max(0, (susc + sum(ph.mag)) * magK + (a === 1 ? 0.1 : 0));
+  return Math.max(0, chg + sum(ph.ip) + ipAdd);
 }
 
 function compute(w: World, kind: SurveyKind): Float32Array {

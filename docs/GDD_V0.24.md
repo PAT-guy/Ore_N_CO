@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.23
+# Ore N Co : document de conception V0.24
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,13 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Altération zonée et système minéral (V0.24)
+Le moteur calcule une zone d'altération par cellule. Arc magmatique : potassique dans et contre le toit du pluton, phyllique (séricite, quartz, pyrite) en coquille, propylitique en périphérie (jusqu'à environ 180 m du contact), argilique avancée près de la surface le long des failles (au-dessus des veines épithermales). Toutes provinces : zone oxydée (chapeau de fer) au-dessus de la nappe là où il y a des sulfures. Intrusion litée : contamination basale au contact du socle. Les roches et les teneurs ne changent pas, donc les mondes et les sauvegardes restent identiques.
+L'altération change les propriétés physiques : la phyllique et l'argilique détruisent la magnétite (creux magnétique) et la pyrite renforce la polarisation provoquée ; la potassique apporte de la magnétite ; l'oxydation diminue la chargeabilité. Vérifié : PP plus forte sur la phyllique que sur la propylitique, magnétisme plus faible sur la phyllique que sur la potassique.
+L'altération est visible à l'affleurement (roches blanchies, chapeau de fer rouille, auréole verte), citée dans l'étude avant forage, et tracée sous la lithologie dans la carotte.
+Chaque forage est lu selon le système minéral : source, transport, piège, préservation, avec un état (prouvé, probable, absent ici, non observé) et un vecteur (où chercher ensuite d'après la zonation, ou d'après le pendage du litage dans l'intrusion litée). Le débriefing classe les forages stériles par cause : hors système, système sans piège, lessivé, horizon non atteint.
+Limites : zonation géométrique (distance au pluton) et non issue d'une simulation de fluides ; pas de zone argilique intermédiaire ni de chapeau lessivé distinct ; la couleur de l'auréole propylitique est proche de celle de la végétation.
 
 ## Sauvegarde et hors ligne (V0.23)
 Sauvegarde automatique de la partie en cours dans le navigateur, après chaque action (graine, province, contexte, difficulté, mission ou code de classe, budget, forages, prédictions, levés achetés, tracés, mesures, plan de mine). Une partie terminée efface la sauvegarde. L'accueil propose de la reprendre.

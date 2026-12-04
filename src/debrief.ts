@@ -7,6 +7,7 @@ import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
 import { PLACER_INDICES } from './geology/province';
 import { scoreInterp, trueFaultCells, type Measure, type Trace } from './interp';
+import { readHole } from './system';
 
 export interface DebriefInput {
   world: World;
@@ -149,6 +150,15 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
     const main = w.structures[0];
     const inclined = inp.holes.filter((h) => h.plunge < 89).length / inp.holes.length;
     out.push(`Failles réelles : ${w.structures.map((f) => `direction N${f.strike}°, pendage ${f.dip}° vers N${f.dipDir}°`).join(' ; ')}. ${inclined < 0.3 ? `Tes forages étaient surtout verticaux : sur une faille à ${main.dip}°, un forage vertical la longe presque. Incliné vers N${(main.dipDir + 180) % 360}° (à contre-pendage), il l'aurait recoupée franchement, avec une épaisseur apparente proche de la vraie.` : `${Math.round(100 * inclined)} % de tes forages étaient inclinés : c'est la bonne pratique pour recouper une structure à fort pendage, à condition de forer à contre-pendage (vers N${(main.dipDir + 180) % 360}° pour la faille principale).`}`);
+  }
+  {
+    const causes: Record<string, number> = {};
+    for (const h of inp.holes) { const c = readHole(w, h).barrenCause; if (c) causes[c] = (causes[c] ?? 0) + 1; }
+    const barren = Object.values(causes).reduce((x, y) => x + y, 0);
+    if (barren) {
+      const lab: Record<string, string> = { 'hors système': 'hors du système (ni source ni fluides)', 'système sans piège': 'dans le système, mais sans piège à cet endroit', 'lessivé': 'dans le système, mais lessivé au-dessus de la nappe', 'horizon non atteint': 'trop courts pour atteindre l\'horizon porteur' };
+      out.push(`${barren} forage${barren > 1 ? 's' : ''} stérile${barren > 1 ? 's' : ''} : ${Object.entries(causes).map(([k, n]) => `${n} ${lab[k]}`).join(', ')}. ${causes['hors système'] ? 'Un forage hors système n\'apporte presque rien : lis d\'abord l\'altération et les levés.' : 'Un stérile dans le système est utile : la zonation de son altération indique où est le cœur.'}`);
+    }
   }
   if (inp.est.anisotropy) out.push(`Anisotropie ajustée : continuité ${inp.est.anisotropy.toFixed(1)} fois plus longue à l'horizontale qu'à la verticale. ${inp.est.anisotropy > 6 ? 'C\'est la signature d\'une minéralisation stratiforme : une couche mince mais très étendue, que le krigeage ne reconstitue bien que si l\'anisotropie est prise en compte.' : 'La minéralisation est plutôt compacte, avec une continuité proche dans toutes les directions.'}`);
   if (a.tonnes[3] > 0) out.push(`${mt(a.tonnes[3])} de minerai réel n'ont pas été identifiés (${mm(a.missedValue)} de marge laissés). Ce sont des blocs hors des zones forées ou classés trop pauvres par le lissage du krigeage.`);

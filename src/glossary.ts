@@ -1,5 +1,13 @@
 /** Glossaire : chaque terme technique affiché dans l'interface renvoie ici. */
 export const GLOSSARY: Record<string, string> = {
+  'Système minéral': "Les quatre maillons d'un gisement : une source (magma, eaux chaudes), un transport (fluides, failles), un piège (chute de température, contact réactif, mélange) et une préservation (pas trop d'érosion ni de lessivage). Un forage stérile dit lequel manque.",
+  'Potassique': "Altération du cœur chaud d'un système porphyrique : feldspath potassique, biotite et magnétite. Le cuivre se concentre souvent à sa bordure.",
+  'Phyllique': "Altération à séricite, quartz et pyrite autour du cœur d'un porphyre. La roche est blanchie, la magnétite détruite : creux magnétique et forte polarisation provoquée.",
+  'Propylitique': "Altération verte et froide (chlorite, épidote, calcite) en périphérie d'un système hydrothermal, à 100 ou 200 m et plus du cœur.",
+  'Argilique avancée': "Altération acide près de la surface (kaolinite, alunite) au-dessus des veines épithermales : roches très blanches, souvent en crêtes siliceuses.",
+  'Oxydée': "Zone au-dessus de la nappe où les sulfures sont oxydés : limonite rouille (chapeau de fer), métal en partie lessivé et parfois reconcentré dessous.",
+  'Chapeau de fer': "Croûte rouille de limonite à l'affleurement, formée par l'oxydation de sulfures. Indice classique d'un gîte sulfuré en profondeur.",
+  'Contamination basale': "À la base d'une intrusion litée, le magma assimile la roche encaissante, souvent riche en soufre : c'est ce qui fait démixer les sulfures de nickel.",
   'Affleurement': "Endroit où la roche en place est visible à la surface, sans sol, végétation ni alluvions pour la masquer.",
   'Alluvions': "Sédiments (sables, graviers) déposés par les cours d'eau. Ils masquent la roche en place mais peuvent contenir de l'or détritique (placers).",
   'Anisotropie': "Différence de continuité selon la direction. Une couche minéralisée est très continue à l'horizontale et très peu à la verticale : son anisotropie est forte.",
