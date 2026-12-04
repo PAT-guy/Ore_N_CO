@@ -1,3 +1,4 @@
+import { marketHtml } from './market';
 import './style.css';
 import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
@@ -271,7 +272,7 @@ function outcomeHtml(r: Outcome): string {
 
 function updateResources() {
   const e = makeEcon(world.seed, world.env, world.province);
-  $('prices').innerHTML = `Cours par rapport à la référence : ${COMMODITIES.map((c, i) => `${c.name.toLowerCase()} x${e.mult[i].toFixed(2)}`).join(', ')}.${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult)}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
   $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
