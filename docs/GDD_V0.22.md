@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.21
+# Ore N Co : document de conception V0.22
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,14 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Mode d'interprétation (V0.22)
+Outil Mesurer (gratuit) : sur un affleurement visible, donne la direction, le pendage et le sens du pendage du litage, calculés par le moteur à partir du gradient de la profondeur stratigraphique (même inversion de la déformation que pour les roches). Roches massives (intrusions) et alluvions : pas de mesure. Les mesures s'affichent avec le symbole classique de carte géologique (trait de direction, tiret vers le pendage, valeur).
+Outil Tracer : polylignes de contacts ou de failles sur la carte, et contacts sur une coupe interprétative est-ouest qui ne montre que ce que le joueur sait (relief, affleurements visibles, échantillons des forages à moins de 30 m de la ligne).
+Notation au débriefing : part des points tracés à moins de 30 m d'un vrai contact ou d'une vraie faille (champ de distance), failles reconnues (au moins 30 % de leur trace couverte), justesse en coupe ; carte de la réalité avec les vraies failles, les tracés et les mesures du joueur. Cette notation n'entre pas dans la note sur 20.
+Atelier Cartographier : 5 mesures et au moins une faille reconnue.
+Mesure de contrôle : dans l'intrusion litée, le pendage médian mesuré est compris entre 5 et 14 degrés, cohérent avec le basculement imposé (7 à 11 degrés).
+Limites : pas de mesure de schistosité dans le socle ; les failles ne s'expriment pas toujours en surface (sous alluvions) ; la coupe interprétative n'est notée que sur la position des contacts, pas sur leur nature.
 
 ## Accueil et modes de jeu (V0.21)
 Écran d'accueil (au lancement, et par le logo) avec quatre modes, construits sur un socle commun de scénarios (monde imposé, objectif mesuré en continu, facilités éventuelles : forages gratuits, levés offerts sur toute la carte, maille de forages déjà en place).

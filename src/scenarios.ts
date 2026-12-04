@@ -5,6 +5,7 @@ import { Rock } from './geology/rocks';
 import { bestIntercept, type Hole } from './drill';
 import type { SurveyKind } from './geophysics';
 import type { PredictionStats } from './study';
+import type { InterpScore } from './interp';
 
 /** Ce qu'un objectif peut regarder pour juger de la réussite. */
 export interface ScenarioState {
@@ -15,6 +16,7 @@ export interface ScenarioState {
   indicatedTonnes: () => number;
   closed: boolean;
   note: number | null;
+  interp: () => InterpScore;
 }
 
 export interface Scenario {
@@ -109,6 +111,17 @@ export const MISSIONS: Scenario[] = [
 ];
 
 export const ATELIERS: Scenario[] = [
+  {
+    id: 'a5', kind: 'atelier', title: 'Cartographier', skill: 'Mesures de pendage et tracé des structures',
+    intro: "Désert, roche à nu. Avec l'outil « Mesurer », relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",
+    seed: 3, province: 'arc', ctx: 'desert', diff: 0, freeDrill: true,
+    goal: 'Faire 5 mesures et reconnaître au moins une faille.',
+    progress: (s) => {
+      const i = s.interp();
+      return { value: Math.min(1, i.measures / 5) * 0.5 + (i.faultsFound >= 1 ? 0.5 : 0), label: `${i.measures} / 5 mesures · ${i.faultsFound} / ${i.faultsTotal} faille${i.faultsTotal > 1 ? 's' : ''} reconnue${i.faultsFound > 1 ? 's' : ''}` };
+    },
+    endOnSuccess: true,
+  },
   {
     id: 'a1', kind: 'atelier', title: 'Prédire des carottes', skill: 'Lecture de carte et prédiction',
     intro: "Forages gratuits. Avant chacun, prédis la roche et la minéralisation, puis compare avec la carotte. L'atelier se termine après 8 prédictions.",

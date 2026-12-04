@@ -52,6 +52,10 @@ export interface World {
   province: Province;
   /** failles du monde : direction, pendage, sens du pendage (vérité, montrée au débriefing) */
   structures: Structure[];
+  /** plans de faille (vérité), pour noter les tracés du joueur */
+  faultPlanes: { cx: number; cy: number; cz: number; nx: number; ny: number; nz: number; sx: number; sy: number; halfLen: number }[];
+  /** orientation du litage en un point : direction, pendage et sens du pendage (degrés), ou null hors des roches litées */
+  bedding: (x: number, y: number, z: number) => { strike: number; dip: number; dipDir: number } | null;
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
@@ -472,7 +476,31 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   if (prov.placers) addPlacers(rock, grade, topZ, nMin, hydro);
   history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov, structures };
+  // profondeur stratigraphique continue : même inversion de la déformation que pour les roches
+  const stratDepth = (x: number, y: number, z: number) => {
+    let zz = z;
+    for (const f of faults) {
+      const sd = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
+      const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+      if (sd > 0) zz += f.throw * Math.max(0, 1 - (along / f.halfLen) ** 2);
+    }
+    return S0 - (zz - fold(x, y) + 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5));
+  };
+  const layered = new Set(prov.strat.map((u) => u.rock));
+  const bedding = (x: number, y: number, z: number) => {
+    const r = rock[idx(x, y, Math.max(0, Math.min(NZ - 1, z)))];
+    if (!layered.has(r)) return null;
+    const gx = (stratDepth(x + 1, y, z) - stratDepth(x - 1, y, z)) / 2;
+    const gy = (stratDepth(x, y + 1, z) - stratDepth(x, y - 1, z)) / 2;
+    const gz = (stratDepth(x, y, z + 1) - stratDepth(x, y, z - 1)) / 2;
+    const n = Math.hypot(gx, gy, gz) || 1;
+    const dip = Math.round((Math.acos(Math.min(1, Math.abs(gz) / n)) * 180) / Math.PI);
+    // en descendant le pendage, à altitude constante, on rencontre des couches plus jeunes : la profondeur diminue
+    const dipDir = Math.round(azimuthOf(-gx, -gy));
+    return { strike: (dipDir + 270) % 180, dip, dipDir };
+  };
+  const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen }));
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

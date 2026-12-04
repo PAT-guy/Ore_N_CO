@@ -6,6 +6,7 @@ import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown
 import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
 import { PLACER_INDICES } from './geology/province';
+import { scoreInterp, trueFaultCells, type Measure, type Trace } from './interp';
 
 export interface DebriefInput {
   world: World;
@@ -26,6 +27,8 @@ export interface DebriefInput {
   /** justesse des prédictions avant forage et note sur 20 */
   preds?: PredictionStats;
   note?: number;
+  traces?: Trace[];
+  measures?: Measure[];
 }
 
 const FALLBACK: Plan = { method: 'ug', cutoff: 20, capacity: 3, rail: false };
@@ -276,6 +279,35 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     <div class="erow"><i style="background:#46aa50"></i><span>Bien classé</span><b>${mt(a.tonnes[1])}</b></div></section>
     <section class="dsec"><div class="dsechead"><h2>Leçons de cette partie</h2></div><ul class="lessons">${lessons(inp, a).map((l) => `<li>${l}</li>`).join('')}</ul></section>`;
   root.appendChild(two);
+
+  // carte interprétative du joueur contre la réalité
+  const tr = inp.traces ?? [], ms = inp.measures ?? [];
+  {
+    const sc = scoreInterp(inp.world, tr, ms);
+    const sec = section('Ta carte interprétative');
+    const pc = (a2: number, b2: number) => (b2 ? `${Math.round((100 * a2) / b2)} %` : 'aucun tracé');
+    const info = document.createElement('p');
+    info.innerHTML = tr.length || ms.length
+      ? `Contacts tracés : ${pc(sc.contactOk, sc.contactPts)} à moins de 30 m d'un vrai contact. Failles tracées : ${pc(sc.faultOk, sc.faultPts)} justes ; ${sc.faultsFound} faille${sc.faultsFound > 1 ? 's' : ''} sur ${sc.faultsTotal} reconnue${sc.faultsFound > 1 ? 's' : ''}. Coupes : ${pc(sc.secOk, sc.secPts)}. Mesures de pendage : ${sc.measures}. ${sc.faultsTotal > sc.faultsFound ? 'Une faille non tracée est une structure que tu n\'as pas vue : cherche les contacts décalés et les alignements de vallées.' : ''}`
+      : 'Tu n\'as rien interprété sur la carte. Les outils « Mesurer » et « Tracer » permettent de construire ta propre carte géologique : c\'est l\'exercice central du géologue, et il oriente les forages.';
+    sec.appendChild(info);
+    const cv = canvas(NX * 3, NY * 3);
+    sec.appendChild(cv);
+    paint(cv, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay: -1, hideVeg: true }));
+    const g = cv.getContext('2d')!;
+    const isF = trueFaultCells(inp.world);
+    g.fillStyle = 'rgba(255,60,60,.55)';
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) if (isF(x, y)) g.fillRect(x * 3, y * 3, 3, 3);
+    for (const t of tr.filter((q) => q.view === 'map')) {
+      g.strokeStyle = t.kind === 'faille' ? '#ffb020' : '#ffffff'; g.lineWidth = 2;
+      g.beginPath(); t.pts.forEach((p, i) => (i ? g.lineTo((p.x + 0.5) * 3, (p.y + 0.5) * 3) : g.moveTo((p.x + 0.5) * 3, (p.y + 0.5) * 3))); g.stroke();
+    }
+    ms.forEach((m) => { g.fillStyle = '#fff'; g.fillRect(m.x * 3, m.y * 3, 3, 3); });
+    const leg = document.createElement('p');
+    leg.className = 'hint';
+    leg.textContent = 'Géologie réelle sans végétation. Rouge : vraies failles. Blanc : tes contacts. Orange : tes failles. Points blancs : tes mesures.';
+    sec.appendChild(leg);
+  }
 
   const det = (title: string) => { const d = document.createElement('details'); d.className = 'dsec'; d.innerHTML = `<summary>${title}</summary>`; const inner = document.createElement('div'); d.appendChild(inner); root.appendChild(d); return inner; };
   body = det('Géologie réelle détaillée : carte, coupes et histoire');

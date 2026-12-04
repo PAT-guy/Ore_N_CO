@@ -46,6 +46,10 @@
             <div id="surveyInfo" class="hint"></div>
           </div>
           <div class="card">
+            <h2>Interprétation</h2>
+            <div id="interpInfo" class="hint"></div>
+          </div>
+          <div class="card">
             <h2>Forages</h2>
             <div id="holes"></div>
           </div>
@@ -105,6 +109,8 @@
         <button data-tool="inspect" title="Inspecter (I) : aucun coût">Inspecter</button>
         <button data-tool="drill" title="Forer (F) : aperçu, puis validation">Forer</button>
         <button data-tool="survey" title="Lever une zone (L)">Lever</button>
+        <button data-tool="measure" title="Mesurer un pendage (M) : gratuit, sur affleurement visible">Mesurer</button>
+        <button data-tool="trace" title="Tracer contacts et failles (T) : ton interprétation">Tracer</button>
       </div>
       <div class="sep"></div>
       <div id="drillOpts" class="opts">
@@ -116,6 +122,8 @@
         <span id="drillCost"></span>
       </div>
       <div id="surveyOpts" class="opts"><div class="pills" id="svPills"></div><select id="survey" hidden></select></div>
+      <div id="measureOpts" class="opts"><span class="hint">Clique sur un affleurement visible : direction et pendage du litage. Gratuit.</span></div>
+      <div id="traceOpts" class="opts"><div class="pills"><button class="pill on" data-tk="contact">Contact</button><button class="pill" data-tk="faille">Faille</button></div><button id="trEnd">Terminer le tracé (Entrée)</button><button id="trUndo">Effacer le dernier</button><span class="hint" id="trHint"></span></div>
       <div id="inspectOpts" class="opts"><span class="hint">Clique sur la carte : aucun coût.</span></div>
       <div class="grow"></div>
       <button id="newGameBtn" class="primary">Nouvelle partie</button>

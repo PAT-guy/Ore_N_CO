@@ -11,6 +11,7 @@ import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
+import { scoreInterp, type Measure, type Trace } from './interp';
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
 const S = 4;
@@ -23,7 +24,7 @@ const mapCv = $<HTMLCanvasElement>('map');
 const ctx = mapCv.getContext('2d')!;
 const off = document.createElement('canvas');
 
-type Tool = 'inspect' | 'drill' | 'survey';
+type Tool = 'inspect' | 'drill' | 'survey' | 'measure' | 'trace';
 type Tab = 'explore' | 'estimate' | 'exploit' | 'world';
 
 let world: World;
@@ -67,6 +68,10 @@ let potentialPlan: Plan | null = null;
 let scoreNpv = 0;
 let lastLocs: Record<string, string> | null = null;
 let scenario: Scenario | null = null;
+let traces: Trace[] = [];
+let measures: Measure[] = [];
+let curTrace: Trace | null = null;
+let traceKind: 'contact' | 'faille' = 'contact';
 let classCode: string | null = null;
 let scenarioDone = false;
 let started = false;
@@ -85,7 +90,7 @@ const pct = (v: number) => `${Math.round(100 * v)} %`;
 function fillSelects() {
   const view = $<HTMLSelectElement>('view');
   view.innerHTML = '';
-  const opts: ViewMode[] = ['surface', 'relief'];
+  const opts: ViewMode[] = ['surface', 'relief', 'interpSec'];
   if (holes.length) opts.push('blocks', 'blocksSec');
   if (survey) opts.push('survey');
   if (god) opts.push('slice', 'secEW', 'secNS');
@@ -116,13 +121,13 @@ function fillSelects() {
 function updateSlider() {
   const sl = $<HTMLInputElement>('pos');
   const vertical = mode === 'slice' || mode === 'blocks';
-  const show = vertical || mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec';
+  const show = vertical || mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec' || mode === 'interpSec';
   $('posWrap').style.display = show ? '' : 'none';
-  const max = vertical ? NZ - 1 : mode === 'secEW' || mode === 'blocksSec' ? NY - 1 : NX - 1;
+  const max = vertical ? NZ - 1 : mode === 'secEW' || mode === 'blocksSec' || mode === 'interpSec' ? NY - 1 : NX - 1;
   sl.max = String(max);
   pos = Math.min(pos, max);
   sl.value = String(pos);
-  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : `${mode === 'blocksSec' ? ' ligne de coupe' : ''} ${mode === 'secEW' || mode === 'blocksSec' ? 'N' : 'E'} ${pos * CELL_M} m`;
+  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : `${mode === 'blocksSec' || mode === 'interpSec' ? ' ligne de coupe' : ''} ${mode === 'secEW' || mode === 'blocksSec' || mode === 'interpSec' ? 'N' : 'E'} ${pos * CELL_M} m`;
 }
 
 // ------------------------------------------------------------------ outils et onglets
@@ -137,9 +142,12 @@ function setTool(t: Tool) {
   $('drillOpts').classList.toggle('show', t === 'drill');
   $('surveyOpts').classList.toggle('show', t === 'survey');
   $('inspectOpts').classList.toggle('show', t === 'inspect');
+  $('measureOpts').classList.toggle('show', t === 'measure');
+  $('traceOpts').classList.toggle('show', t === 'trace');
+  if (t !== 'trace') finishTrace();
   mapCv.className = `t-${t}${t === 'survey' ? ' drag' : ''}`;
   if (t === 'survey' && survey) mode = 'survey';
-  if (t !== 'inspect') setTab('explore', !narrow());
+  if (t === 'drill' || t === 'survey') setTab('explore', !narrow());
   hidePending();
   refresh();
 }
@@ -308,14 +316,17 @@ function renderBase() {
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' || mode === 'blocksSec' ? currentModel() : undefined, hideVeg: god && hideVeg }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' || mode === 'blocksSec' ? currentModel() : undefined, hideVeg: god && hideVeg, samples: holes }), 0, 0);
 }
 
 function drawOverlays() {
   const [W, H] = viewSize(mode);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
+  if (mode === 'interpSec') { drawTraces('sec'); return; }
   if (!isPlan()) return;
+  drawTraces('map');
+  drawMeasures();
   const r = sel ?? (down && hover && tool === 'survey' ? rectOf(down, hover) : null);
   if (r) {
     ctx.strokeStyle = '#fff';
@@ -370,6 +381,61 @@ function drawOverlays() {
   ctx.fillStyle = '#fff';
   ctx.beginPath(); ctx.moveTo(nx, ny); ctx.lineTo(nx - 6, ny + 14); ctx.lineTo(nx + 6, ny + 14); ctx.closePath(); ctx.fill();
   ctx.fillText('N', nx - 4, ny + 28);
+}
+
+function drawTraces(view: 'map' | 'sec') {
+  const all = [...traces, ...(curTrace ? [curTrace] : [])].filter((t) => t.view === view && (view === 'map' || t.line === pos));
+  for (const t of all) {
+    ctx.strokeStyle = t.kind === 'faille' ? '#ff6b5a' : '#ffffff';
+    ctx.lineWidth = t.kind === 'faille' ? 3 : 2;
+    ctx.setLineDash(t === curTrace ? [5, 4] : t.kind === 'contact' ? [] : [10, 4]);
+    ctx.beginPath();
+    t.pts.forEach((p, i) => (i ? ctx.lineTo((p.x + 0.5) * S, (p.y + 0.5) * S) : ctx.moveTo((p.x + 0.5) * S, (p.y + 0.5) * S)));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    t.pts.forEach((p) => { ctx.fillStyle = ctx.strokeStyle as string; ctx.fillRect((p.x + 0.5) * S - 2, (p.y + 0.5) * S - 2, 4, 4); });
+  }
+  ctx.lineWidth = 1;
+}
+
+/** Symbole de carte géologique : trait de direction, tiret vers le pendage, valeur du pendage. */
+function drawMeasures() {
+  for (const m of measures) {
+    const cx = (m.x + 0.5) * S, cy = (m.y + 0.5) * S;
+    const a = (m.strike * Math.PI) / 180, d = (m.dipDir * Math.PI) / 180;
+    const L = 3.2 * S;
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 4;
+    const line = () => { ctx.beginPath(); ctx.moveTo(cx - Math.sin(a) * L, cy + Math.cos(a) * L); ctx.lineTo(cx + Math.sin(a) * L, cy - Math.cos(a) * L); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(d) * L * 0.5, cy - Math.cos(d) * L * 0.5); ctx.stroke(); };
+    line(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; line();
+    ctx.font = 'bold 11px Inter, system-ui'; ctx.fillStyle = '#111'; ctx.fillText(String(m.dip), cx + Math.sin(d) * L * 0.9 - 6 + 1, cy - Math.cos(d) * L * 0.9 + 4 + 1);
+    ctx.fillStyle = '#fff'; ctx.fillText(String(m.dip), cx + Math.sin(d) * L * 0.9 - 6, cy - Math.cos(d) * L * 0.9 + 4);
+  }
+  ctx.lineWidth = 1;
+}
+
+function finishTrace() {
+  if (curTrace && curTrace.pts.length >= 2) traces.push(curTrace);
+  curTrace = null;
+}
+
+function measureAt(c: Cell) {
+  const col = c.y * NX + c.x;
+  const z = world.topZ[col];
+  const v = world.veg[col] / 255;
+  const sl = Math.abs(world.topZ[c.y * NX + Math.min(NX - 1, c.x + 1)] - world.topZ[c.y * NX + Math.max(0, c.x - 1)]) + Math.abs(world.topZ[Math.min(NY - 1, c.y + 1) * NX + c.x] - world.topZ[Math.max(0, c.y - 1) * NX + c.x]);
+  const r = world.rock[(z * NY + c.y) * NX + c.x];
+  if (1 - v + 0.3 * sl < 0.5) { $('coords').textContent = 'Pas d\'affleurement visible ici (végétation) : impossible de mesurer.'; return; }
+  if (r === 1) { $('coords').textContent = 'Alluvions : la roche en place est masquée, rien à mesurer.'; return; }
+  const b = world.bedding(c.x, c.y, z);
+  if (!b) { $('coords').textContent = `${ROCK_INFO[r].name} : roche massive, sans litage mesurable.`; return; }
+  measures.push({ x: c.x, y: c.y, ...b });
+  $('coords').innerHTML = `${ROCK_INFO[r].name} : ${T('Direction', 'direction')} N${b.strike}°, ${T('Pendage', 'pendage')} ${b.dip}° vers N${b.dipDir}°.`;
+  refresh();
+}
+
+function updateInterpUi() {
+  const sc = scoreInterp(world, traces, measures);
+  $('interpInfo').innerHTML = `${measures.length} mesure${measures.length > 1 ? 's' : ''} de pendage, ${traces.filter((t) => t.view === 'map' && t.kind === 'contact').length} contact${''} et ${traces.filter((t) => t.view === 'map' && t.kind === 'faille').length} faille${''} tracés sur la carte, ${traces.filter((t) => t.view === 'sec').length} tracé${''} en coupe.<br>Outils « Mesurer » et « Tracer » dans la barre du bas. Pour une coupe, choisis « Coupe interprétative » dans la vue, place la ligne, puis trace les contacts que tu déduis. Ta carte est comparée à la réalité au débriefing.${sc.accuracy === null ? '' : ''}`;
 }
 
 function draw() {
@@ -607,6 +673,7 @@ function scenarioState() {
     world, holes, surveysBought: [...surveyData.keys()].length - (scenario?.freeSurveys?.length ?? 0),
     preds: predictionStats(holes, preds), indicatedTonnes: () => summarize(currentEstimate()).indicated.tonnes,
     closed, note: closed ? finalScore().note : null,
+    interp: () => scoreInterp(world, traces, measures),
   };
 }
 
@@ -673,6 +740,7 @@ function refresh() {
   updateResources();
   updateProduction();
   updateSurveyUi();
+  updateInterpUi();
   draw();
   holeList();
   hud();
@@ -690,6 +758,9 @@ function newWorld(seed: number) {
   $('envInfo').innerHTML = `Graine ${seed}, difficulté ${DIFFS[diffIdx].name.toLowerCase()}<br><b>${world.province.label}</b><br>${world.province.summary}<br><b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
   holes = [];
+  traces = [];
+  measures = [];
+  curTrace = null;
   preds = new Map();
   $('plan').style.display = 'none';
   selected = -1;
@@ -721,11 +792,13 @@ function newWorld(seed: number) {
 
 const cellAt = (e: PointerEvent): Cell => {
   const r = mapCv.getBoundingClientRect();
+  const [W, H] = viewSize(mode);
   return {
-    x: Math.min(NX - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * NX))),
-    y: Math.min(NY - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * NY))),
+    x: Math.min(W - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * W))),
+    y: Math.min(H - 1, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * H))),
   };
 };
+const canAct = () => isPlan() || (tool === 'trace' && mode === 'interpSec');
 
 function confirmDrill() {
   const c = pendingDrill;
@@ -777,22 +850,24 @@ function inspectAt(c: Cell) {
 }
 
 mapCv.addEventListener('pointerdown', (e) => {
-  if (!isPlan() || closed) return;
+  if (!canAct() || (closed && tool !== 'trace' && tool !== 'measure')) return;
   down = cellAt(e);
   if (tool === 'survey') mapCv.setPointerCapture(e.pointerId);
 });
 mapCv.addEventListener('pointermove', (e) => {
-  if (!isPlan()) return;
+  if (!canAct()) return;
   hover = cellAt(e);
+  if (mode === 'interpSec') { $('coords').textContent = `E ${hover.x * CELL_M} m, altitude ${(NZ - 1 - hover.y) * CELL_M} m`; return; }
   if (e.pointerType === 'mouse') {
     const z = world.topZ[hover.y * NX + hover.x];
     $('coords').textContent = `E ${hover.x * CELL_M} m, N ${hover.y * CELL_M} m, altitude ${z * CELL_M} m`;
   }
   if (tool === 'drill' || (tool === 'survey' && down)) drawOverlays();
 });
+mapCv.addEventListener('dblclick', () => { if (tool === 'trace') { finishTrace(); $('trHint').textContent = ''; refresh(); } });
 mapCv.addEventListener('pointerleave', () => { hover = null; if (tool === 'drill') drawOverlays(); });
 mapCv.addEventListener('pointerup', (e) => {
-  if (!isPlan() || !down) return;
+  if (!canAct() || !down) return;
   const c = cellAt(e);
   const moved = Math.abs(c.x - down.x) >= 2 || Math.abs(c.y - down.y) >= 2;
   if (tool === 'survey') {
@@ -804,6 +879,13 @@ mapCv.addEventListener('pointerup', (e) => {
     if (pendingDrill && pendingDrill.x === c.x && pendingDrill.y === c.y) confirmDrill();
     else { pendingDrill = c; showPendingDrill(c); }
   } else if (tool === 'inspect' && !moved) inspectAt(c);
+  else if (tool === 'measure' && !moved) measureAt(c);
+  else if (tool === 'trace' && !moved) {
+    const view = mode === 'interpSec' ? 'sec' : 'map';
+    if (!curTrace || curTrace.view !== view || curTrace.kind !== traceKind) { finishTrace(); curTrace = { kind: traceKind, view, line: pos, pts: [] }; }
+    curTrace.pts.push(c);
+    $('trHint').textContent = `${curTrace.pts.length} point${curTrace.pts.length > 1 ? 's' : ''}`;
+  }
   down = null;
   drawOverlays();
 });
@@ -813,8 +895,10 @@ document.addEventListener('keydown', (e) => {
   const inPlan = !!document.activeElement?.closest('#plan');
   if (e.key === 'Enter' && inPlan && pendingDrill) { e.preventDefault(); confirmDrill(); return; }
   if ((tag === 'input' || tag === 'select' || tag === 'textarea') && e.key !== 'Escape') return;
-  if (e.key === 'Escape') { pendingDrill = null; sel = null; corner = null; hidePending(); $('plan').style.display = 'none'; $('core').style.display = 'none'; drawOverlays(); }
-  else if (e.key === 'Enter') { if (pendingDrill) confirmDrill(); else if (sel) buySurvey(); }
+  if (e.key === 'Escape') { curTrace = null; pendingDrill = null; sel = null; corner = null; hidePending(); $('plan').style.display = 'none'; $('core').style.display = 'none'; drawOverlays(); }
+  else if (e.key === 'Enter') { if (curTrace) { finishTrace(); refresh(); } else if (pendingDrill) confirmDrill(); else if (sel) buySurvey(); }
+  else if (e.key === 'm' || e.key === 'M') setTool('measure');
+  else if (e.key === 't' || e.key === 'T') setTool('trace');
   else if (e.key === 'i' || e.key === 'I') setTool('inspect');
   else if (e.key === 'f' || e.key === 'F') setTool('drill');
   else if (e.key === 'l' || e.key === 'L') setTool('survey');
@@ -831,6 +915,9 @@ const pickSelect = (id: string, v: string) => { const el = $<HTMLSelectElement>(
 document.querySelectorAll<HTMLButtonElement>('#plPills .pill').forEach((b) => (b.onclick = () => pickSelect('plunge', b.dataset.pl!)));
 document.querySelectorAll<HTMLButtonElement>('#azPills .pill').forEach((b) => (b.onclick = () => pickSelect('azimuth', b.dataset.az!)));
 $('flyClose').onclick = () => { $('side').classList.add('closed'); document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.remove('on')); };
+document.querySelectorAll<HTMLButtonElement>('[data-tk]').forEach((b) => (b.onclick = () => { finishTrace(); traceKind = b.dataset.tk as 'contact' | 'faille'; document.querySelectorAll('[data-tk]').forEach((x) => x.classList.toggle('on', x === b)); refresh(); }));
+$('trEnd').onclick = () => { finishTrace(); $('trHint').textContent = ''; refresh(); };
+$('trUndo').onclick = () => { if (curTrace) curTrace = null; else traces.pop(); refresh(); };
 $('coreClose').onclick = () => { $('core').style.display = 'none'; };
 
 $('showBlocks').onclick = () => { mode = 'blocks'; refresh(); };
@@ -870,6 +957,7 @@ function showDebrief() {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k,
     score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: finalScore().note,
+    traces, measures,
   };
   lastLocs = depositLocations(analyse(dIn));
   openDebrief($('dcontent'), dIn, {

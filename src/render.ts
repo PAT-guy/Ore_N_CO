@@ -2,7 +2,7 @@ import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, CAT_INFERRED, CAT_NONE, bidx, netValue, type BlockModel } from './blocks';
 
-export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks' | 'blocksSec';
+export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks' | 'blocksSec' | 'interpSec';
 
 export const VIEW_LABELS: Record<ViewMode, string> = {
   surface: 'Carte géologique de surface',
@@ -10,6 +10,7 @@ export const VIEW_LABELS: Record<ViewMode, string> = {
   survey: 'Levé géophysique ou géochimique',
   blocks: 'Modèle de blocs (plan)',
   blocksSec: 'Modèle de blocs (coupe E-O)',
+  interpSec: 'Coupe interprétative (E-O)',
   slice: 'Tranche horizontale (omniscient)',
   secEW: 'Coupe est-ouest (omniscient)',
   secNS: 'Coupe nord-sud (omniscient)',
@@ -51,6 +52,8 @@ export interface RenderOpts {
   blocks?: BlockModel;
   /** masque la végétation (debug) */
   hideVeg?: boolean;
+  /** échantillons de forage connus, pour la coupe interprétative */
+  samples?: { px: number[]; py: number[]; pz: number[]; rock: number[] }[];
 }
 
 const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
@@ -63,7 +66,7 @@ export function colormap(t: number): [number, number, number] {
 
 /** Dimensions de l'image selon la vue. */
 export function viewSize(mode: ViewMode): [number, number] {
-  return mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec' ? [NX, NZ] : [NX, NY];
+  return mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec' || mode === 'interpSec' ? [NX, NZ] : [NX, NY];
 }
 
 /** Couleur d'un bloc : vert si rentable, rouge sinon, pâle s'il est seulement inféré. */
@@ -118,6 +121,27 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         put(col, blockColor(m, b), x % BX === 0 || y % BY === 0 ? 0.85 : 1);
       }
     }
+  } else if (o.mode === 'interpSec') {
+    // coupe interprétative : seulement ce que le joueur sait (relief, affleurements visibles, forages proches)
+    const y = Math.min(NY - 1, Math.max(0, o.pos));
+    for (let z = 0; z < NZ; z++)
+      for (let x = 0; x < NX; x++) {
+        const p = (NZ - 1 - z) * NX + x;
+        const top = w.topZ[y * NX + x];
+        if (z > top) { put(p, [150 - z, 190 - z, 230 - z / 2]); continue; }
+        put(p, (x + z) % 8 === 0 ? [58, 62, 72] : [44, 48, 56]);
+        if (z === top) {
+          const c = y * NX + x;
+          const v = w.veg[c] / 255;
+          const sl = Math.abs(w.topZ[y * NX + Math.min(NX - 1, x + 1)] - w.topZ[y * NX + Math.max(0, x - 1)]);
+          if (1 - v + 0.3 * sl >= 0.5) put(p, ROCK_INFO[w.rock[idx(x, y, z)]].color);
+        }
+      }
+    for (const h of o.samples ?? []) h.px.forEach((px, q) => {
+      if (Math.abs(h.py[q] - 0.5 - y) > 3) return;
+      const x = Math.floor(px);
+      put((NZ - 1 - h.pz[q]) * NX + x, ROCK_INFO[h.rock[q]].color);
+    });
   } else if (o.mode === 'blocksSec' && o.blocks) {
     // coupe est-ouest du modèle de blocs, à la ligne y = pos
     const m = o.blocks;

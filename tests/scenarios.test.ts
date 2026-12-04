@@ -14,7 +14,7 @@ describe('modes de jeu', () => {
   it('chaque mission et atelier a un monde générable et une progression initiale nulle', () => {
     for (const sc of [...MISSIONS, ...ATELIERS]) {
       const w = generateWorld(sc.seed, sc.ctx, sc.province);
-      const p = sc.progress({ world: w, holes: [], surveysBought: 0, preds: { n: 0, blind: 0, rockRate: null, mineralRate: null, calibration: [], firstHalf: null, secondHalf: null, accuracy: null }, indicatedTonnes: () => 0, closed: false, note: null });
+      const p = sc.progress({ world: w, holes: [], surveysBought: 0, preds: { n: 0, blind: 0, rockRate: null, mineralRate: null, calibration: [], firstHalf: null, secondHalf: null, accuracy: null }, indicatedTonnes: () => 0, closed: false, note: null, interp: () => ({ contactPts: 0, contactOk: 0, faultPts: 0, faultOk: 0, faultsFound: 0, faultsTotal: 1, secPts: 0, secOk: 0, measures: 0, accuracy: null }) });
       expect(p.value).toBe(0);
       expect(w.province.id).toBe(sc.province);
     }
