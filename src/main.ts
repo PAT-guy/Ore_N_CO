@@ -1,4 +1,5 @@
 import { marketHtml } from './market';
+import { FORMATION, playFormation } from './formation';
 import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
 import './style.css';
 import type { ContextId } from './geology/environment';
@@ -171,9 +172,14 @@ function setTab(t: Tab, open = true) {
 
 // ------------------------------------------------------------------ modèles
 
+let sweep: { kind: string; x0: number; y0: number; x1: number; y1: number; row: number } | null = null;
 function surveyLayer(): SurveyLayer | undefined {
   if (mode !== 'survey' || !survey) return undefined;
-  const data = surveyData.get(survey) ?? new Float32Array(NX * NY).fill(NaN);
+  let data = surveyData.get(survey) ?? new Float32Array(NX * NY).fill(NaN);
+  if (sweep && sweep.kind === survey) {
+    data = data.slice();
+    for (let y = Math.max(sweep.y0, Math.floor(sweep.row)); y <= sweep.y1; y++) for (let x = sweep.x0; x <= sweep.x1; x++) data[y * NX + x] = NaN;
+  }
   const vals: number[] = [];
   for (const v of data) if (!Number.isNaN(v)) vals.push(v);
   vals.sort((a, b) => a - b);
@@ -217,7 +223,7 @@ function updateProduction() {
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
 }
 
-function drawCash(o: Outcome) {
+function drawCash(o: Outcome, upto = o.rows.length) {
   const cv = $<HTMLCanvasElement>('cash');
   cv.style.display = '';
   cv.width = cv.clientWidth || 300;
@@ -229,7 +235,16 @@ function drawCash(o: Outcome) {
   const max = Math.max(1, ...o.rows.map((r) => Math.abs(r.cashflow)));
   const bw = (cv.width - 20) / Math.max(n, 1);
   const mid = cv.height * 0.6;
-  o.rows.forEach((r, i) => {
+  // schéma de fosse : profondeur proportionnelle aux tonnes déjà extraites
+  const tot = o.rows.reduce((a, r) => a + r.oreT + r.wasteT, 0) || 1;
+  const done = o.rows.slice(0, upto).reduce((a, r) => a + r.oreT + r.wasteT, 0) / tot;
+  const pw = cv.width * 0.32, px0 = cv.width - pw - 8, py0 = 18, ph = cv.height * 0.34;
+  g.fillStyle = '#3a3328'; g.fillRect(px0, py0, pw, ph);
+  const d = Math.sqrt(done) * ph * 0.95, half = Math.sqrt(done) * pw * 0.45;
+  g.fillStyle = '#101216';
+  g.beginPath(); g.moveTo(px0 + pw / 2 - half, py0); g.lineTo(px0 + pw / 2 + half, py0); g.lineTo(px0 + pw / 2 + half * 0.25, py0 + d); g.lineTo(px0 + pw / 2 - half * 0.25, py0 + d); g.closePath(); g.fill();
+  g.fillStyle = '#8a93a3'; g.font = '10px system-ui'; g.fillText(`Année ${Math.min(upto, n)} (schéma)`, px0, py0 + ph + 12);
+  o.rows.slice(0, upto).forEach((r, i) => {
     const h = (r.cashflow / max) * (cv.height * 0.45);
     g.fillStyle = r.cashflow >= 0 ? '#5fb85f' : '#d06060';
     g.fillRect(10 + i * bw + 1, h >= 0 ? mid - h : mid, Math.max(1, bw - 2), Math.abs(h));
@@ -349,7 +364,16 @@ function drawOverlays() {
     ctx.fillStyle = '#fff';
     ctx.fillRect(corner.x * S - 3, corner.y * S - 3, S + 6, S + 6);
   }
+  if (drilling) {
+    const h = drilling.h, k = Math.max(0, Math.min(h.cells - 1, Math.floor(drilling.rows) - 1));
+    const pulse = 6 + 4 * Math.sin(performance.now() / 90);
+    ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc((h.x + 0.5) * S, (h.y + 0.5) * S, pulse, 0, Math.PI * 2); ctx.stroke();
+    if (h.plunge < 89) { ctx.beginPath(); ctx.moveTo((h.x + 0.5) * S, (h.y + 0.5) * S); ctx.lineTo(h.px[k] * S, h.py[k] * S); ctx.stroke(); }
+    ctx.lineWidth = 1;
+  }
   holes.forEach((h) => {
+    if (drilling && drilling.h === h) return;
     if (h.cells > 1 && h.plunge < 89) {
       ctx.strokeStyle = h.id === selected ? '#fff' : '#ffd400';
       ctx.lineWidth = 2;
@@ -542,6 +566,7 @@ function showPendingSurvey() {
 }
 
 let coreAnim = 0;
+let drilling: { h: Hole; rows: number } | null = null;
 function openCore(h: Hole, animate: boolean) {
   selected = h.id;
   $('coreTitle').innerHTML = `Journal, F${h.id}`;
@@ -552,11 +577,14 @@ function openCore(h: Hole, animate: boolean) {
   cancelAnimationFrame(coreAnim);
   if (!animate) { drawLog(h, h.cells); coreText(h); return; }
   let rows = 0;
+  drilling = { h, rows: 0 };
   const step = () => {
     rows = Math.min(h.cells, rows + Math.max(1, h.cells / 40));
+    drilling = { h, rows };
     drawLog(h, Math.floor(rows));
+    drawOverlays();
     if (rows < h.cells) coreAnim = requestAnimationFrame(step);
-    else coreText(h);
+    else { drilling = null; drawOverlays(); coreText(h); }
   };
   step();
 }
@@ -924,13 +952,24 @@ function buySurvey() {
   const w = sel.x1 - sel.x0 + 1, h = sel.y1 - sel.y0 + 1;
   const cost = stationCount(def, w, h) * def.rate;
   if (cost > budget) return;
+  const p = { x0: sel.x0, y0: sel.y0, x1: sel.x1, y1: sel.y1 };
   applySurvey({ kind: def.kind, x0: sel.x0, y0: sel.y0, x1: sel.x1, y1: sel.y1 });
   purchases.push({ kind: def.kind, x0: sel.x0, y0: sel.y0, x1: sel.x1, y1: sel.y1 });
   budget -= cost;
   sel = null;
   mode = 'survey';
   hidePending();
+  sweep = { kind: def.kind, x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1, row: p.y0 };
   refresh();
+  // le levé se dévoile ligne par ligne, comme un passage d'avion
+  const t0 = performance.now(), dur = 1400;
+  const anim = (now: number) => {
+    if (!sweep) return;
+    sweep.row = p.y0 + ((p.y1 - p.y0 + 1) * Math.min(1, (now - t0) / dur));
+    draw();
+    if (now - t0 < dur) requestAnimationFrame(anim); else { sweep = null; draw(); }
+  };
+  requestAnimationFrame(anim);
 }
 
 function inspectAt(c: Cell) {
@@ -1046,8 +1085,12 @@ function finish(o: Outcome) {
   const fs = finalScore();
   saveScore(fs.score, fs.eff, fs.note);
   refresh();
-  if (!abandoned) drawCash(o);
-  showDebrief();
+  if (abandoned) { showDebrief(); return; }
+  // animation : la mine se creuse année par année, puis le débriefing s'ouvre
+  const n = o.rows.length, per = Math.max(60, Math.min(250, 4000 / Math.max(n, 1)));
+  let k = 0;
+  const tick = () => { drawCash(o, k); if (k++ < n) setTimeout(tick, per); else setTimeout(showDebrief, 500); };
+  tick();
 }
 
 function showDebrief() {
@@ -1124,6 +1167,18 @@ $<HTMLInputElement>('glossSearch').oninput = (e) => { $('glossBody').innerHTML =
 $('sheetsClose').onclick = () => { $('sheets').style.display = 'none'; };
 $('sheetsBtn').onclick = () => openSheets(world, closed ? lastLocs : null);
 document.querySelectorAll<HTMLElement>('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'newGame') m.style.display = 'none'; }));
+let formation: ReturnType<typeof playFormation> | null = null;
+$('formBtn').onclick = () => {
+  $('formModal').style.display = '';
+  const steps = FORMATION[world.province.id] ?? FORMATION.arc;
+  let cur = 0;
+  formation?.stop();
+  formation = playFormation($<HTMLCanvasElement>('formCv'), $('formCap'), steps, (i) => { cur = i; $('formStep').textContent = `${i + 1} / ${steps.length}`; });
+  $('formPrev').onclick = () => formation!.goto(cur - 1);
+  $('formNext').onclick = () => formation!.goto(cur + 1);
+  $('formReplay').onclick = () => formation!.goto(cur);
+};
+$('formClose').onclick = () => { formation?.stop(); $('formModal').style.display = 'none'; };
 $('glossClose').onclick = () => { $('gloss').style.display = 'none'; };
 $('helpBtn').onclick = () => setGuide(!guideHidden);
 $<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };

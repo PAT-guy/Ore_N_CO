@@ -88,6 +88,7 @@
             <h2>Ce monde</h2>
             <div id="envInfo" class="hint"></div>
             <div id="history" class="hint"></div>
+            <div class="row"><button id="formBtn">Voir la formation du gisement</button></div>
           </div>
           <div class="card">
             <h2>Sauvegarde</h2>
@@ -162,6 +163,12 @@
     </div>
   </div>
 
+  <div id="formModal" class="modal" style="display:none">
+    <div class="dbox"><div class="dhead"><h2 class="title">Formation du gisement</h2><button id="formClose" class="x" title="Fermer">×</button></div>
+      <canvas id="formCv" width="720" height="360" style="width:100%;border-radius:8px"></canvas>
+      <div id="formCap" class="hint" style="min-height:4.5em"></div>
+      <div class="row"><button id="formPrev">← Précédent</button><span id="formStep" class="hint"></span><button id="formReplay">Rejouer</button><button id="formNext" class="primary">Suivant →</button></div></div>
+  </div>
   <div id="gloss" class="modal drawer" style="display:none">
     <div class="dbox"><div class="dhead"><h2 class="title">Glossaire</h2><button id="glossClose" class="x" title="Fermer">×</button></div>
       <input id="glossSearch" type="search" placeholder="Rechercher un terme..." />
