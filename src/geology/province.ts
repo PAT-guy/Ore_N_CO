@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -35,6 +35,10 @@ export interface Province {
   /** carrière : coûts propres ($/t et $), transport vers la ville, devise affichée */
   quarry?: { mine: number; proc: number; fixed: number; perMt: number; perTkm: number };
   currency?: string;
+  /** gemmes : effet pépite extrême, la carotte d'un forage ne mesure presque rien */
+  nugget?: boolean;
+  /** coûts propres ($/t et $) quand ils diffèrent de ceux des métaux */
+  costs?: { mine: number; proc: number; fixed: number; perMt: number };
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
@@ -83,7 +87,42 @@ const QUARRY_STRAT: StratUnit[] = [
   { rock: Rock.Sandstone, min: 6, max: 9 },
 ];
 
+const GEM_STRAT: StratUnit[] = [
+  { rock: Rock.Schist, min: 6, max: 10 },
+  { rock: Rock.Limestone, min: 8, max: 12 },
+  { rock: Rock.CarbShale, min: 6, max: 9 },
+  { rock: Rock.Limestone, min: 6, max: 9 },
+  { rock: Rock.Schist, min: 8, max: 12 },
+];
+
 export const PROVINCES: Record<ProvinceId, Province> = {
+  gemmes: {
+    id: 'gemmes', label: 'Pierres précieuses (socle métamorphique et kimberlite)', summary: 'Socle de schistes, marbres et schistes noirs traversé par un granite à pegmatites et une cheminée de kimberlite : diamant, rubis et saphir, émeraude, tourmaline et béryl.',
+    commodities: [
+      C('dia', 'Diamant', 'ct/100 t', 150, 20, [210, 240, 255]),
+      C('cor', 'Rubis et saphir', 'ct/100 t', 100, 10, [230, 40, 80]),
+      C('eme', 'Émeraude', 'ct/100 t', 80, 8, [40, 200, 110]),
+      C('tou', 'Tourmaline et béryl', 'ct/100 t', 300, 40, [250, 130, 200]),
+    ],
+    // valeur moyenne du carat brut (en $) / 100, fois la récupération
+    rev0: [0.9 * 1.5, 0.8 * 1.5, 0.8 * 3, 0.8 * 0.2],
+    phys: { dens: [0, 0, 0, 0], mag: [0, 0, 0, 0], ip: [0, 0, 0, 0] },
+    geochem: { A: [300, 200, 150], bg: [0, 0, 0], units: ['grains/10 kg', 'grains/10 kg', 'grains/10 kg'] },
+    bulkSlot: -1, placers: true, strat: GEM_STRAT, basement: Rock.Schist,
+    fold: { a1: [4, 8], a2: [1, 3], tilt: [-0.04, 0.04], L1: [80, 120] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [1, 1], s0: 60,
+    nugget: true,
+    // diamant et gemmes : traitement par milieu dense et tri optique, moins cher qu'une flottation de sulfures
+    costs: { mine: 4, proc: 15, fixed: 150e6, perMt: 60e6 },
+    types: [
+      { name: 'Diamant de kimberlite', lesson: "Le diamant cristallise à plus de 150 km de profondeur, dans le manteau. Un magma très rapide, la kimberlite, l'arrache et le remonte en quelques heures par une cheminée verticale en forme de carotte. En surface, la cheminée fait souvent une petite dépression ronde, avec une anomalie magnétique circulaire. On la trouve en remontant les minéraux indicateurs (grenats pyropes, ilménite) dans les alluvions. Le piège : les diamants sont rares et dispersés. Un forage de quelques kilos de carotte n'en contient presque jamais, même dans une cheminée riche. Seul un échantillon en vrac de plusieurs centaines de tonnes donne une teneur fiable.", indices: ["Anomalie magnétique ronde de 100 à 300 m", "Minéraux indicateurs dans les alluvions, à remonter vers l'amont", "Roche verdâtre et friable, souvent sous une petite dépression"] },
+      { name: 'Rubis et saphir des marbres', lesson: "Le corindon (rubis rouge à chrome, saphir des autres couleurs) se forme quand un calcaire est transformé en marbre au contact d'un granite chaud, dans un milieu pauvre en silice. Il est très dur et très dense : l'érosion le libère, les rivières le transportent et le concentrent dans les graviers. Beaucoup de rubis et de saphirs du monde viennent de ces gemmes alluvionnaires, en aval du marbre d'origine.", indices: ["Marbre (calcaire métamorphisé) près du granite", "Graviers de rivière en aval des marbres", "Teneurs très irrégulières : ne pas se fier à un seul forage"] },
+      { name: 'Émeraude des schistes noirs', lesson: "L'émeraude est un béryl coloré en vert par le chrome ou le vanadium. Le béryllium vient des fluides granitiques ou de saumures, le chrome des schistes noirs. Les deux se rencontrent dans des veines le long des failles qui recoupent les schistes noirs (type Colombie) ou au contact pegmatite et roche mafique. Les veines sont étroites et les cristaux rares.", indices: ["Schistes noirs (argilite carbonée) recoupés par une faille", "Veines de calcite et pyrite le long de la faille", "Cristaux rares : la teneur des forages est trompeuse"] },
+      { name: 'Tourmaline et béryl des pegmatites', lesson: "Les pegmatites sont les derniers liquides d'un granite, très riches en eau et en éléments rares (bore, béryllium, lithium). Les cristaux y deviennent géants. Les gemmes se forment dans des poches, au cœur des filons. Valeur au carat faible, mais teneurs plus régulières que pour les autres gemmes.", indices: ["Filons clairs rayonnant autour du granite", "Cristaux centimétriques visibles à l'affleurement", "Poches au cœur des filons"] },
+    ],
+    placerLesson: "Le corindon et le diamant sont durs et denses : l'érosion les libère et les rivières les concentrent dans les graviers, là où le courant ralentit. Suivre le réseau de rivières vers l'amont pour trouver la source.",
+    history: { deposit: (n, m) => `Dépôt puis métamorphisme : ${n} unités de schistes, marbres et schistes noirs, épaisseur ${m} m ; intrusion d'un granite à pegmatites, puis d'une cheminée de kimberlite.` },
+  },
   carriere: {
     id: 'carriere', label: 'Carrière (granulats et roches, contexte français)', summary: 'Plateau calcaire sur socle granitique, vallée alluviale : granulats, sables et graviers, pierre de taille, calcaire à ciment.',
     commodities: [
@@ -171,7 +210,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   },
 };
 
-export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte', 'carriere'];
+export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte', 'carriere', 'gemmes'];
 
 /** Province tirée de la graine entre les deux provinces magmatiques, sauf si imposée. */
 export function provinceFor(seed: number, forced?: ProvinceId): Province {

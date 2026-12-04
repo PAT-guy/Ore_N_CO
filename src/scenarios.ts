@@ -178,7 +178,7 @@ export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[
 
 // ------------------------------------------------------------------ codes de classe
 
-const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', M: 'mixte', C: 'carriere', X: undefined };
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
 const DL = ['F', 'N', 'D'];
 
 /** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */
@@ -188,7 +188,7 @@ export function makeClassCode(province: ProvinceId | undefined, diff: number, se
 }
 
 export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
-  const m = code.trim().toUpperCase().match(/^([ALMCX])([FND])-(\d{1,9})$/);
+  const m = code.trim().toUpperCase().match(/^([ALMCGX])([FND])-(\d{1,9})$/);
   if (!m) return null;
   return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
 }

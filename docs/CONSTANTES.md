@@ -66,3 +66,17 @@ V0.29 : les prix sont alignés sur le marché avec une décote de 10 %, pratique
 | Capex | 6 M€ + 9 M€ par Mt/an | Ordre de grandeur, non sourcé | non sourcé |
 
 Décision : en carrière, une tonne n'est vendue que vers son meilleur débouché (pas de cumul des produits). Mesure sur 16 mondes : 11 exploitables, et la rentabilité décroît nettement avec la distance à la ville, ce qui est la leçon visée.
+
+## Pierres précieuses (V0.32)
+
+| Grandeur | Jeu | Repère | Statut |
+|---|---|---|---|
+| Teneur des kimberlites | 0 à 150 ct/100 t | Mines exploitées : environ 10 à 150 ct/100 t | ordre de grandeur juste |
+| Valeur du carat brut de diamant | 150 $/ct en moyenne | Très variable selon la mine : 20 à plus de 1 000 $/ct | simplifié |
+| Rubis et saphir, émeraude, tourmaline | 150, 300, 20 $/ct | Aucun cours public, prix négociés pierre par pierre | non sourcé |
+| Effet pépite | 12 % de chances qu'une carotte de 10 m contienne une pierre | Principe réel : les carottes ne mesurent pas la teneur en diamants | simplifié |
+| Échantillon en vrac | 300 000 $ | Échantillons de centaines à milliers de tonnes, coût bien plus élevé en réalité | ajusté pour le jeu |
+| Coûts | 4 $/t extraction, 15 $/t traitement | Milieu dense et tri optique, ordre de grandeur | non sourcé |
+| Taille des cheminées | 260 à 400 m de diamètre en surface | Kimberlites : quelques dizaines de mètres à plus d'un kilomètre | aligné |
+
+Mesure sur 10 mondes : 4 rentables en connaissance parfaite, presque toujours grâce à la kimberlite. Les gemmes de couleur ne suffisent pas seules à une mine industrielle, ce qui correspond à la réalité (exploitation surtout artisanale).

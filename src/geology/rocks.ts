@@ -1,7 +1,7 @@
 export const Rock = {
   Air: 0, Alluvium: 1, Sandstone: 2, Shale: 3, Limestone: 4, Volcanics: 5, Schist: 6,
   Granite: 7, Porphyry: 8, Skarn: 9, Hornfels: 10, Iron: 11, CarbShale: 12,
-  Peridotite: 13, Pyroxenite: 14, Gabbro: 15, Anorthosite: 16, Chromitite: 17,
+  Peridotite: 13, Pyroxenite: 14, Gabbro: 15, Anorthosite: 16, Chromitite: 17, Kimberlite: 18, Pegmatite: 19,
 } as const;
 
 export interface RockInfo { name: string; color: [number, number, number]; competent: boolean }
@@ -25,6 +25,8 @@ export const ROCK_INFO: RockInfo[] = [
   { name: 'Gabbro', color: [124, 98, 156], competent: true },
   { name: 'Anorthosite', color: [236, 236, 242], competent: true },
   { name: 'Chromitite', color: [22, 22, 32], competent: true },
+  { name: 'Kimberlite', color: [70, 110, 90], competent: false },
+  { name: 'Pegmatite', color: [255, 225, 240], competent: true },
 ];
 
 export interface Commodity {

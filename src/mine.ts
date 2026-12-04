@@ -97,6 +97,10 @@ const dewatering = (m: BlockModel, b: number) => 6 * m.econ.wet * Math.max(0, m.
 
 /** Coûts de la méthode, remplacés par ceux de la carrière si la province en a. */
 const meth = (m: BlockModel, method: Method) => {
+  const c = m.econ.costs;
+  if (c) return method === 'pit'
+    ? { name: METHODS.pit.name, mine: c.mine, proc: c.proc, depth: 0.04, fixed: c.fixed }
+    : { name: METHODS.ug.name, mine: c.mine * 8, proc: c.proc, depth: 0.1, fixed: c.fixed * 1.5 };
   const q = m.econ.quarry;
   if (!q) return METHODS[method];
   return method === 'pit'
@@ -233,7 +237,7 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     if (oreT >= capT && year < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = (meth(est, plan.method).fixed + (est.econ.quarry ? est.econ.quarry.perMt : CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
+  const capex = (meth(est, plan.method).fixed + (est.econ.quarry?.perMt ?? est.econ.costs?.perMt ?? CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
   let npv = -capex;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
   let neg = 0, wasPositive = false;

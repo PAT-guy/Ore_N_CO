@@ -23,10 +23,12 @@ export interface Hole {
   /** zone d'altération de chaque échantillon */
   alt: number[];
   grade: number[][]; // [substance][intervalle], 0..1
+  /** gemmes : échantillon en vrac réalisé, teneurs fiables */
+  bulk?: boolean;
 }
 
 /** Coût de forage relatif par roche : les roches dures usent plus d'outils. */
-const ROCK_COST = [1, 0.8, 1, 0.8, 0.9, 1.3, 1.1, 1.5, 1.4, 1.3, 1.4, 1.3, 0.9, 1.2, 1.4, 1.5, 1.4, 1.5];
+const ROCK_COST = [1, 0.8, 1, 0.8, 0.9, 1.3, 1.1, 1.5, 1.4, 1.3, 1.4, 1.3, 0.9, 1.2, 1.4, 1.5, 1.4, 1.5, 0.9, 1.3];
 
 export const holeCost = (cells: number) => cells * CELL_M * COST_PER_M;
 
@@ -56,11 +58,31 @@ export function drillHole(w: World, id: number, x: number, y: number, maxCells: 
     cost += c;
     rock.push(w.rock[i]);
     alt.push(w.alt[i]);
-    COMMODITIES.forEach((_, s) => grade[s].push(w.grade[s][i] / 255));
+    COMMODITIES.forEach((_, s) => grade[s].push(w.province.nugget ? coreSample(w, i, s) : w.grade[s][i] / 255));
     px.push(cx + 0.5); py.push(cy + 0.5); pz.push(cz);
     fx += dx; fy += dy; fz += dz;
   }
   return { id, x, y, cells: rock.length, cost, rock, alt, grade, az, plunge, px, py, pz, truncated };
+}
+
+/** Probabilité qu'une carotte de 10 m contienne au moins une pierre (effet pépite des gemmes). */
+export const NUGGET_P = 0.12;
+/** Coût d'un échantillon en vrac (quelques centaines de tonnes, tranchée ou gros diamètre). */
+export const BULK_COST = 300_000;
+
+/** Teneur lue sur la carotte : le plus souvent zéro, parfois une pierre qui donne une teneur énorme. Moyenne juste, variance extrême. */
+function coreSample(w: World, i: number, s: number): number {
+  const v = w.grade[s][i] / 255;
+  if (v <= 0) return 0;
+  let h = (i * 2654435761 + s * 40503 + w.seed * 97) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 2246822519) >>> 0; h = (h ^ (h >>> 13)) >>> 0;
+  return (h % 10000) / 10000 < NUGGET_P ? v / NUGGET_P : 0;
+}
+
+/** Échantillon en vrac le long d'un forage : remplace les teneurs de la carotte par les vraies teneurs moyennes. */
+export function bulkSample(w: World, h: Hole): Hole {
+  const grade = h.grade.map((g, s) => g.map((_, k) => w.grade[s][idx(Math.floor(h.px[k]), Math.floor(h.py[k]), h.pz[k])] / 255));
+  return { ...h, grade, bulk: true, cost: h.cost + BULK_COST };
 }
 
 export interface Intercept { from: number; to: number; avg: number }

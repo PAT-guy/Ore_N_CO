@@ -33,6 +33,8 @@ export interface Econ {
   wet: number;
   /** carrière : coûts propres et transport vers la ville (€/t), sinon null */
   quarry: { mine: number; proc: number; fixed: number; perMt: number; townKm: number; transport: number } | null;
+  /** coûts propres à la province (gemmes), sinon null */
+  costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
@@ -42,6 +44,7 @@ export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
   const q = prov.quarry;
   const townKm = q ? Math.round(4 + 28 * mulberry32(seed * 53 + 11)()) : 0;
   return {
+    costs: prov.costs ?? null,
     quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm } : null,
     mult,
     rev: prov.rev0.map((r, i) => r * mult[i]),

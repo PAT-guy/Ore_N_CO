@@ -12,7 +12,7 @@ import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, savePr
 import { forecast, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
-import { bestIntercept, drillHole, holeCost, previewTrace, type Hole } from './drill';
+import { bestIntercept, BULK_COST, bulkSample, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
 import { scoreInterp, type Measure, type Trace } from './interp';
 import { readHole } from './system';
@@ -297,6 +297,7 @@ function updateResources() {
   const e = makeEcon(world.seed, world.env, world.province);
   const q = e.quarry;
   if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  else if (world.province.nugget) $('prices').innerHTML = `<b>Gemmes</b> : il n'y a pas de cours officiel, chaque pierre est négociée selon sa taille, sa couleur et sa pureté. Valeur moyenne du carat brut retenue : diamant ${Math.round(e.rev[0] * 100 / 0.9)} $, rubis et saphir ${Math.round(e.rev[1] * 100 / 0.8)} $, émeraude ${Math.round(e.rev[2] * 100 / 0.8)} $, tourmaline et béryl ${Math.round(e.rev[3] * 100 / 0.8)} $ (moyenne d'un tout-venant : beaucoup de petites pierres, quelques belles). Traitement par milieu dense et tri optique : moins cher qu'une usine de métaux.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
@@ -622,7 +623,23 @@ function systemHtml(h: Hole): string {
 }
 
 function coreText(h: Hole) {
-  $('coreText').innerHTML = `${verdictHtml(h)}${systemHtml(h)}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  const nug = world.province.nugget
+    ? h.bulk
+      ? '<div class="hint"><b>Échantillon en vrac réalisé</b> : ces teneurs sont fiables.</div>'
+      : `<div class="hint"><b>Attention, effet pépite.</b> Une carotte de forage pèse quelques dizaines de kilos par mètre : elle ne contient presque jamais de pierre, même dans un gisement riche. Ces teneurs sont surtout du hasard (souvent zéro, parfois énormes). Seul un échantillon en vrac de plusieurs centaines de tonnes donne une teneur fiable.</div><div class="row"><button id="bulkBtn" ${closed || budget < BULK_COST ? 'disabled' : ''}>Échantillon en vrac le long de ce forage (${money(BULK_COST)})</button></div>`
+    : '';
+  $('coreText').innerHTML = `${verdictHtml(h)}${systemHtml(h)}${nug}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  const b = document.getElementById('bulkBtn');
+  if (b) b.onclick = () => {
+    if (closed || budget < BULK_COST || h.bulk) return;
+    const k = holes.indexOf(h);
+    if (k < 0) return;
+    holes[k] = bulkSample(world, h);
+    if (!scenario?.freeDrill) budget -= BULK_COST;
+    estCache = null;
+    refresh();
+    openCore(holes[k], false);
+  };
 }
 
 interface Run { from: number; to: number; rock: number; g: number[] }
@@ -791,7 +808,7 @@ function snapshot(): SaveData {
   return {
     format: SAVE_FORMAT, game: GAME_VERSION, savedAt: new Date().toISOString(), fingerprint: fingerprint(world),
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
-    budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost })),
+    budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
     preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing,
   };
 }
@@ -818,7 +835,7 @@ function restore(d: SaveData): string | null {
     const pre = holes.length; // forages déjà en place d'un atelier
     for (const s of d.surveys) applySurvey(s);
     purchases = d.surveys.slice();
-    d.holes.slice(pre).forEach((h) => holes.push(drillHole(world, holes.length + 1, h.x, h.y, h.cells, Infinity, h.az, h.plunge)));
+    d.holes.slice(pre).forEach((h) => { const dh = drillHole(world, holes.length + 1, h.x, h.y, h.cells, Infinity, h.az, h.plunge); holes.push(h.bulk ? bulkSample(world, dh) : dh); });
     preds = new Map(d.preds);
     traces = d.traces ?? [];
     measures = d.measures ?? [];
@@ -1269,7 +1286,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
     body = `${back}<h2 class="title big">Défi du jour et classe</h2>
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
-      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="carriere">Carrière</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));

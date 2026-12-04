@@ -31,6 +31,23 @@ export function readHole(w: World, h: Hole): SystemReading {
   let kOxEnd = kOx;
   for (let k = 0; k < h.cells; k++) if (h.alt[k] === Alt.Oxidized) kOxEnd = k + 1;
 
+  if (w.province.id === 'gemmes') {
+    const kKim = first(h, (k) => h.rock[k] === Rock.Kimberlite);
+    const kPeg = first(h, (k) => h.rock[k] === Rock.Pegmatite);
+    const kMar = first(h, (k) => h.rock[k] === Rock.Limestone);
+    const kBlk = first(h, (k) => h.rock[k] === Rock.CarbShale);
+    const kGr = first(h, (k) => h.rock[k] === Rock.Granite);
+    const hosts = [kKim >= 0 ? `kimberlite à ${at(kKim)}` : '', kPeg >= 0 ? `pegmatite à ${at(kPeg)}` : '', kMar >= 0 ? `marbre à ${at(kMar)}` : '', kBlk >= 0 ? `schistes noirs à ${at(kBlk)}` : ''].filter(Boolean);
+    const caution = h.bulk ? '' : ' (teneurs de carotte non fiables : effet pépite)';
+    return {
+      source: { state: kKim >= 0 || kGr >= 0 ? 'prouvé' : 'non observé', text: kKim >= 0 ? 'kimberlite : magma venu du manteau, porteur possible de diamants' : kGr >= 0 ? 'granite traversé : source des fluides et des pegmatites' : 'ni kimberlite ni granite dans ce forage' },
+      transport: { state: hosts.length ? 'probable' : 'non observé', text: hosts.length ? `roches hôtes traversées : ${hosts.join(', ')}` : 'aucune roche hôte de gemmes' },
+      trap: { state: trapped ? (h.bulk ? 'prouvé' : 'probable') : hosts.length ? 'non observé' : 'absent ici', text: trapped ? `${trapText}${caution}` : hosts.length ? `aucune pierre dans la carotte${caution} : cela ne prouve pas que la roche est stérile` : 'pas de roche hôte, pas de gemmes' },
+      preservation: { state: 'prouvé', text: kKim >= 0 ? 'la kimberlite est tendre et s\'altère vite : elle forme souvent une dépression' : 'gemmes très résistantes : elles survivent à l\'érosion et passent dans les graviers' },
+      vector: kKim >= 0 ? (h.bulk ? 'Tu as la vraie teneur de la cheminée. Délimite son contour avec quelques forages, puis estime.' : 'Tu es dans la cheminée. Ne juge pas sa richesse sur la carotte : fais un échantillon en vrac.') : kMar >= 0 && kGr < 0 ? 'Marbre : le corindon est près du contact avec le granite. Les graviers en aval peuvent en concentrer.' : 'Cherche une anomalie magnétique ronde et remonte les minéraux indicateurs vers l\'amont.',
+      barrenCause: trapped ? null : hosts.length ? 'système sans piège' : 'hors système',
+    };
+  }
   if (w.province.id === 'carriere') {
     const kHard = first(h, (k) => h.grade[0][k] >= 0.6);
     const kAllu = first(h, (k) => h.rock[k] === Rock.Alluvium);

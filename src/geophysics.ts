@@ -22,6 +22,8 @@ const PROPS: [number, number, number][] = [
   [2.95, 0.15, 0.03], // gabbro
   [2.75, 0.02, 0.02], // anorthosite
   [4.3, 0.4, 0.05], // chromitite
+  [2.7, 0.35, 0.04], // kimberlite : magnétite et ilménite
+  [2.6, 0, 0.01], // pegmatite
 ];
 void Rock;
 
@@ -106,7 +108,7 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
  * sédiments 1e-4 à 1e-3, andésite ~0,02, granite à magnétite ~0,005, skarn à magnétite ~0,05, formation ferrifère ~0,5,
  * péridotite serpentinisée ~0,05. Voir docs/CONSTANTES.md.
  */
-export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01];
+export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001];
 const G = 6.674e-11;
 const F_NT = 50000; // intensité du champ terrestre (nT)
 const INC = (60 * Math.PI) / 180; // inclinaison du champ (latitudes moyennes)
@@ -245,7 +247,7 @@ export function relabelSurveys(w: World) {
   [0, 1, 2].forEach((e) => {
     const d = SURVEYS.find((x) => x.kind === (`gc${e}` as SurveyKind));
     if (!d) return;
-    d.label = `Géochimie des sols, ${w.province.commodities[e].name.toLowerCase()}`;
+    d.label = w.province.nugget ? `Minéraux indicateurs, ${w.province.commodities[e].name.toLowerCase()}` : `Géochimie des sols, ${w.province.commodities[e].name.toLowerCase()}`;
     d.unit = w.province.geochem.units[e];
   });
 }
