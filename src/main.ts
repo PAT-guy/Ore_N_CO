@@ -5,6 +5,7 @@ import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
+import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { forecast, founderShare, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
@@ -65,6 +66,10 @@ let potentialNpv = 0;
 let potentialPlan: Plan | null = null;
 let scoreNpv = 0;
 let lastLocs: Record<string, string> | null = null;
+let scenario: Scenario | null = null;
+let classCode: string | null = null;
+let scenarioDone = false;
+let started = false;
 let preds = new Map<number, Prediction>();
 const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
@@ -564,7 +569,7 @@ function holeList() {
 }
 
 function hud() {
-  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span>Graine <b>${world.seed.toLocaleString('fr-FR')}</b></span>`;
+  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span>${scenario ? `${scenario.kind === 'mission' ? 'Mission' : 'Atelier'} <b>${scenario.title}</b>` : classCode ? `Classe <b>${classCode}</b>` : `Graine <b>${world.seed.toLocaleString('fr-FR')}</b>`}</span>${scenario?.freeDrill ? '<span class="hint">forages gratuits</span>' : ''}`;
 }
 
 const narrow = () => window.matchMedia('(max-width: 900px)').matches;
@@ -597,8 +602,37 @@ function stepDone(i: number): boolean {
   return [ack0, surveyData.size > 0, holes.length >= 5, viewedBlocks, designing || closed, closed][i];
 }
 
+function scenarioState() {
+  return {
+    world, holes, surveysBought: [...surveyData.keys()].length - (scenario?.freeSurveys?.length ?? 0),
+    preds: predictionStats(holes, preds), indicatedTonnes: () => summarize(currentEstimate()).indicated.tonnes,
+    closed, note: closed ? finalScore().note : null,
+  };
+}
+
+function renderScenario(box: HTMLElement) {
+  const sc = scenario!;
+  const pr = sc.progress(scenarioState());
+  const ok = pr.value >= 1 && (sc.endOnSuccess || closed);
+  const ko = !ok && !!sc.failed?.(scenarioState());
+  if (ok && !scenarioDone) { scenarioDone = true; saveProgress(sc.id, true, pr.value); }
+  if (closed && !ok) saveProgress(sc.id, false, pr.value);
+  const list = sc.kind === 'mission' ? MISSIONS : ATELIERS;
+  const i = list.indexOf(sc);
+  const next = sc.kind === 'mission' && i < list.length - 1 ? list[i + 1] : null;
+  box.style.display = '';
+  box.innerHTML = `<div class="gline"><b>${sc.kind === 'mission' ? `Mission ${i + 1}/${list.length}` : 'Atelier'} · ${sc.title}</b><span class="sp">${sc.goal} <span class="prog"><i style="width:${Math.round(100 * pr.value)}%"></i></span> ${pr.label}${ok ? ' · <b class="okb">Réussi</b>' : ko ? ' · <b class="ko">Échoué : relis les consignes et recommence</b>' : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Consignes'}</button>${ok && next ? '<button id="g-next" class="primary">Mission suivante</button>' : ''}${ko ? '<button id="g-retry" class="primary">Recommencer</button>' : ''}<button id="g-home">Accueil</button></div>${guideOpen ? `<div class="gmore">${sc.intro}</div>` : ''}`;
+  $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
+  $('g-home').onclick = () => showHome();
+  const nx = document.getElementById('g-next');
+  if (nx && next) nx.onclick = () => startScenario(next);
+  const rt = document.getElementById('g-retry');
+  if (rt) rt.onclick = () => startScenario(sc);
+}
+
 function renderGuide() {
   const box = $('guide');
+  if (scenario) { renderScenario(box); return; }
   if (guideHidden) { box.style.display = 'none'; return; }
   box.style.display = '';
   const cur = GUIDE.findIndex((_, i) => !stepDone(i));
@@ -700,7 +734,7 @@ function confirmDrill() {
   const cells = Number($<HTMLSelectElement>('holeLen').value);
   const az = Number($<HTMLSelectElement>('azimuth').value), pl = Number($<HTMLSelectElement>('plunge').value);
   const h = drillHole(world, holes.length + 1, c.x, c.y, cells, budget, az, pl);
-  budget -= h.cost;
+  if (!scenario?.freeDrill) budget -= h.cost;
   holes.push(h);
   if (predForm.on) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
   pendingDrill = null;
@@ -840,7 +874,7 @@ function showDebrief() {
   lastLocs = depositLocations(analyse(dIn));
   openDebrief($('dcontent'), dIn, {
     sheets: (locs) => { lastLocs = locs; openSheets(world, locs); },
-    replay: () => { $('debrief').style.display = 'none'; newWorld(world.seed); },
+    replay: () => { $('debrief').style.display = 'none'; if (scenario) startScenario(scenario); else newWorld(world.seed); },
   });
 }
 $('dclose').onclick = () => { $('debrief').style.display = 'none'; };
@@ -888,6 +922,9 @@ $('regen').onclick = () => {
   forcedCtx = ($<HTMLSelectElement>('ctx').value || undefined) as ContextId | undefined;
   diffIdx = Number($<HTMLSelectElement>('diff').value);
   $('newGame').style.display = 'none';
+  scenario = null;
+  classCode = null;
+  started = true;
   newWorld(Number($<HTMLInputElement>('seed').value) || 1);
 };
 $('rand').onclick = () => { $<HTMLInputElement>('seed').value = String(randomSeed()); };
@@ -918,5 +955,94 @@ $<HTMLInputElement>('god').onchange = (e) => {
   refresh();
 };
 
+// ------------------------------------------------------------------ accueil et modes de jeu
+
+function startScenario(sc: Scenario) {
+  scenario = sc;
+  scenarioDone = false;
+  classCode = null;
+  guideOpen = true;
+  forcedProv = sc.province;
+  forcedCtx = sc.ctx;
+  diffIdx = sc.diff;
+  $('home').style.display = 'none';
+  started = true;
+  newWorld(sc.seed);
+  if (sc.freeSurveys) {
+    for (const k of sc.freeSurveys) surveyData.set(k, Float32Array.from(surveyField(world, k)));
+    survey = sc.freeSurveys[0];
+    mode = 'survey';
+  }
+  if (sc.preHoles) {
+    const g = sc.preHoles;
+    for (let y = g.y0; y <= g.y1; y += g.step) for (let x = g.x0; x <= g.x1; x += g.step) holes.push(drillHole(world, holes.length + 1, x, y, g.len));
+  }
+  refresh();
+}
+
+function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | undefined, diff: number, code: string | null = null) {
+  scenario = null;
+  classCode = code;
+  forcedProv = prov;
+  forcedCtx = ctx;
+  diffIdx = diff;
+  $('home').style.display = 'none';
+  started = true;
+  newWorld(seed);
+}
+
+const todaySeed = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+
+function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
+  const el = $('home');
+  el.style.display = '';
+  const prog = readProgress();
+  const back = '<button class="hback" data-go="main">← Accueil</button>';
+  const card = (go: string, title: string, sub: string, meta: string) => `<button class="hcard" data-go="${go}"><b>${title}</b><span>${sub}</span><small>${meta}</small></button>`;
+  const doneM = MISSIONS.filter((m) => prog[m.id]?.done).length;
+  let body = '';
+  if (view === 'main') {
+    body = `<div class="hhero"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.4"></path></svg><h1>Ore N Co</h1><p>Un jeu d'exploration minière pour apprendre à lire le sous-sol : carte géologique, levés, forages, estimation, décision.</p></div>
+      <div class="hgrid">
+        ${card('campaign', 'Campagne', 'Six missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.', `${doneM} / ${MISSIONS.length} réussies`)}
+        ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
+        ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
+        ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
+      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : ''}`;
+  } else if (view === 'campaign' || view === 'ateliers') {
+    const list = view === 'campaign' ? MISSIONS : ATELIERS;
+    body = `${back}<h2 class="title big">${view === 'campaign' ? 'Campagne' : 'Ateliers'}</h2><p class="hint">${view === 'campaign' ? 'Chaque mission débloque la suivante. Les consignes s\'affichent au-dessus de la carte.' : 'Forages gratuits : seule la compétence travaillée compte.'}</p><div class="hlist">${list.map((sc, i) => {
+      const open = view === 'ateliers' || unlocked(i, prog);
+      const st = prog[sc.id];
+      return `<div class="hrow${open ? '' : ' locked'}"><div class="hnum">${view === 'campaign' ? i + 1 : '◆'}</div><div class="htxt"><b>${sc.title}</b><span>${sc.skill}. ${sc.goal}</span></div><div class="hst">${st?.done ? '<span class="okb">Réussi</span>' : open ? '' : 'Verrouillé'}</div><button class="primary" data-sc="${sc.id}" ${open ? '' : 'disabled'}>${st?.done ? 'Rejouer' : 'Jouer'}</button></div>`;
+    }).join('')}</div>`;
+  } else if (view === 'class') {
+    body = `${back}<h2 class="title big">Défi du jour et classe</h2>
+      <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
+      <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+  }
+  el.innerHTML = `<div class="hbox">${body}</div>`;
+  el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
+    const g = b.dataset.go!;
+    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class') showHome(g);
+    else if (g === 'free') { $('home').style.display = 'none'; $('newGame').style.display = ''; }
+    else if (g === 'resume') $('home').style.display = 'none';
+    else if (g === 'daily') startFree(todaySeed(), undefined, undefined, 1);
+    else if (g === 'join') {
+      const raw = (document.getElementById('hcode') as HTMLInputElement).value;
+      const c = parseClassCode(raw);
+      if (!c) { $('hcodeErr').textContent = 'Code non reconnu. Format attendu : deux lettres, un tiret, un nombre (AN-48213).'; return; }
+      startFree(c.seed, c.province, undefined, c.diff, raw.trim().toUpperCase());
+    } else if (g === 'mkcode') {
+      const prov = ((document.getElementById('tprov') as HTMLSelectElement).value || undefined) as ProvinceId | undefined;
+      const code = makeClassCode(prov, Number((document.getElementById('tdiff') as HTMLSelectElement).value), randomSeed());
+      $('tcode').innerHTML = `Code à donner aux élèves : <b>${code}</b><br><span class="hint">Chaque élève le saisit dans « Rejoindre une classe ».</span>`;
+    }
+  }));
+  el.querySelectorAll<HTMLButtonElement>('[data-sc]').forEach((b) => (b.onclick = () => startScenario([...MISSIONS, ...ATELIERS].find((s) => s.id === b.dataset.sc)!)));
+}
+
+$('homeBtn').onclick = () => showHome();
 newWorld(1);
-$('newGame').style.display = '';
+showHome();

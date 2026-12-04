@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.20
+# Ore N Co : document de conception V0.21
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,15 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Accueil et modes de jeu (V0.21)
+Écran d'accueil (au lancement, et par le logo) avec quatre modes, construits sur un socle commun de scénarios (monde imposé, objectif mesuré en continu, facilités éventuelles : forages gratuits, levés offerts sur toute la carte, maille de forages déjà en place).
+Campagne : six missions débloquées une à une, chacune liée à une compétence. 1 Lire la carte (désert, prédire juste la roche sur 3 forages sur 5, échec et reprise sinon). 2 Trouver le pluton (acheter un levé puis recouper une intrusion). 3 Recouper une faille (intervalle d'or). 4 Délimiter une ressource (5 Mt indiquées). 5 Décider (au moins 10/20). 6 L'intrusion litée (au moins 10/20). Graines choisies après vérification que l'objectif est atteignable. Progression enregistrée dans le navigateur.
+Partie libre : la partie complète avec tous les réglages.
+Ateliers (forages gratuits) : prédire des carottes (8 prédictions), interpréter des levés (magnétisme, polarisation provoquée et géochimie offerts), juger un modèle de blocs (maille déjà forée, comparaison avec la réalité au débriefing), choisir un plan de mine (gisement déjà foré).
+Défi du jour et classe : défi du jour (graine tirée de la date) ; code de classe créé par l'enseignant (province, difficulté, graine, par exemple AN-48213) et saisi par les élèves, qui jouent le même monde et comparent leurs notes.
+Pendant un scénario, la bande du guide affiche l'objectif, une barre de progression, les consignes et, une fois réussi, l'accès à la mission suivante.
+Limites : progression et scores restent dans le navigateur de chaque joueur, sans classement partagé ; le code de classe ne transmet pas les résultats à l'enseignant.
 
 ## Écrans de la maquette (V0.20)
 Nouvelle partie et glossaire en tiroirs à droite ; province choisie par boutons radio décrits ; glossaire avec recherche insensible aux accents et intertitres par lettre.

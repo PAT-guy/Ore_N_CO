@@ -1,0 +1,181 @@
+import type { ContextId } from './geology/environment';
+import type { ProvinceId } from './geology/province';
+import type { World } from './geology/engine';
+import { Rock } from './geology/rocks';
+import { bestIntercept, type Hole } from './drill';
+import type { SurveyKind } from './geophysics';
+import type { PredictionStats } from './study';
+
+/** Ce qu'un objectif peut regarder pour juger de la réussite. */
+export interface ScenarioState {
+  world: World;
+  holes: Hole[];
+  surveysBought: number;
+  preds: PredictionStats;
+  indicatedTonnes: () => number;
+  closed: boolean;
+  note: number | null;
+}
+
+export interface Scenario {
+  id: string;
+  kind: 'mission' | 'atelier';
+  title: string;
+  skill: string;
+  intro: string;
+  seed: number;
+  province: ProvinceId;
+  ctx?: ContextId;
+  diff: number;
+  /** forages gratuits (atelier) : le budget et la part ne bougent pas */
+  freeDrill?: boolean;
+  /** levés offerts sur toute la carte */
+  freeSurveys?: SurveyKind[];
+  /** forages déjà en place au départ : grille (pas en cellules) et zone */
+  preHoles?: { x0: number; y0: number; x1: number; y1: number; step: number; len: number };
+  /** texte de l'objectif et mesure de progression (0 à 1) */
+  goal: string;
+  progress: (s: ScenarioState) => { value: number; label: string };
+  /** la mission se termine dès que la progression atteint 1 (sinon, elle se juge en fin de partie) */
+  endOnSuccess: boolean;
+  /** échec avant la fin, s'il y a lieu */
+  failed?: (s: ScenarioState) => boolean;
+}
+
+const hit = (h: Hole, rocks: number[]) => h.rock.some((r) => rocks.includes(r));
+
+export const MISSIONS: Scenario[] = [
+  {
+    id: 'm1', kind: 'mission', title: 'Lire la carte', skill: 'Prédire le sous-sol à partir de l\'affleurement',
+    intro: "Désert, roche à nu : tout ce que tu dois savoir est sur la carte. Avant chaque forage, prédis la roche à la profondeur choisie. Les couches plissées affleurent en bandes : suis-les en profondeur.",
+    seed: 5, province: 'arc', ctx: 'desert', diff: 0, freeDrill: true,
+    goal: 'Prédire juste la roche sur 3 forages (sur 5 au plus).',
+    progress: (s) => {
+      const ok = Math.round((s.preds.rockRate ?? 0) * (s.preds.n));
+      return { value: Math.min(1, ok / 3), label: `${ok} / 3 roches justes, ${s.preds.n} prédiction${s.preds.n > 1 ? 's' : ''}` };
+    },
+    endOnSuccess: true,
+    failed: (s) => s.preds.n >= 5 && Math.round((s.preds.rockRate ?? 0) * s.preds.n) < 3,
+  },
+  {
+    id: 'm2', kind: 'mission', title: 'Trouver le pluton', skill: 'Utiliser un levé avant de forer',
+    intro: "Un pluton est caché sous la plaine. Les intrusions sont souvent magnétiques. Achète un levé magnétique sur une zone, repère l'anomalie, puis fore dedans.",
+    seed: 7, province: 'arc', ctx: 'plaine', diff: 1,
+    goal: 'Acheter au moins un levé, puis recouper une intrusion (granite, porphyre ou skarn).',
+    progress: (s) => {
+      const found = s.holes.some((h) => hit(h, [Rock.Granite, Rock.Porphyry, Rock.Skarn]));
+      return { value: (s.surveysBought > 0 ? 0.5 : 0) + (found ? 0.5 : 0), label: `${s.surveysBought > 0 ? 'Levé acheté' : 'Aucun levé'} · ${found ? 'intrusion recoupée' : 'intrusion non recoupée'}` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'm3', kind: 'mission', title: 'Recouper une faille', skill: 'Orienter un forage incliné',
+    intro: "L'or est piégé sur une faille à fort pendage. Un forage vertical la longe sans la traverser. Repère sa trace sur la carte (contacts décalés), puis fore incliné à contre-pendage.",
+    seed: 3, province: 'arc', ctx: 'plaine', diff: 1,
+    goal: 'Obtenir un intervalle d\'or au-dessus du seuil.',
+    progress: (s) => {
+      const ok = s.holes.some((h) => bestIntercept(h, 1));
+      return { value: ok ? 1 : 0, label: ok ? 'Or recoupé' : `${s.holes.length} forage${s.holes.length > 1 ? 's' : ''}, pas encore d'or` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'm4', kind: 'mission', title: 'Délimiter une ressource', skill: 'Forer en maille serrée pour l\'estimation',
+    intro: "Une ressource n'est indiquée qu'avec plusieurs forages proches. Trouve le porphyre, puis resserre la maille autour (60 m environ) jusqu'à 5 Mt indiquées.",
+    seed: 1, province: 'arc', ctx: 'plaine', diff: 0,
+    goal: 'Atteindre 5 Mt de ressource indiquée.',
+    progress: (s) => {
+      const t = s.holes.length ? s.indicatedTonnes() : 0;
+      return { value: Math.min(1, t / 5e6), label: `${(t / 1e6).toFixed(1)} / 5 Mt indiquées` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'm5', kind: 'mission', title: 'Décider', skill: 'Mener un projet jusqu\'à la décision',
+    intro: "Une partie complète en montagne : explore, prédis, estime, conçois la mine, puis lance ou abandonne. Abandonner peut être la bonne réponse.",
+    seed: 6, province: 'arc', ctx: 'montagne', diff: 1,
+    goal: 'Obtenir au moins 10 / 20.',
+    progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Note calculée en fin de partie' : `${s.note.toFixed(1)} / 20` }),
+    endOnSuccess: false,
+  },
+  {
+    id: 'm6', kind: 'mission', title: 'L\'intrusion litée', skill: 'Une autre province, d\'autres règles',
+    intro: "Ici, la minéralisation est en couches minces et très continues : quelques forages bien placés suffisent à les suivre. Repère le litage incliné sur la carte.",
+    seed: 1, province: 'layered', ctx: 'plaine', diff: 1,
+    goal: 'Obtenir au moins 10 / 20.',
+    progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Note calculée en fin de partie' : `${s.note.toFixed(1)} / 20` }),
+    endOnSuccess: false,
+  },
+];
+
+export const ATELIERS: Scenario[] = [
+  {
+    id: 'a1', kind: 'atelier', title: 'Prédire des carottes', skill: 'Lecture de carte et prédiction',
+    intro: "Forages gratuits. Avant chacun, prédis la roche et la minéralisation, puis compare avec la carotte. L'atelier se termine après 8 prédictions.",
+    seed: 11, province: 'arc', diff: 0, freeDrill: true,
+    goal: 'Faire 8 prédictions.',
+    progress: (s) => ({ value: Math.min(1, s.preds.n / 8), label: `${s.preds.n} / 8 prédictions · justesse ${Math.round(100 * (s.preds.accuracy ?? 0))} %` }),
+    endOnSuccess: true,
+  },
+  {
+    id: 'a2', kind: 'atelier', title: 'Interpréter des levés', skill: 'Géophysique et géochimie',
+    intro: "Magnétisme, polarisation provoquée et géochimie du cuivre sont offerts sur toute la carte. Compare-les (sélecteur de vue en haut à droite), fore gratuitement sur les anomalies, et vérifie lesquelles sont de vrais gîtes et lesquelles sont des pièges.",
+    seed: 12, province: 'arc', diff: 0, freeDrill: true, freeSurveys: ['mag', 'ip1', 'gc0'],
+    goal: 'Forer 5 anomalies et trouver au moins 2 intervalles minéralisés.',
+    progress: (s) => {
+      const min = s.holes.filter((h) => [0, 1, 2, 3].some((c) => bestIntercept(h, c))).length;
+      return { value: Math.min(1, s.holes.length / 5) * 0.5 + Math.min(1, min / 2) * 0.5, label: `${s.holes.length} / 5 forages, ${min} / 2 minéralisés` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'a3', kind: 'atelier', title: 'Juger un modèle de blocs', skill: 'Krigeage, maille et lissage',
+    intro: "Une maille de forages est déjà en place. Ouvre l'onglet Estimer, regarde le modèle en plan et en coupe, ajoute quelques forages là où il te semble mal contraint, puis termine (abandonne) pour comparer ton modèle à la réalité dans le débriefing.",
+    seed: 1, province: 'arc', diff: 0, freeDrill: true, preHoles: { x0: 46, y0: 52, x1: 74, y1: 80, step: 7, len: 72 },
+    goal: 'Terminer et lire « Prévision contre réalité » dans le débriefing.',
+    progress: (s) => ({ value: s.closed ? 1 : 0, label: s.closed ? 'Débriefing ouvert' : 'Termine quand tu es prêt (onglet Exploiter, Abandonner)' }),
+    endOnSuccess: false,
+  },
+  {
+    id: 'a4', kind: 'atelier', title: 'Choisir un plan de mine', skill: 'Économie minière',
+    intro: "Le gisement est déjà bien foré. Compare fosse et souterrain, joue sur la marge minimale et la capacité, regarde la VAN prudente, puis lance. Seule ta décision compte ici.",
+    seed: 1, province: 'mixte', diff: 1, freeDrill: true, preHoles: { x0: 48, y0: 55, x1: 72, y1: 79, step: 6, len: 72 },
+    goal: 'Lancer une mine avec une VAN réelle positive.',
+    progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : concevoir, puis lancer' }),
+    endOnSuccess: false,
+  },
+];
+
+const KEY = 'orenco-campaign';
+export function readProgress(): Record<string, { done: boolean; best: number }> {
+  try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; }
+}
+export function saveProgress(id: string, done: boolean, value: number) {
+  try {
+    const all = readProgress();
+    const e = all[id] ?? { done: false, best: 0 };
+    e.done = e.done || done;
+    e.best = Math.max(e.best, value);
+    all[id] = e;
+    localStorage.setItem(KEY, JSON.stringify(all));
+  } catch { /* stockage indisponible */ }
+}
+/** Une mission est accessible si la précédente est réussie. */
+export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[MISSIONS[i - 1].id]?.done;
+
+// ------------------------------------------------------------------ codes de classe
+
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', M: 'mixte', X: undefined };
+const DL = ['F', 'N', 'D'];
+
+/** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */
+export function makeClassCode(province: ProvinceId | undefined, diff: number, seed: number): string {
+  const p = Object.keys(PL).find((k) => PL[k] === province) ?? 'X';
+  return `${p}${DL[diff]}-${seed}`;
+}
+
+export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
+  const m = code.trim().toUpperCase().match(/^([ALMX])([FND])-(\d{1,9})$/);
+  if (!m) return null;
+  return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
+}
