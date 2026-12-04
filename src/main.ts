@@ -12,6 +12,7 @@ import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } f
 import { bestIntercept, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
 import { scoreInterp, type Measure, type Trace } from './interp';
+import { GAME_VERSION, SAVE_FORMAT, clearSave, fingerprint, parseSave, readSave, writeSave, type SaveData, type SavedSurvey } from './save';
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
 const S = 4;
@@ -75,6 +76,8 @@ let traceKind: 'contact' | 'faille' = 'contact';
 let classCode: string | null = null;
 let scenarioDone = false;
 let started = false;
+let purchases: SavedSurvey[] = [];
+let restoring = false;
 let preds = new Map<number, Prediction>();
 const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
@@ -730,7 +733,66 @@ function renderHistory() {
 
 // ------------------------------------------------------------------ cycle de partie
 
+function snapshot(): SaveData {
+  return {
+    format: SAVE_FORMAT, game: GAME_VERSION, savedAt: new Date().toISOString(), fingerprint: fingerprint(world),
+    seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
+    budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost })),
+    preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing,
+  };
+}
+
+let saveTimer = 0;
+/** Sauvegarde automatique de la partie en cours ; une partie terminée efface la sauvegarde. */
+function autosave() {
+  if (restoring || !started) return;
+  clearTimeout(saveTimer);
+  saveTimer = window.setTimeout(() => (closed ? clearSave() : writeSave(snapshot())), 400);
+}
+
+/** Reprend une partie sauvegardée. Renvoie un message d'erreur, ou null si tout s'est bien passé. */
+function restore(d: SaveData): string | null {
+  const sc = d.scenario ? [...MISSIONS, ...ATELIERS].find((s) => s.id === d.scenario) : null;
+  restoring = true;
+  try {
+    if (sc) startScenario(sc);
+    else startFree(d.seed, d.province, d.ctx, d.diff, d.classCode);
+    if (fingerprint(world) !== d.fingerprint) {
+      clearSave();
+      return `Cette sauvegarde vient d'une autre version du jeu (${d.game}) : le monde a changé depuis et elle ne peut pas être reprise. Une nouvelle partie a été lancée sur la même graine.`;
+    }
+    const pre = holes.length; // forages déjà en place d'un atelier
+    for (const s of d.surveys) applySurvey(s);
+    purchases = d.surveys.slice();
+    d.holes.slice(pre).forEach((h) => holes.push(drillHole(world, holes.length + 1, h.x, h.y, h.cells, Infinity, h.az, h.plunge)));
+    preds = new Map(d.preds);
+    traces = d.traces ?? [];
+    measures = d.measures ?? [];
+    Object.assign(plan, d.plan);
+    $<HTMLInputElement>('rail').checked = !!plan.rail;
+    designing = d.designing;
+    budget = d.budget;
+    estCache = null;
+  } finally {
+    restoring = false;
+  }
+  refresh();
+  return null;
+}
+
+function alertMsg(m: string) { $('coords').textContent = m; }
+
+function updateSaveUi() {
+  $('saveInfo').textContent = closed
+    ? 'Partie terminée : rien à sauvegarder. La sauvegarde automatique reprend à la prochaine partie.'
+    : 'Ta partie est sauvegardée automatiquement dans ce navigateur. Exporte-la pour la garder ou la continuer sur un autre appareil.';
+  $<HTMLButtonElement>('exportBtn').disabled = closed || !started;
+  $<HTMLButtonElement>('copyBtn').disabled = closed || !started;
+}
+
 function refresh() {
+  autosave();
+  updateSaveUi();
   if (mode === 'blocks' || mode === 'blocksSec') viewedBlocks = true;
   fillSelects();
   renderHistory();
@@ -758,6 +820,7 @@ function newWorld(seed: number) {
   $('envInfo').innerHTML = `Graine ${seed}, difficulté ${DIFFS[diffIdx].name.toLowerCase()}<br><b>${world.province.label}</b><br>${world.province.summary}<br><b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
   holes = [];
+  purchases = [];
   traces = [];
   measures = [];
   curTrace = null;
@@ -818,23 +881,31 @@ function confirmDrill() {
   openCore(h, true);
 }
 
+/** Révèle les valeurs d'un levé sur une zone, station par station (sans coût : utilisé aussi à la reprise). */
+function applySurvey(p: SavedSurvey) {
+  const def = SURVEYS.find((d) => d.kind === p.kind);
+  if (!def) return;
+  const field = surveyField(world, def.kind);
+  let data = surveyData.get(def.kind);
+  if (!data) surveyData.set(def.kind, (data = new Float32Array(NX * NY).fill(NaN)));
+  for (let by = p.y0; by <= p.y1; by += def.step) {
+    for (let bx = p.x0; bx <= p.x1; bx += def.step) {
+      const cx = Math.min(p.x1, bx + (def.step >> 1)), cy = Math.min(p.y1, by + (def.step >> 1));
+      const v = field[cy * NX + cx];
+      for (let y = by; y < Math.min(by + def.step, p.y1 + 1); y++)
+        for (let x = bx; x < Math.min(bx + def.step, p.x1 + 1); x++) data[y * NX + x] = v;
+    }
+  }
+}
+
 function buySurvey() {
   const def = SURVEYS.find((d) => d.kind === survey);
   if (!def || !sel || closed) return;
   const w = sel.x1 - sel.x0 + 1, h = sel.y1 - sel.y0 + 1;
   const cost = stationCount(def, w, h) * def.rate;
   if (cost > budget) return;
-  const field = surveyField(world, def.kind);
-  let data = surveyData.get(def.kind);
-  if (!data) surveyData.set(def.kind, (data = new Float32Array(NX * NY).fill(NaN)));
-  for (let by = sel.y0; by <= sel.y1; by += def.step) {
-    for (let bx = sel.x0; bx <= sel.x1; bx += def.step) {
-      const cx = Math.min(sel.x1, bx + (def.step >> 1)), cy = Math.min(sel.y1, by + (def.step >> 1));
-      const v = field[cy * NX + cx];
-      for (let y = by; y < Math.min(by + def.step, sel.y1 + 1); y++)
-        for (let x = bx; x < Math.min(bx + def.step, sel.x1 + 1); x++) data[y * NX + x] = v;
-    }
-  }
+  applySurvey({ kind: def.kind, x0: sel.x0, y0: sel.y0, x1: sel.x1, y1: sel.y1 });
+  purchases.push({ kind: def.kind, x0: sel.x0, y0: sel.y0, x1: sel.x1, y1: sel.y1 });
   budget -= cost;
   sel = null;
   mode = 'survey';
@@ -1088,6 +1159,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
   const back = '<button class="hback" data-go="main">← Accueil</button>';
   const card = (go: string, title: string, sub: string, meta: string) => `<button class="hcard" data-go="${go}"><b>${title}</b><span>${sub}</span><small>${meta}</small></button>`;
   const doneM = MISSIONS.filter((m) => prog[m.id]?.done).length;
+  const saved = readSave();
   let body = '';
   if (view === 'main') {
     body = `<div class="hhero"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.4"></path></svg><h1>Ore N Co</h1><p>Un jeu d'exploration minière pour apprendre à lire le sous-sol : carte géologique, levés, forages, estimation, décision.</p></div>
@@ -1096,7 +1168,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
-      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : ''}`;
+      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
   } else if (view === 'campaign' || view === 'ateliers') {
     const list = view === 'campaign' ? MISSIONS : ATELIERS;
     body = `${back}<h2 class="title big">${view === 'campaign' ? 'Campagne' : 'Ateliers'}</h2><p class="hint">${view === 'campaign' ? 'Chaque mission débloque la suivante. Les consignes s\'affichent au-dessus de la carte.' : 'Forages gratuits : seule la compétence travaillée compte.'}</p><div class="hlist">${list.map((sc, i) => {
@@ -1116,6 +1188,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
     if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class') showHome(g);
     else if (g === 'free') { $('home').style.display = 'none'; $('newGame').style.display = ''; }
     else if (g === 'resume') $('home').style.display = 'none';
+    else if (g === 'restore' && saved) { const err = restore(saved); if (err) { $('saveMsg').textContent = err; alertMsg(err); } }
     else if (g === 'daily') startFree(todaySeed(), undefined, undefined, 1);
     else if (g === 'join') {
       const raw = (document.getElementById('hcode') as HTMLInputElement).value;
@@ -1132,5 +1205,32 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
 }
 
 $('homeBtn').onclick = () => showHome();
+$('exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(snapshot(), null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ore-n-co-${world.seed}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  $('saveMsg').textContent = 'Fichier exporté. Si rien n\'est téléchargé, utilise « Copier » et colle le texte dans un fichier.';
+};
+$('copyBtn').onclick = async () => {
+  try { await navigator.clipboard.writeText(JSON.stringify(snapshot())); $('saveMsg').textContent = 'Partie copiée dans le presse-papiers.'; }
+  catch { $('saveMsg').textContent = 'Copie refusée par le navigateur : utilise « Exporter la partie ».'; }
+};
+$<HTMLInputElement>('importFile').onchange = async (e) => {
+  const f = (e.target as HTMLInputElement).files?.[0];
+  if (!f) return;
+  const d = parseSave(await f.text());
+  (e.target as HTMLInputElement).value = '';
+  if (!d) { $('saveMsg').textContent = 'Fichier non reconnu : ce n\'est pas une partie Ore N Co, ou elle vient d\'un format plus ancien.'; return; }
+  const err = restore(d);
+  $('saveMsg').textContent = err ?? 'Partie importée.';
+};
+// application installable : hors ligne après une première visite (pas dans un aperçu intégré)
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && window.top === window.self) {
+  navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne indisponible : le jeu fonctionne quand même */ });
+}
+
 newWorld(1);
 showHome();

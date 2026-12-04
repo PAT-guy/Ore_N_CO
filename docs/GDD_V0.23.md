@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.22
+# Ore N Co : document de conception V0.23
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,14 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Sauvegarde et hors ligne (V0.23)
+Sauvegarde automatique de la partie en cours dans le navigateur, après chaque action (graine, province, contexte, difficulté, mission ou code de classe, budget, forages, prédictions, levés achetés, tracés, mesures, plan de mine). Une partie terminée efface la sauvegarde. L'accueil propose de la reprendre.
+Format versionné (format 1, version du jeu) avec une empreinte du monde : si une nouvelle version du moteur change le monde d'une graine, la sauvegarde est refusée avec une explication, au lieu de reprendre une partie incohérente. La reprise rejoue les forages et les levés à partir de leurs paramètres (le monde est déterministe).
+Export de la partie en fichier JSON, copie dans le presse-papiers, import d'un fichier : pour garder une partie ou la continuer sur un autre appareil.
+Application installable et jouable hors ligne après une première visite : manifeste, icônes, service worker (réseau d'abord pour la page, cache pour les fichiers). Le service worker ne s'installe pas dans un aperçu intégré (artifact).
+Vérifié : reprise identique après rechargement, import dans un navigateur vierge, rechargement sans réseau.
+Limites : la sauvegarde reste liée au navigateur (effacer les données du site la supprime) ; une partie terminée n'est pas conservée, seulement son score.
 
 ## Mode d'interprétation (V0.22)
 Outil Mesurer (gratuit) : sur un affleurement visible, donne la direction, le pendage et le sens du pendage du litage, calculés par le moteur à partir du gradient de la profondeur stratigraphique (même inversion de la déformation que pour les roches). Roches massives (intrusions) et alluvions : pas de mesure. Les mesures s'affichent avec le symbole classique de carte géologique (trait de direction, tiret vers le pendage, valeur).

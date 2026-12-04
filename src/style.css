@@ -281,3 +281,6 @@ details.dsec summary { cursor: pointer; font-weight: 600; color: var(--soft); }
 .prog i { display: block; height: 100%; background: var(--accent); }
 .brand { cursor: pointer; }
 @media (max-width: 900px) { .hgrid { grid-template-columns: 1fr; } .hhero h1 { font-size: 32px; } .hbox { padding: 24px 14px; } .hrow { flex-wrap: wrap; } }
+
+.filebtn { display: inline-flex; align-items: center; border: 1px solid var(--line2); border-radius: 8px; padding: 6px 10px; cursor: pointer; color: var(--soft); font-size: 13px; }
+.filebtn:hover { color: var(--text); border-color: #3d4554; }
