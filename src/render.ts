@@ -22,7 +22,8 @@ export function hillshade(w: World): Float32Array {
     for (let x = 0; x < NX; x++) {
       const dzdx = (h(x + 1, y) - h(x - 1, y)) / 2;
       const dzdy = (h(x, y + 1) - h(x, y - 1)) / 2;
-      const s = 0.8 + 0.18 * (-dzdx - dzdy) ;
+      // lumière du nord-ouest : une pente qui monte vers le sud-est fait face à la lumière
+      const s = 0.8 + 0.18 * (dzdx + dzdy);
       out[y * NX + x] = Math.max(0.5, Math.min(1.25, s));
     }
   }
