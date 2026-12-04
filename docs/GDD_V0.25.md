@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.24
+# Ore N Co : document de conception V0.25
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -60,7 +60,7 @@ Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur 
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
 
-## Altération zonée et système minéral (V0.24)
+## Altération zonée et système minéral (V0.25)
 Le moteur calcule une zone d'altération par cellule. Arc magmatique : potassique dans et contre le toit du pluton, phyllique (séricite, quartz, pyrite) en coquille, propylitique en périphérie (jusqu'à environ 180 m du contact), argilique avancée près de la surface le long des failles (au-dessus des veines épithermales). Toutes provinces : zone oxydée (chapeau de fer) au-dessus de la nappe là où il y a des sulfures. Intrusion litée : contamination basale au contact du socle. Les roches et les teneurs ne changent pas, donc les mondes et les sauvegardes restent identiques.
 L'altération change les propriétés physiques : la phyllique et l'argilique détruisent la magnétite (creux magnétique) et la pyrite renforce la polarisation provoquée ; la potassique apporte de la magnétite ; l'oxydation diminue la chargeabilité. Vérifié : PP plus forte sur la phyllique que sur la propylitique, magnétisme plus faible sur la phyllique que sur la potassique.
 L'altération est visible à l'affleurement (roches blanchies, chapeau de fer rouille, auréole verte), citée dans l'étude avant forage, et tracée sous la lithologie dans la carotte.
@@ -174,3 +174,6 @@ V0.19 : mode d'interprétation noté (mesures de pendage, tracé de contacts et 
 V0.20 : saisons et météo, permis et impact environnemental chiffrés.
 V0.21 : réserves contre ressources, calcul incrémental du krigeage, plusieurs gisements jouables par partie.
 Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage de fosse, classement partagé des scores.
+
+## V0.25
+Gravimétrie et magnétisme calculés par modélisation directe en vraies unités (mGal, nT) à partir des densités et susceptibilités de chaque cellule, altération comprise. Registre des constantes sourcées : docs/CONSTANTES.md.

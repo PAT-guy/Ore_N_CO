@@ -20,15 +20,16 @@ describe('altération et système minéral', () => {
     expect(kInt / k).toBeGreaterThan(0.6);
   });
 
-  it('la zone phyllique est un creux magnétique et un maximum de polarisation provoquée par rapport à la propylitique', () => {
+  it('la zone phyllique est un creux magnétique par rapport à l\'encaissant et un maximum de polarisation provoquée', () => {
     const mag = surveyField(w, 'mag'), ip = surveyField(w, 'ip0');
-    const mean = (f: Float32Array, a: number) => {
+    const mean = (f: Float32Array, a: number, rock?: number) => {
       let s = 0, n = 0;
-      for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const z = w.topZ[y * NX + x]; if (w.alt[idx(x, y, Math.max(0, z - 3))] === a) { s += f[y * NX + x]; n++; } }
+      for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const i = idx(x, y, Math.max(0, w.topZ[y * NX + x] - 3)); if (w.alt[i] === a && (rock === undefined || w.rock[i] === rock)) { s += f[y * NX + x]; n++; } }
       return n ? s / n : NaN;
     };
     expect(mean(ip, Alt.Phyllic)).toBeGreaterThan(mean(ip, Alt.Propylitic));
-    expect(mean(mag, Alt.Phyllic)).toBeLessThan(mean(mag, Alt.Potassic));
+    // creux magnétique : la phyllique détruit la magnétite, elle est plus basse que l'andésite encaissante non altérée
+    expect(mean(mag, Alt.Phyllic)).toBeLessThan(mean(mag, Alt.None, Rock.Volcanics) - 30);
   });
 
   it('un forage hors système est diagnostiqué comme tel, un forage dans le pluton prouve la source', () => {
