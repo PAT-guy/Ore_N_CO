@@ -27,6 +27,7 @@ const IRON: Record<Method, { mine: number; proc: number; rail: number; depth: nu
 };
 const IRON_MIN = 45 / 68;
 const isIron = (m: BlockModel, b: number) => m.econ.bulkSlot >= 0 && m.grade[m.econ.bulkSlot][b] >= IRON_MIN;
+export const QUARRY_MARKET_MT = 1.5;
 const DISCOUNT = 0.1;
 const TAX = 0.3;
 const ROYALTY = 0.03;
@@ -72,6 +73,8 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
   const bs = m.econ.bulkSlot;
   if (isIron(m, b)) return plan.rail ? m.econ.rev[bs] * px(bs) * grades[bs][b] * COMMODITIES[bs].factor : 0;
   let r = 0;
+  // carrière : une tonne ne part que vers un seul débouché, le meilleur
+  if (m.econ.quarry) { for (let s = 0; s < 4; s++) r = Math.max(r, m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor); return r; }
   for (let s = 0; s < 4; s++) if (s !== bs) r += m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor;
   return r;
 };
@@ -92,13 +95,22 @@ export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[]
 /** Exhaure : en dessous de la nappe, coût par tonne proportionnel à l'humidité et à la profondeur noyée. */
 const dewatering = (m: BlockModel, b: number) => 6 * m.econ.wet * Math.max(0, m.depthM[b] - m.econ.wtDepthM) / 100;
 
+/** Coûts de la méthode, remplacés par ceux de la carrière si la province en a. */
+const meth = (m: BlockModel, method: Method) => {
+  const q = m.econ.quarry;
+  if (!q) return METHODS[method];
+  return method === 'pit'
+    ? { name: METHODS.pit.name, mine: q.mine, proc: q.proc + q.transport, depth: 0.01, fixed: q.fixed }
+    : { name: METHODS.ug.name, mine: q.mine * 5, proc: q.proc + q.transport, depth: 0.03, fixed: q.fixed * 3 };
+};
+
 const blockCost = (m: BlockModel, b: number, method: Method) => {
   let c: number;
   if (isIron(m, b)) {
     const i = IRON[method];
     c = i.mine + i.proc + i.rail + i.depth * m.depthM[b];
   } else {
-    const p = METHODS[method];
+    const p = meth(m, method);
     c = p.mine + p.proc + p.depth * m.depthM[b];
   }
   return (c + dewatering(m, b)) * m.econ.envOpex;
@@ -128,7 +140,7 @@ export function design(est: BlockModel, plan: Plan): Design {
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
       if (oreSet.has(b)) value += est.tonnes[b] * (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'pit'));
-      else value -= est.tonnes[b] * METHODS.pit.mine * est.econ.envOpex;
+      else value -= est.tonnes[b] * meth(est, 'pit').mine * est.econ.envOpex;
     }
     if (value >= 0) return { shell, ore, sequence: pitSequence(shell) };
     const kOf = (b: number) => Math.floor(b / (NBX * NBY));
@@ -197,7 +209,8 @@ export function pricePath(seed: number, diff = 1, start?: number[]): number[][] 
 /** Simule l'exploitation du plan avec les teneurs de `source`. Sans trajectoire, les cours restent constants. */
 export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Design, path: number[][] | undefined, risk: Risk): Outcome {
   const oreSet = new Set(d.ore);
-  const capT = plan.capacity * 1e6;
+  // carrière : le marché local (rayon de livraison en camion) absorbe au plus QUARRY_MARKET_MT par an
+  const capT = (est.econ.quarry ? Math.min(plan.capacity, QUARRY_MARKET_MT) : plan.capacity) * 1e6;
   const rows: YearRow[] = [];
   let year = 1, oreT = 0, wasteT = 0, rev = 0, cost = 0;
   let totalOre = 0, totalWaste = 0;
@@ -214,13 +227,13 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
       cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
       oreT += t; totalOre += t;
     } else {
-      cost += t * METHODS[plan.method].mine * est.econ.envOpex * risk.opexMult;
+      cost += t * meth(est, plan.method).mine * est.econ.envOpex * risk.opexMult;
       wasteT += t; totalWaste += t;
     }
     if (oreT >= capT && year < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = (METHODS[plan.method].fixed + CAPEX_PER_MT * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
+  const capex = (meth(est, plan.method).fixed + (est.econ.quarry ? est.econ.quarry.perMt : CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
   let npv = -capex;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
   let neg = 0, wasPositive = false;
@@ -279,7 +292,7 @@ export function potential(tru: BlockModel, seed: number, diff = 1, nominal = fal
     for (const rail of [false, true])
     {
       const d = design(tru, { method, cutoff, capacity: 1, rail });
-      for (const capacity of [1.5, 3, 6, 10]) {
+      for (const capacity of [0.5, 1.5, 3, 6, 10]) {
         const plan = { method, cutoff, capacity, rail };
         const o = simulate(tru, tru, plan, d, path, nominal ? nominalRisk(method) : realRisk(method, seed, diff));
         if (o.npv > best) { best = o.npv; bestPlan = plan; }

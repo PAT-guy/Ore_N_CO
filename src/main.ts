@@ -87,9 +87,12 @@ let preds = new Map<number, Prediction>();
 const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
-const money = (n: number) => Math.round(n).toLocaleString('fr-FR') + ' $';
+const cur = () => (typeof world !== 'undefined' && world?.province.currency) || '$';
+/** En carrière, la géochimie des métaux n'a pas de sens : seuls magnétisme et gravimétrie restent. */
+const visibleSurveys = () => (world?.province.quarry ? SURVEYS.filter((d) => d.kind === 'mag' || d.kind === 'grav') : SURVEYS);
+const money = (n: number) => Math.round(n).toLocaleString('fr-FR') + ' ' + cur();
 const fmtT = (t: number) => (t / 1e6).toFixed(2) + ' Mt';
-const fmtM = (v: number) => (v / 1e6).toFixed(1) + ' M$';
+const fmtM = (v: number) => (v / 1e6).toFixed(1) + ' M' + cur();
 const share = (extra = 0) => founderShare(START_BUDGET - budget + extra, START_BUDGET);
 const pct = (v: number) => `${Math.round(100 * v)} %`;
 
@@ -108,9 +111,9 @@ function fillSelects() {
   const sv = $<HTMLSelectElement>('survey');
   sv.innerHTML = '';
   sv.add(new Option('Choisir un levé...', ''));
-  SURVEYS.forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
+  visibleSurveys().forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
   sv.value = survey;
-  $('svPills').innerHTML = SURVEYS.map((d) => `<button class="pill${d.kind === survey ? ' on' : ''}" data-sv="${d.kind}" title="${d.rate} $ par station">${d.label.replace('Polarisation provoquée', 'PP').replace('Géochimie des sols', 'Géochimie').replace('Magnétisme aéroporté', 'Magnétisme').replace('Gravimétrie au sol', 'Gravimétrie')}</button>`).join('');
+  $('svPills').innerHTML = visibleSurveys().map((d) => `<button class="pill${d.kind === survey ? ' on' : ''}" data-sv="${d.kind}" title="${d.rate} $ par station">${d.label.replace('Polarisation provoquée', 'PP').replace('Géochimie des sols', 'Géochimie').replace('Magnétisme aéroporté', 'Magnétisme').replace('Gravimétrie au sol', 'Gravimétrie')}</button>`).join('');
   document.querySelectorAll<HTMLButtonElement>('#svPills .pill').forEach((b) => (b.onclick = () => { sv.value = b.dataset.sv!; sv.dispatchEvent(new Event('change')); }));
   syncPills();
   const ov = $<HTMLSelectElement>('overlay');
@@ -292,7 +295,9 @@ const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 
 function updateResources() {
   const e = makeEcon(world.seed, world.env, world.province);
-  $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  const q = e.quarry;
+  if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
   $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
@@ -612,6 +617,7 @@ function systemHtml(h: Hole): string {
   const r = readHole(world, h);
   const icon = (st: string) => (st === 'prouvé' ? '<span class="ok">●</span>' : st === 'probable' ? '<span class="mid">◐</span>' : st === 'absent ici' ? '<span class="ko">✕</span>' : '<span class="hint">○</span>');
   const row = (label: string, o: { state: string; text: string }) => `<div class="sysrow">${icon(o.state)}<b>${label}</b><span><em>${o.state}</em> : ${o.text}</span></div>`;
+  if (world.province.quarry) return `<h3>Ce que ce forage prouve (qualité de carrière)</h3><div class="sys">${row('Roche saine', r.source)}${row('Alluvions', r.transport)}${row('Produits', r.trap)}${row('Découverture', r.preservation)}</div><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
   return `<h3>Ce que ce forage prouve (${T('Système minéral', 'système minéral')})</h3><div class="sys">${row('Source', r.source)}${row('Transport', r.transport)}${row('Piège', r.trap)}${row('Préservation', r.preservation)}</div><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
 }
 
@@ -1263,7 +1269,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
     body = `${back}<h2 class="title big">Défi du jour et classe</h2>
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
-      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="carriere">Carrière</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));

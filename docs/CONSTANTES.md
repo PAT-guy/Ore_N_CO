@@ -50,3 +50,19 @@ V0.29 : les prix sont alignés sur le marché avec une décote de 10 %, pratique
 - Novo Resources, tarifs de forage : https://novoresources.com/?p=2380
 - Coûts de flottation : https://farmonaut.com/mining/copper-froth-flotation-2026-innovations-efficiency
 - USGS SIR 2010-5090-H, modèles de coûts : https://pubs.usgs.gov/sir/2010/5090/h/sir2010-5090h_text.pdf
+
+## Carrière (V0.31, contexte français)
+
+| Grandeur | Jeu | Repère | Statut |
+|---|---|---|---|
+| Production française de granulats | (leçon) environ 400 Mt/an | UNICEM, ordre de grandeur annuel | à vérifier sur le dernier bilan UNICEM |
+| Prix granulat rendu chantier | 22 €/t (x0,9 à 1,1) | Prix départ carrière 10 à 15 €/t, plus transport | ajusté |
+| Transport camion | 0,10 €/t/km | Ordre de grandeur usuel 0,08 à 0,15 €/t/km | non sourcé précisément |
+| Distance à la ville | 4 à 32 km | Rayon de livraison usuel 20 à 40 km | simplifié |
+| Coût d'extraction / traitement | 2,5 / 3,5 €/t | Ordre de grandeur des carrières de roche massive | non sourcé |
+| Pierre de taille | 110 €/t de blocs, rendement 8 à 38 % | Rendement en blocs marchands rarement au-delà de 30 % | simplifié |
+| Calcaire à ciment | 12 €/t, CaCO3 > 80 % | Seuil usuel des cimenteries | simplifié |
+| Marché local | 1,5 Mt/an au plus | Grande carrière française : 0,5 à 3 Mt/an | simplifié |
+| Capex | 6 M€ + 9 M€ par Mt/an | Ordre de grandeur, non sourcé | non sourcé |
+
+Décision : en carrière, une tonne n'est vendue que vers son meilleur débouché (pas de cumul des produits). Mesure sur 16 mondes : 11 exploitables, et la rentabilité décroît nettement avec la distance à la ville, ce qui est la leçon visée.

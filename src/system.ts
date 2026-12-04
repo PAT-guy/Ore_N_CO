@@ -31,6 +31,21 @@ export function readHole(w: World, h: Hole): SystemReading {
   let kOxEnd = kOx;
   for (let k = 0; k < h.cells; k++) if (h.alt[k] === Alt.Oxidized) kOxEnd = k + 1;
 
+  if (w.province.id === 'carriere') {
+    const kHard = first(h, (k) => h.grade[0][k] >= 0.6);
+    const kAllu = first(h, (k) => h.rock[k] === Rock.Alluvium);
+    const kShale = first(h, (k) => h.rock[k] === Rock.Shale);
+    const kFault = first(h, (k) => w.faultPlanes.some((f) => Math.abs((h.px[k] - f.cx) * f.nx + (h.py[k] - f.cy) * f.ny + (h.pz[k] - f.cz) * f.nz) < 3 && Math.abs((h.px[k] - f.cx) * f.sx + (h.py[k] - f.cy) * f.sy) < f.halfLen));
+    const over = kHard < 0 ? h.cells : kHard;
+    return {
+      source: { state: kHard >= 0 ? 'prouvé' : 'non observé', text: kHard >= 0 ? `roche saine et dure atteinte à ${at(kHard)} (${ROCK_INFO[h.rock[kHard]].name.toLowerCase()})` : 'aucune roche assez dure et saine dans ce forage' },
+      transport: { state: kAllu >= 0 ? 'prouvé' : 'non observé', text: kAllu >= 0 ? `alluvions (sables et graviers) dès ${at(kAllu)}` : 'pas d\'alluvions : on est hors de la vallée' },
+      trap: { state: trapped ? 'prouvé' : 'absent ici', text: trapped ? trapText : 'aucun intervalle conforme aux seuils de qualité' },
+      preservation: { state: kFault >= 0 ? 'probable' : 'prouvé', text: `${over * CELL_M} m de terrain à décaper avant la roche conforme${kShale >= 0 ? ` ; argilite à ${at(kShale)} (stérile, et calcaire marneux autour)` : ''}${kFault >= 0 ? ` ; zone de faille à ${at(kFault)} : roche fracturée, mauvaise résistance` : ''}` },
+      vector: kFault >= 0 ? 'Tu es près d\'une faille : la roche y est broyée. Écarte-toi de la faille pour trouver une roche saine, surtout pour la pierre de taille.' : over > 2 ? 'Beaucoup de découverture : cherche un endroit où la roche saine affleure, sur un relief ou un versant.' : 'Roche saine près de la surface : bon site. Vérifie la distance à la ville dans l\'onglet Exploiter.',
+      barrenCause: trapped ? null : 'hors système',
+    };
+  }
   if (w.province.id === 'layered') {
     const layered = new Set(w.province.strat.map((u) => u.rock));
     const kLay = first(h, (k) => layered.has(h.rock[k]));

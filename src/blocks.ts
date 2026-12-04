@@ -31,18 +31,23 @@ export interface Econ {
   /** profondeur de la nappe en mètres et humidité (exhaure) */
   wtDepthM: number;
   wet: number;
+  /** carrière : coûts propres et transport vers la ville (€/t), sinon null */
+  quarry: { mine: number; proc: number; fixed: number; perMt: number; townKm: number; transport: number } | null;
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
 export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
   const r = mulberry32(seed * 31 + 7);
-  const mult = [0, 1, 2, 3].map(() => 0.8 + 0.5 * r());
+  const mult = [0, 1, 2, 3].map(() => (prov.quarry ? 0.9 + 0.2 * r() : 0.8 + 0.5 * r()));
+  const q = prov.quarry;
+  const townKm = q ? Math.round(4 + 28 * mulberry32(seed * 53 + 11)()) : 0;
   return {
+    quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm } : null,
     mult,
     rev: prov.rev0.map((r, i) => r * mult[i]),
     bulkSlot: prov.bulkSlot,
-    baseCost: 25,
-    depthCost: 0.15,
+    baseCost: q ? q.mine * 2 + q.proc + townKm * q.perTkm : 25,
+    depthCost: q ? 0.02 : 0.15,
     capexFixed: 150e6,
     capexPerT: 12,
     npvFactor: 0.35,

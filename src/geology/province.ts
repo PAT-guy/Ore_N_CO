@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -32,6 +32,9 @@ export interface Province {
   types: { name: string; lesson: string; indices: string[] }[];
   placerLesson: string;
   history: { deposit: (n: number, m: number) => string };
+  /** carrière : coûts propres ($/t et $), transport vers la ville, devise affichée */
+  quarry?: { mine: number; proc: number; fixed: number; perMt: number; perTkm: number };
+  currency?: string;
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
@@ -73,7 +76,40 @@ const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]);
 const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255]);
 const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70]);
 
+const QUARRY_STRAT: StratUnit[] = [
+  { rock: Rock.Limestone, min: 12, max: 16 },
+  { rock: Rock.Shale, min: 3, max: 5 },
+  { rock: Rock.Limestone, min: 8, max: 12 },
+  { rock: Rock.Sandstone, min: 6, max: 9 },
+];
+
 export const PROVINCES: Record<ProvinceId, Province> = {
+  carriere: {
+    id: 'carriere', label: 'Carrière (granulats et roches, contexte français)', summary: 'Plateau calcaire sur socle granitique, vallée alluviale : granulats, sables et graviers, pierre de taille, calcaire à ciment.',
+    commodities: [
+      C('gr', 'Granulat concassé', '%', 100, 60, [200, 200, 210]),
+      C('sg', 'Sables et graviers', '%', 100, 50, [230, 200, 120]),
+      C('pt', 'Pierre de taille', '%', 100, 20, [250, 240, 200]),
+      C('ca', 'Calcaire à ciment', '%', 100, 80, [150, 200, 240]),
+    ],
+    // prix rendu chantier en euros par tonne (le transport est déduit à part), divisés par 100 (teneur en %)
+    rev0: [0.22, 0.2, 1.1, 0.12],
+    phys: { dens: [0, -0.4, 0, 0], mag: [0, 0, 0, 0], ip: [0, 0, 0, 0] },
+    geochem: { A: [0, 0, 0], bg: [0, 0, 0], units: ['', '', ''] },
+    bulkSlot: -1, placers: false, strat: QUARRY_STRAT, basement: Rock.Granite,
+    fold: { a1: [1, 2.5], a2: [0.5, 1.5], tilt: [-0.03, 0.03], L1: [120, 170] },
+    faults: { n: [2, 4], throw: [2, 5] }, stocks: [0, 0], s0: 50,
+    quarry: { mine: 2.5, proc: 3.5, fixed: 6e6, perMt: 9e6, perTkm: 0.1 },
+    currency: '€',
+    types: [
+      { name: 'Granulat concassé', lesson: "Le granulat est la ressource minérale la plus exploitée en France, environ 400 millions de tonnes par an, surtout pour le béton et les routes. On cherche une roche dure et saine : granite, calcaire compact, roche volcanique. Près d'une faille, la roche est broyée et fracturée : elle s'use vite (mauvais coefficient Los Angeles). Près de la surface, elle est altérée. La géologie ne suffit pas : une tonne vaut environ 11 €, et chaque kilomètre de camion coûte environ 0,10 € par tonne. Une carrière trop loin de la ville ne vend rien.", indices: ["Roche dure à l'affleurement, loin des failles", "Peu de terre et de roche altérée à décaper", "Proximité de la ville : le transport décide"] },
+      { name: 'Sables et graviers alluvionnaires', lesson: "Les rivières ont déposé sables et graviers dans leur vallée. Ils s'extraient sans explosif et se trient simplement, mais ils sont dans la nappe et près des cours d'eau : la réglementation (ICPE, schéma régional des carrières) encadre fortement ces sites, et la remise en état est obligatoire.", indices: ["Fond de vallée, alluvions récentes", "Épaisseur limitée : quelques mètres", "Contraintes fortes près de la rivière et de la nappe"] },
+      { name: 'Pierre de taille', lesson: "Pour la pierre de taille, il faut des blocs sains de plusieurs mètres cubes : la moindre fracture les ruine. Le rendement en blocs marchands dépasse rarement 30 % du volume abattu, mais un bloc se vend dix fois plus cher qu'un granulat. On cherche le cœur d'un banc massif, loin des failles et sous la zone altérée.", indices: ["Banc massif de calcaire ou granite, sans fracture", "Loin des failles", "Sous la frange altérée de surface"] },
+      { name: 'Calcaire à ciment', lesson: "Une cimenterie consomme un calcaire riche en carbonate de calcium (plus de 80 % de CaCO3), mélangé à un peu d'argile. Près des contacts avec l'argilite, le calcaire devient marneux et perd en pureté. La valeur à la tonne est faible : la carrière est en général collée à la cimenterie.", indices: ["Calcaire épais et pur", "Loin du contact avec l'argilite", "Analyse chimique des forages (CaCO3)"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Dépôt : plateau de ${n} unités calcaires et gréseuses sur socle granitique, épaisseur ${m} m ; vallée alluviale récente.` },
+  },
   mixte: {
     id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
     commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
@@ -135,7 +171,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   },
 };
 
-export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte'];
+export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte', 'carriere'];
 
 /** Province tirée de la graine entre les deux provinces magmatiques, sauf si imposée. */
 export function provinceFor(seed: number, forced?: ProvinceId): Province {

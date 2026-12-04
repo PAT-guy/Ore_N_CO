@@ -424,6 +424,25 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
         const i = idx(x, y, z);
         rock[i] = r;
+        if (prov.id === 'carriere') {
+          // qualité des produits de carrière : roche, fracturation près des failles, altération de surface
+          const d = h - z;
+          const n = nMin.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
+          const frac = minFaultDist < 5 ? minFaultDist / 5 : 1;
+          const weath = d < 1 ? 0.45 : d < 2 ? 0.85 : 1;
+          const hard = r === Rock.Granite ? 0.95 : r === Rock.Limestone ? 0.8 : r === Rock.Sandstone ? 0.55 : r === Rock.Porphyry || r === Rock.Volcanics || r === Rock.Hornfels ? 0.9 : r === Rock.Schist ? 0.45 : 0.1;
+          if (r === Rock.Alluvium) grade[1][i] = Math.round(255 * (0.55 + 0.4 * n));
+          else {
+            grade[0][i] = Math.round(255 * Math.min(1, hard * frac * weath * (0.82 + 0.25 * n)));
+            if ((r === Rock.Limestone || r === Rock.Granite) && minFaultDist > 12 && d >= 2 && n > 0.55) grade[2][i] = Math.round(255 * (0.08 + 0.3 * smoothstep(0.55, 0.75, n)));
+            if (r === Rock.Limestone) {
+              const marl = Math.max(0, 1 - Math.abs(nWarp.value(x / 25, y / 25, z / 6) - 0.5) * 4);
+              grade[3][i] = Math.round(255 * Math.min(0.98, 0.84 + 0.14 * n - 0.15 * marl));
+            }
+          }
+          alt[i] = Alt.None;
+          continue;
+        }
         if (r === Rock.Alluvium) continue;
 
         // ---- teneurs ----
