@@ -31,7 +31,8 @@ const fmtUnit = (key: string, v: number) =>
   : `${Math.round(v * 100).toLocaleString('fr-FR')} $/t`;
 
 /** Tableau HTML : cours réel, prix du jeu, écart. */
-export function marketHtml(keys: string[], mult: number[], index: number[], month: number): string {
+export function marketHtml(keys: string[], mult: number[], index: number[], month: number, simple = false): string {
+  if (simple) return `<b>Mois ${month}</b> (un forage ou un levé = un mois). Cours du moment : ${keys.map((k, i) => MARKET[k] ? `${MARKET[k].label.toLowerCase()} ${index[i] > 1.03 ? 'en hausse ▲' : index[i] < 0.97 ? 'en baisse ▼' : 'stable ='}` : '').filter(Boolean).join(', ')}. Plus le cours est haut, plus ton minerai vaut cher.`;
   const rows = keys.map((k, i) => {
     const q = MARKET[k], g = GAME_PRICE[k];
     if (!q || g === undefined) return '';

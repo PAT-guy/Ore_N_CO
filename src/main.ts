@@ -1,4 +1,5 @@
 import { marketHtml } from './market';
+import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
 import './style.css';
 import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
@@ -276,7 +277,7 @@ const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 
 function updateResources() {
   const e = makeEcon(world.seed, world.env, world.province);
-  $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month())}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
   $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
@@ -1018,7 +1019,15 @@ $('showBlocksSec').onclick = () => {
   refresh();
 };
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
-$('openMine').onclick = () => { if (!holes.length) return; designing = true; setTab('exploit'); refresh(); };
+$('openMine').onclick = () => {
+  if (!holes.length) return;
+  if (getLevel() === 'decouverte') {
+    // niveau Découverte : marge minimale et capacité choisies par l'ingénieur, à partir de ta seule estimation
+    const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
+    if (best) { plan.cutoff = best.cutoff; plan.capacity = best.capacity; plan.method = best.method; plan.rail = best.rail; $<HTMLInputElement>('rail').checked = !!best.rail; $<HTMLInputElement>('cutoff').value = String(best.cutoff); $<HTMLInputElement>('capacity').value = String(best.capacity); $<HTMLSelectElement>('method').value = best.method; }
+  }
+  designing = true; setTab('exploit'); refresh();
+};
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
 $<HTMLInputElement>('rail').onchange = (e) => { plan.rail = (e.target as HTMLInputElement).checked; refresh(); };
@@ -1187,7 +1196,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
-      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
+      </div><div class="hlevel"><span>Niveau :</span>${(['decouverte', 'etudiant'] as Level[]).map((l) => `<button class="${getLevel() === l ? 'primary' : ''}" data-lvl="${l}" title="${LEVEL_INFO[l].text}">${LEVEL_INFO[l].name}</button>`).join('')}<small class="hint">${LEVEL_INFO[getLevel()].text}</small></div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
   } else if (view === 'campaign' || view === 'ateliers') {
     const list = view === 'campaign' ? MISSIONS : ATELIERS;
     body = `${back}<h2 class="title big">${view === 'campaign' ? 'Campagne' : 'Ateliers'}</h2><p class="hint">${view === 'campaign' ? 'Chaque mission débloque la suivante. Les consignes s\'affichent au-dessus de la carte.' : 'Forages gratuits : seule la compétence travaillée compte.'}</p><div class="hlist">${list.map((sc, i) => {
@@ -1202,10 +1211,11 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
       <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
+  el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
     if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class') showHome(g);
-    else if (g === 'free') { $('home').style.display = 'none'; $('newGame').style.display = ''; }
+    else if (g === 'free') { $('home').style.display = 'none'; $('newGame').style.display = ''; if (getLevel() === 'decouverte') $<HTMLSelectElement>('diff').value = '0'; }
     else if (g === 'resume') $('home').style.display = 'none';
     else if (g === 'restore' && saved) { const err = restore(saved); if (err) { $('saveMsg').textContent = err; alertMsg(err); } }
     else if (g === 'daily') startFree(todaySeed(), undefined, undefined, 1);
@@ -1252,4 +1262,5 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 }
 
 newWorld(1);
+applyLevel();
 showHome();

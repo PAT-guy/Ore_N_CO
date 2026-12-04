@@ -294,3 +294,6 @@ details.dsec summary { cursor: pointer; font-weight: 600; color: var(--soft); }
 .alttrack { height: 10px; }
 table.market { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0; }
 table.market th, table.market td { text-align: left; padding: 2px 4px; border-bottom: 1px solid rgba(255,255,255,0.08); }
+body.lvl-decouverte .adv { display: none !important; }
+.hlevel { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
+.hlevel small { flex-basis: 100%; text-align: center; }

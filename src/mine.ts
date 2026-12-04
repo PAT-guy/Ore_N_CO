@@ -270,7 +270,7 @@ export function scoreRealize(est: BlockModel, tru: BlockModel, plan: Plan, seed:
 export const founderShare = (spent: number, budget: number) => Math.max(0.5, 1 - 0.5 * (spent / budget));
 
 /** Meilleure VAN atteignable avec connaissance parfaite, mêmes aléas, cours de référence (comme le score). */
-export function potential(tru: BlockModel, seed: number, diff = 1): { npv: number; plan: Plan | null } {
+export function potential(tru: BlockModel, seed: number, diff = 1, nominal = false): { npv: number; plan: Plan | null } {
   let best = 0;
   let bestPlan: Plan | null = null;
   const path = undefined;
@@ -281,7 +281,7 @@ export function potential(tru: BlockModel, seed: number, diff = 1): { npv: numbe
       const d = design(tru, { method, cutoff, capacity: 1, rail });
       for (const capacity of [1.5, 3, 6, 10]) {
         const plan = { method, cutoff, capacity, rail };
-        const o = simulate(tru, tru, plan, d, path, realRisk(method, seed, diff));
+        const o = simulate(tru, tru, plan, d, path, nominal ? nominalRisk(method) : realRisk(method, seed, diff));
         if (o.npv > best) { best = o.npv; bestPlan = plan; }
       }
     }
