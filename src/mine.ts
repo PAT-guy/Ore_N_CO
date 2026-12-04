@@ -166,12 +166,26 @@ function pitSequence(shell: Uint8Array): number[] {
   return seq;
 }
 
+/** Indice des cours (1 = référence) après `month` mois d'exploration : marche aléatoire avec retour à la moyenne,
+ * environ 5 % de volatilité par mois, chocs rares. Déterministe pour un monde donné. */
+export function marketIndex(seed: number, month: number, diff = 1): number[] {
+  const r = mulberry32(seed * 101 + 9);
+  const gauss = () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
+  const x = COMMODITIES.map(() => 0);
+  for (let m = 0; m < Math.min(month, 240); m++)
+    for (let c = 0; c < x.length; c++) {
+      x[c] = 0.97 * x[c] + 0.05 * diff * gauss();
+      if (r() < 0.01 * diff) x[c] += (r() < 0.5 ? -1 : 1) * (0.1 + 0.1 * r());
+    }
+  return x.map(Math.exp);
+}
+
 /** Trajectoire de cours propre au monde : retour à la moyenne, volatilité d'environ 18 % par an. */
-export function pricePath(seed: number, diff = 1): number[][] {
+export function pricePath(seed: number, diff = 1, start?: number[]): number[][] {
   const r = mulberry32(seed * 13 + 5);
   const gauss = () => Math.sqrt(-2 * Math.log(r() + 1e-12)) * Math.cos(2 * Math.PI * r());
-  return COMMODITIES.map(() => {
-    let x = 0;
+  return COMMODITIES.map((_, c) => {
+    let x = start ? Math.log(start[c]) : 0;
     return Array.from({ length: MAX_YEARS + 1 }, () => {
       x = 0.85 * x + 0.16 * diff * gauss();
       if (r() < 0.05 * diff) x -= 0.25 + 0.15 * r(); // choc de cours
@@ -236,8 +250,8 @@ export function prudent(est: BlockModel, plan: Plan): Outcome {
 }
 
 /** Résultat réel : mêmes blocs, teneurs vraies, cours variables et aléas tirés. */
-export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1): Outcome {
-  return simulate(est, tru, plan, design(est, plan), pricePath(seed, diff), realRisk(plan.method, seed, diff));
+export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1, start?: number[]): Outcome {
+  return simulate(est, tru, plan, design(est, plan), pricePath(seed, diff, start), realRisk(plan.method, seed, diff));
 }
 
 /** Meilleure VAN atteignable avec une connaissance parfaite du gisement, dans les mêmes conditions réelles. */

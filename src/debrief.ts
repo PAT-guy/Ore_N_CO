@@ -22,6 +22,8 @@ export interface DebriefInput {
   potentialPlan: Plan | null;
   spent: number;
   diff: number;
+  /** indice des cours au moment de la décision (1 = référence) */
+  start?: number[];
   /** score final (part du fondateur x VAN aux cours de référence) et part après dilution */
   score?: number;
   share?: number;
@@ -112,7 +114,7 @@ export function analyse(inp: DebriefInput): Analysis {
   let waterfall: Analysis['waterfall'] = null;
   if (inp.played) {
     const d = design(est, plan);
-    const nom = nominalRisk(plan.method), path = pricePath(world.seed, inp.diff), real = realRisk(plan.method, world.seed, inp.diff);
+    const nom = nominalRisk(plan.method), path = pricePath(world.seed, inp.diff, inp.start), real = realRisk(plan.method, world.seed, inp.diff);
     const f0 = simulate(est, est, plan, d, undefined, nom).npv;
     const f1 = simulate(est, tru, plan, d, undefined, nom).npv;
     const f2 = simulate(est, tru, plan, d, path, nom).npv;

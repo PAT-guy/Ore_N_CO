@@ -31,13 +31,14 @@ const fmtUnit = (key: string, v: number) =>
   : `${Math.round(v * 100).toLocaleString('fr-FR')} $/t`;
 
 /** Tableau HTML : cours réel, prix du jeu, écart. */
-export function marketHtml(keys: string[], mult: number[]): string {
+export function marketHtml(keys: string[], mult: number[], index: number[], month: number): string {
   const rows = keys.map((k, i) => {
     const q = MARKET[k], g = GAME_PRICE[k];
     if (!q || g === undefined) return '';
-    const game = g * mult[i];
+    const game = g * mult[i] * index[i];
+    const trend = index[i] > 1.03 ? '▲' : index[i] < 0.97 ? '▼' : '=';
     const gap = q.realPerUnit ? `${game >= q.realPerUnit ? '+' : ''}${Math.round(100 * (game / q.realPerUnit - 1))} %` : 'n/a';
-    return `<tr><td>${q.label}</td><td>${q.real}</td><td>${k === 'fe' || k === 'cr' ? `${(game * (k === 'fe' ? 62 : 42)).toFixed(0)} $/t${k === 'fe' ? ' à 62 %' : ' à 42 %'}` : fmtUnit(k, game)}</td><td>${gap}</td></tr>`;
+    return `<tr><td>${q.label}</td><td>${q.real}</td><td>${k === 'fe' || k === 'cr' ? `${(game * (k === 'fe' ? 62 : 42)).toFixed(0)} $/t${k === 'fe' ? ' à 62 %' : ' à 42 %'}` : fmtUnit(k, game)}</td><td>${gap}</td><td>${trend} ${index[i] >= 1 ? '+' : ''}${Math.round(100 * (index[i] - 1))} %</td></tr>`;
   }).join('');
-  return `<table class="market"><tr><th>Substance</th><th>Cours réel (${MARKET_DATE})</th><th>Prix du jeu</th><th>Écart</th></tr>${rows}</table><span class="hint">Le jeu fixe ses propres cours, souvent plus prudents que le marché, comme une étude de faisabilité. Sources : LME, Kitco, indice minerai de fer 62 %.</span>`;
+  return `<b>Mois ${month} d'exploration</b> (un forage ou un levé = un mois)<table class="market"><tr><th>Substance</th><th>Cours réel (${MARKET_DATE})</th><th>Prix du jeu</th><th>Écart</th><th>Depuis le début</th></tr>${rows}</table><span class="hint">Le jeu fixe ses propres cours, souvent plus prudents que le marché, comme une étude de faisabilité. Les cours du jeu bougent chaque mois : ta mine démarrera aux cours du jour de ta décision. Le score, lui, se calcule aux cours de référence, pour ne pas dépendre de la chance. Sources : LME, Kitco, indice minerai de fer 62 %.</span>`;
 }
