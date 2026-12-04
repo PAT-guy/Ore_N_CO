@@ -49,6 +49,17 @@ export function T(term: string, label = term): string {
   return `<span class="term" tabindex="0" data-def="${esc(def)}">${label}</span>`;
 }
 
-export function glossaryHtml(): string {
-  return Object.keys(GLOSSARY).sort((a, b) => a.localeCompare(b, 'fr')).map((k) => `<p><b>${k}</b> : ${GLOSSARY[k]}</p>`).join('');
+const norm = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+/** Glossaire par lettre, filtré par une recherche (insensible aux accents). */
+export function glossaryHtml(filter = ''): string {
+  const f = norm(filter.trim());
+  const keys = Object.keys(GLOSSARY).sort((a, b) => a.localeCompare(b, 'fr')).filter((k) => !f || norm(k).includes(f) || norm(GLOSSARY[k]).includes(f));
+  if (!keys.length) return '<p class="hint">Aucun terme ne correspond.</p>';
+  let letter = '';
+  return keys.map((k) => {
+    const l = norm(k)[0].toUpperCase();
+    const head = l !== letter ? `<div class="letter">${(letter = l)}</div>` : '';
+    return `${head}<div class="gterm"><b>${k}</b><span>${GLOSSARY[k]}</span></div>`;
+  }).join('');
 }

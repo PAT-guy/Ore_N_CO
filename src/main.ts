@@ -4,7 +4,7 @@ import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } f
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
-import { openDebrief } from './debrief';
+import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { forecast, founderShare, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import type { ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
@@ -19,7 +19,6 @@ let START_BUDGET = DIFFS[diffIdx].budget;
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const mapCv = $<HTMLCanvasElement>('map');
-const logCv = $<HTMLCanvasElement>('log');
 const ctx = mapCv.getContext('2d')!;
 const off = document.createElement('canvas');
 
@@ -65,6 +64,7 @@ try { guideHidden = localStorage.getItem('orenco-guide') === 'off'; } catch { /*
 let potentialNpv = 0;
 let potentialPlan: Plan | null = null;
 let scoreNpv = 0;
+let lastLocs: Record<string, string> | null = null;
 let preds = new Map<number, Prediction>();
 const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
@@ -81,7 +81,7 @@ function fillSelects() {
   const view = $<HTMLSelectElement>('view');
   view.innerHTML = '';
   const opts: ViewMode[] = ['surface', 'relief'];
-  if (holes.length) opts.push('blocks');
+  if (holes.length) opts.push('blocks', 'blocksSec');
   if (survey) opts.push('survey');
   if (god) opts.push('slice', 'secEW', 'secNS');
   opts.forEach((m) => view.add(new Option(m === 'survey' ? SURVEYS.find((d) => d.kind === survey)!.label : VIEW_LABELS[m], m)));
@@ -111,13 +111,13 @@ function fillSelects() {
 function updateSlider() {
   const sl = $<HTMLInputElement>('pos');
   const vertical = mode === 'slice' || mode === 'blocks';
-  const show = vertical || mode === 'secEW' || mode === 'secNS';
+  const show = vertical || mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec';
   $('posWrap').style.display = show ? '' : 'none';
-  const max = vertical ? NZ - 1 : mode === 'secEW' ? NY - 1 : NX - 1;
+  const max = vertical ? NZ - 1 : mode === 'secEW' || mode === 'blocksSec' ? NY - 1 : NX - 1;
   sl.max = String(max);
   pos = Math.min(pos, max);
   sl.value = String(pos);
-  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : ` ${mode === 'secEW' ? 'N' : 'E'} ${pos * CELL_M} m`;
+  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : `${mode === 'blocksSec' ? ' ligne de coupe' : ''} ${mode === 'secEW' || mode === 'blocksSec' ? 'N' : 'E'} ${pos * CELL_M} m`;
 }
 
 // ------------------------------------------------------------------ outils et onglets
@@ -256,6 +256,9 @@ function updateResources() {
   $('prices').innerHTML = `Cours par rapport à la référence : ${COMMODITIES.map((c, i) => `${c.name.toLowerCase()} x${e.mult[i].toFixed(2)}`).join(', ')}.${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
+  $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
+  $('showBlocks').classList.toggle('on', mode === 'blocks');
+  $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
   $('reopenDebrief').style.display = closed ? '' : 'none';
   let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
@@ -300,7 +303,7 @@ function renderBase() {
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' ? currentModel() : undefined, hideVeg: god && hideVeg }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' || mode === 'blocksSec' ? currentModel() : undefined, hideVeg: god && hideVeg }), 0, 0);
 }
 
 function drawOverlays() {
@@ -373,7 +376,7 @@ function draw() {
     used.add(world.rock[(z * NY + Math.floor(i / NX)) * NX + (i % NX)]);
   }
   const rocks = mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1);
-  $('legend').innerHTML = mode === 'blocks'
+  $('legend').innerHTML = mode === 'blocks' || mode === 'blocksSec'
     ? '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
     : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('') +
       (mode === 'surface' ? '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
@@ -456,7 +459,8 @@ function showPendingSurvey() {
 let coreAnim = 0;
 function openCore(h: Hole, animate: boolean) {
   selected = h.id;
-  $('coreTitle').innerHTML = `F${h.id} · ${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `${h.plunge}° vers N${h.az}°`}`;
+  $('coreTitle').innerHTML = `Journal, F${h.id}`;
+  $('coreSub').textContent = `${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`;
   $('core').style.display = '';
   setTab('explore');
   $('coreText').innerHTML = '';
@@ -492,36 +496,57 @@ function verdictHtml(h: Hole): string {
 }
 
 function coreText(h: Hole) {
-  $('coreText').innerHTML = `${verdictHtml(h)}${interceptsHtml(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  $('coreText').innerHTML = `${verdictHtml(h)}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
 }
 
-function drawLog(h: Hole, rows: number) {
-  const c = logCv;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#101216';
-  g.fillRect(0, 0, c.width, c.height);
-  const rowH = Math.max(2, Math.min(6, Math.floor((c.height - 20) / Math.max(1, h.cells))));
-  const x0 = 46, lithW = 40, colW = 46;
-  g.font = '10px system-ui';
-  COMMODITIES.forEach((cm, ci) => {
-    g.fillStyle = '#8a93a3';
-    g.fillText(cm.name.split(' ')[0].slice(0, 9), x0 + lithW + 6 + ci * colW, 10);
-  });
+interface Run { from: number; to: number; rock: number; g: number[] }
+/** Regroupe les échantillons consécutifs de même roche en intervalles, avec leurs teneurs moyennes. */
+function runsOf(h: Hole, rows = h.cells): Run[] {
+  const out: Run[] = [];
   for (let k = 0; k < rows; k++) {
-    const y = 16 + k * rowH;
-    g.fillStyle = `rgb(${ROCK_INFO[h.rock[k]].color.join(',')})`;
-    g.fillRect(x0, y, lithW, rowH);
-    COMMODITIES.forEach((cm, ci) => {
-      const v = h.grade[ci][k];
-      if (v <= 0) return;
-      g.fillStyle = `rgb(${cm.color.join(',')})`;
-      g.fillRect(x0 + lithW + 6 + ci * colW, y, Math.max(1, Math.min(colW - 6, v * (colW - 6) * 1.2)), Math.max(1, rowH - 1));
-    });
-    if (k % 10 === 0) {
-      g.fillStyle = '#8a93a3';
-      g.fillText(`${k * CELL_M} m`, 4, y + 8);
-    }
+    const last = out[out.length - 1];
+    if (last && last.rock === h.rock[k]) { last.to = k + 1; last.g.forEach((_, c) => (last.g[c] += h.grade[c][k])); }
+    else out.push({ from: k, to: k + 1, rock: h.rock[k], g: COMMODITIES.map((_, c) => h.grade[c][k]) });
   }
+  out.forEach((r) => (r.g = r.g.map((v) => v / (r.to - r.from))));
+  return out;
+}
+
+/** Bande de carotte horizontale : lithologie proportionnelle à la longueur, graduations, minéralisation en dessous. */
+function drawLog(h: Hole, rows: number) {
+  const runs = runsOf(h, rows);
+  const total = Math.max(1, h.cells);
+  const ticks = Array.from({ length: 5 }, (_, i) => Math.round((i * total * CELL_M) / 4 / 10) * 10);
+  const seg = runs.map((r) => `<div class="cseg" style="width:${(100 * (r.to - r.from)) / total}%;background:rgb(${ROCK_INFO[r.rock].color.join(',')})" title="${ROCK_INFO[r.rock].name}, ${r.from * CELL_M} à ${r.to * CELL_M} m">${(r.to - r.from) / total > 0.12 ? `<span>${ROCK_INFO[r.rock].name}</span>` : ''}</div>`).join('');
+  const minRow = COMMODITIES.map((cm, c) => {
+    const cut = cm.cutoff / cm.factor;
+    const cells = Array.from({ length: rows }, (_, k) => h.grade[c][k] >= cut ? `<i style="left:${(100 * k) / total}%;width:${100 / total}%;opacity:${Math.min(1, 0.35 + h.grade[c][k] / cut / 3)}"></i>` : '').join('');
+    return cells ? `<div class="cmin"><em style="--c:rgb(${cm.color.join(',')})">${cm.name.split(' ')[0]}</em><div class="ctrack" style="--c:rgb(${cm.color.join(',')})">${cells}</div></div>` : '';
+  }).join('');
+  const used = [...new Set(runs.map((r) => r.rock))];
+  $('coreStrip').innerHTML = `<div class="cticks">${ticks.map((t) => `<span>${t} m</span>`).join('')}</div><div class="cbar">${seg}</div>${minRow || '<div class="hint">Aucune minéralisation au-dessus des seuils.</div>'}<div class="clegend">${used.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('')}</div>`;
+}
+
+/** Tableau des intervalles et interprétation générée à partir de la carotte. */
+function coreTable(h: Hole): string {
+  const runs = runsOf(h);
+  const shown = COMMODITIES.map((cm, c) => runs.some((r) => r.g[c] * cm.factor >= cm.cutoff * 0.3) ? c : -1).filter((c) => c >= 0);
+  const gcols = `style="grid-template-columns:78px 1fr repeat(${shown.length}, 56px)"`;
+  const head = `<div class="trow th" ${gcols}><span>Intervalle</span><span>Roche</span>${shown.map((c) => `<span>${COMMODITIES[c].name.split(' ')[0]} ${COMMODITIES[c].unit}</span>`).join('')}</div>`;
+  const body = runs.map((r) => `<div class="trow" ${gcols}><span>${r.from * CELL_M}–${r.to * CELL_M} m</span><span>${ROCK_INFO[r.rock].name}</span>${shown.map((c) => { const v = r.g[c] * COMMODITIES[c].factor; return `<span class="${v >= COMMODITIES[c].cutoff ? 'hi' : ''}">${v.toFixed(COMMODITIES[c].factor > 20 ? 0 : 2).replace('.', ',')}</span>`; }).join('')}</div>`).join('');
+  // interprétation
+  const names = runs.map((r) => ROCK_INFO[r.rock].name.toLowerCase());
+  const seq = names.filter((n, i) => n !== names[i - 1]).join(', puis ');
+  const best = COMMODITIES.map((_cm, c) => ({ c, ic: bestIntercept(h, c) })).filter((o) => o.ic).sort((x, y) => (y.ic!.to - y.ic!.from) * y.ic!.avg / COMMODITIES[y.c].cutoff - (x.ic!.to - x.ic!.from) * x.ic!.avg / COMMODITIES[x.c].cutoff)[0];
+  let interp = `Le forage traverse ${seq}.`;
+  if (best) {
+    const ic = best.ic!, cm = COMMODITIES[best.c];
+    const host = runs.find((r) => r.from * CELL_M <= ic.from && r.to * CELL_M > ic.from);
+    const nearContact = runs.some((r) => r.from > 0 && Math.abs(r.from * CELL_M - ic.from) <= 20);
+    interp += ` Le meilleur intervalle donne ${ic.avg.toFixed(cm.factor > 20 ? 0 : 2).replace('.', ',')} ${cm.unit} de ${cm.name.toLowerCase()} sur ${ic.to - ic.from} m${host ? `, dans ${ROCK_INFO[host.rock].name.toLowerCase()}` : ''}.`;
+    interp += nearContact ? ' La minéralisation se trouve près d\'un contact entre deux roches : c\'est souvent là que circulent les fluides. Oriente le forage suivant pour suivre ce contact.' : ' Pour en mesurer l\'extension, place le forage suivant à 50 ou 60 m dans la direction où la structure se prolonge.';
+  } else interp += ' Aucun intervalle n\'atteint les seuils : la cible est ailleurs, ou plus profonde. Avant de reforer à côté, vérifie qu\'un levé appuie vraiment cette zone.';
+  return `<h3>Intervalles</h3><div class="ctable">${head}${body}</div><h3>Interprétation</h3><p>${interp}</p>`;
 }
 
 function holeList() {
@@ -605,7 +630,7 @@ function renderHistory() {
 // ------------------------------------------------------------------ cycle de partie
 
 function refresh() {
-  if (mode === 'blocks') viewedBlocks = true;
+  if (mode === 'blocks' || mode === 'blocksSec') viewedBlocks = true;
   fillSelects();
   renderHistory();
   renderGuide();
@@ -645,6 +670,7 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   abandoned = false;
+  lastLocs = null;
   $('debrief').style.display = 'none';
   $('core').style.display = 'none';
   $('cash').style.display = 'none';
@@ -774,6 +800,12 @@ $('flyClose').onclick = () => { $('side').classList.add('closed'); document.quer
 $('coreClose').onclick = () => { $('core').style.display = 'none'; };
 
 $('showBlocks').onclick = () => { mode = 'blocks'; refresh(); };
+$('showBlocksSec').onclick = () => {
+  mode = 'blocksSec';
+  // ligne de coupe par défaut : au milieu des forages
+  pos = holes.length ? Math.round(holes.reduce((a, h) => a + h.y, 0) / holes.length) : NY >> 1;
+  refresh();
+};
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
 $('openMine').onclick = () => { if (!holes.length) return; designing = true; setTab('exploit'); refresh(); };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
@@ -800,10 +832,15 @@ function finish(o: Outcome) {
 
 function showDebrief() {
   $('debrief').style.display = '';
-  openDebrief($('dcontent'), {
+  const dIn = {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k,
     score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: finalScore().note,
+  };
+  lastLocs = depositLocations(analyse(dIn));
+  openDebrief($('dcontent'), dIn, {
+    sheets: (locs) => { lastLocs = locs; openSheets(world, locs); },
+    replay: () => { $('debrief').style.display = 'none'; newWorld(world.seed); },
   });
 }
 $('dclose').onclick = () => { $('debrief').style.display = 'none'; };
@@ -847,7 +884,7 @@ function renderScores() {
 $('newGameBtn').onclick = () => { $('newGame').style.display = ''; };
 $('ngClose').onclick = () => { $('newGame').style.display = 'none'; };
 $('regen').onclick = () => {
-  forcedProv = ($<HTMLSelectElement>('prov').value || undefined) as ProvinceId | undefined;
+  forcedProv = ((document.querySelector('input[name=prov]:checked') as HTMLInputElement | null)?.value || undefined) as ProvinceId | undefined;
   forcedCtx = ($<HTMLSelectElement>('ctx').value || undefined) as ContextId | undefined;
   diffIdx = Number($<HTMLSelectElement>('diff').value);
   $('newGame').style.display = 'none';
@@ -858,7 +895,11 @@ $('daily').onclick = () => {
   const d = new Date();
   $<HTMLInputElement>('seed').value = String(d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
 };
-$('glossBtn').onclick = () => { $('glossBody').innerHTML = glossaryHtml(); $('gloss').style.display = ''; };
+$('glossBtn').onclick = () => { $<HTMLInputElement>('glossSearch').value = ''; $('glossBody').innerHTML = glossaryHtml(); $('gloss').style.display = ''; $('glossSearch').focus(); };
+$<HTMLInputElement>('glossSearch').oninput = (e) => { $('glossBody').innerHTML = glossaryHtml((e.target as HTMLInputElement).value); };
+$('sheetsClose').onclick = () => { $('sheets').style.display = 'none'; };
+$('sheetsBtn').onclick = () => openSheets(world, closed ? lastLocs : null);
+document.querySelectorAll<HTMLElement>('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'newGame') m.style.display = 'none'; }));
 $('glossClose').onclick = () => { $('gloss').style.display = 'none'; };
 $('helpBtn').onclick = () => setGuide(!guideHidden);
 $<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };

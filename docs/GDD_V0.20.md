@@ -1,4 +1,4 @@
-# Ore N Co : document de conception V0.19
+# Ore N Co : document de conception V0.20
 
 ## Vision
 Jeu d'exploration puis d'exploitation minière. Chaque monde est généré par un moteur géologique : le joueur lit une carte de surface, déduit la structure, fore pour confirmer, puis décide d'ouvrir ou non une mine.
@@ -59,6 +59,14 @@ Le panneau Production affiche une VAN prudente (aléas défavorables) à côté 
 Score : VAN réelle moins exploration, comparé au potentiel du monde (meilleur plan parmi 18 avec connaissance parfaite du gisement, mêmes aléas et mêmes cours). Efficacité = score / potentiel. Si aucune mine rentable n'existe, abandonner est le bon choix.
 Meilleurs scores par graine et difficulté en stockage local du navigateur.
 Mesure : sur la graine 1 avec 25 forages, prévision de +145 M$ contre -159 M$ en réel, potentiel de 450 M$.
+
+## Écrans de la maquette (V0.20)
+Nouvelle partie et glossaire en tiroirs à droite ; province choisie par boutons radio décrits ; glossaire avec recherche insensible aux accents et intertitres par lettre.
+Journal de carotte : bande de lithologie horizontale proportionnelle aux longueurs, graduations, pistes de minéralisation par substance, légende, tableau des intervalles (roches consécutives regroupées, teneurs moyennes, valeurs au-dessus du seuil en cuivre) et interprétation générée (succession des roches, meilleur intervalle, proximité d'un contact, conseil pour le forage suivant).
+Modèle de blocs : bascule Plan ou Coupe (coupe est-ouest par défaut au milieu des forages), même code couleur.
+Débriefing en une page : graine, province, contexte et note finale ; prévision contre réalité (modèle estimé et modèle vrai côte à côte, en carte ou en coupe) ; cascade de la prévision au résultat ; écarts (minerai manqué, faux minerai, bien classé) et leçons côte à côte ; détails repliables (géologie réelle, écarts par altitude) ; boutons « Voir les fiches de gîtes » et « Rejouer cette graine ».
+Fiches de gîtes : liste à gauche, fiche à droite (formation, indices à chercher, emplacement réel dans ce monde révélé en fin de partie : tonnage, centre, profondeur, part reconnue), accessibles aussi depuis l'onglet Monde.
+Non repris : le schéma de coupe illustré de chaque fiche, et le bouton flottant d'outils de la maquette mobile.
 
 ## Refonte visuelle « barre console » (V0.19)
 Application de la maquette Refonte UI (barre console) : carte en plein écran sur fond quadrillé, coordonnées et choix de vue en surimpression, légende et échelle en bas de carte ; barre console en bas avec les outils Inspecter, Forer, Lever, puis leurs options en pastilles (plongée, azimut, levés) et le coût estimé ; rail d'icônes à droite (Explorer, Estimer, Exploiter, Monde) qui ouvre ou ferme un panneau latéral ; en-tête fin avec budget, part, forages et graine ; accent cuivre (#c87f4a), polices Space Grotesk et Inter. Sur téléphone, le rail devient une barre d'onglets en bas et le panneau un tiroir. Toute la logique de jeu est inchangée.

@@ -38,7 +38,7 @@
           <div id="plan" class="card" style="display:none"></div>
           <div id="core" class="card" style="display:none">
             <div class="pophead"><h2 id="coreTitle" style="margin:0"></h2><button id="coreClose" title="Fermer">×</button></div>
-            <div class="corebody"><canvas id="log" width="280" height="330"></canvas><div id="coreText"></div></div>
+            <div class="hint" id="coreSub"></div><div id="coreStrip"></div><div id="coreText"></div>
           </div>
           <div class="card">
             <h2>Levés</h2>
@@ -53,7 +53,7 @@
         <div class="tab" id="tab-estimate">
           <div class="card">
             <h2>Ressources</h2>
-            <div class="row"><button id="showBlocks">Afficher le modèle de blocs</button></div>
+            <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button></div><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
             <div id="resources"></div>
           </div>
         </div>
@@ -80,6 +80,11 @@
             <h2>Ce monde</h2>
             <div id="envInfo" class="hint"></div>
             <div id="history" class="hint"></div>
+          </div>
+          <div class="card">
+            <h2>Gîtes</h2>
+            <div class="hint">Formation et indices des types de minéralisation de cette province. Leur emplacement dans ce monde est révélé en fin de partie.</div>
+            <div class="row" style="margin-top:8px"><button id="sheetsBtn">Fiches de gîtes</button></div>
           </div>
           <div class="card">
             <h2>Meilleurs scores</h2>
@@ -117,20 +122,35 @@
     </div>
   </div>
 
-  <div id="newGame" class="modal" style="display:none">
-    <div class="dbox small">
-      <div class="dhead"><h2>Nouvelle partie</h2><button id="ngClose" title="Fermer">×</button></div>
-      <p class="hint">Tu es géologue d'exploration. Trouve un gisement rentable en dépensant le moins possible, puis décide d'ouvrir une mine ou d'abandonner.</p>
-      <div class="row"><label>Graine <input id="seed" type="number" value="1" /></label><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div>
-      <div class="row"><label>Province <select id="prov"><option value="">Selon la graine (magmatique)</option><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="mixte">Mixte (historique)</option></select></label></div>
-      <div class="row"><label>Contexte <select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label></div>
-      <div class="row"><label>Difficulté <select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label></div>
-      <div class="row"><button id="regen" class="primary">Commencer</button></div>
+  <div id="newGame" class="modal drawer" style="display:none">
+    <div class="dbox">
+      <div class="dhead"><div><h2 class="title">Nouvelle partie</h2><p class="hint">Trouve un gisement rentable en dépensant le moins possible, puis décide d'ouvrir une mine ou d'abandonner.</p></div><button id="ngClose" class="x" title="Fermer">×</button></div>
+      <label class="field"><span>Graine</span><div class="row"><input id="seed" type="number" value="1" /><button id="rand">Aléatoire</button><button id="daily">Défi du jour</button></div></label>
+      <div class="field"><span>Province</span>
+        <div class="radios" id="provRadios">
+          <label><input type="radio" name="prov" value="" checked /><span>Selon la graine<small>arc ou intrusion litée</small></span></label>
+          <label><input type="radio" name="prov" value="arc" /><span>Arc magmatique<small>porphyre, skarn, épithermal</small></span></label>
+          <label><input type="radio" name="prov" value="layered" /><span>Intrusion litée<small>platinoïdes, chromite, nickel</small></span></label>
+          <label><input type="radio" name="prov" value="mixte" /><span>Mixte (historique)<small>ancienne province, incohérente</small></span></label>
+        </div>
+      </div>
+      <div class="two">
+        <label class="field"><span>Contexte</span><select id="ctx"><option value="">Selon la graine</option><option value="plaine">Plaine alluviale</option><option value="plateau">Plateau incisé</option><option value="montagne">Montagne</option><option value="desert">Désert</option><option value="jungle">Jungle</option></select></label>
+        <label class="field"><span>Difficulté</span><select id="diff"><option value="0">Facile (4 M$)</option><option value="1" selected>Normale (3 M$)</option><option value="2">Difficile (2 M$)</option></select></label>
+      </div>
+      <button id="regen" class="primary big">Commencer</button>
     </div>
   </div>
 
-  <div id="gloss" class="modal" style="display:none">
-    <div class="dbox"><div class="dhead"><h2>Glossaire</h2><button id="glossClose" title="Fermer">×</button></div><div id="glossBody" class="gloss"></div></div>
+  <div id="gloss" class="modal drawer" style="display:none">
+    <div class="dbox"><div class="dhead"><h2 class="title">Glossaire</h2><button id="glossClose" class="x" title="Fermer">×</button></div>
+      <input id="glossSearch" type="search" placeholder="Rechercher un terme..." />
+      <div id="glossBody" class="gloss"></div></div>
+  </div>
+
+  <div id="sheets" class="modal" style="display:none">
+    <div class="dbox sheets"><div class="dhead"><div><h2 class="title">Fiches de gîtes</h2><p class="hint">Les types de minéralisation de ce monde</p></div><button id="sheetsClose" class="x" title="Fermer">×</button></div>
+      <div class="sheetwrap"><nav id="sheetList"></nav><div id="sheetBody"></div></div></div>
   </div>
 
   <div id="debrief" class="modal" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="dcontent"></div></div></div>

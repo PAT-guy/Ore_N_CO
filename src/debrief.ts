@@ -5,6 +5,7 @@ import type { Hole } from './drill';
 import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
 import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
+import { PLACER_INDICES } from './geology/province';
 
 export interface DebriefInput {
   world: World;
@@ -45,7 +46,7 @@ export interface Analysis {
   bias: { name: string; est: number; tru: number; unit: string }[];
   holeSpacingM: number;
   coverage: number;
-  types: { key: TypeKey; tonnes: number; margin: number; found: number }[];
+  types: { key: TypeKey; tonnes: number; margin: number; found: number; sx: number; sy: number; sd: number }[];
   waterfall: { label: string; npv: number }[] | null;
   centroid: { x: number; y: number };
   /** altitude (cellules) où se concentre le minerai réel ou estimé */
@@ -61,9 +62,9 @@ export function analyse(inp: DebriefInput): Analysis {
   let missedValue = 0, falseValue = 0;
   const sumE = [0, 0, 0, 0], sumT = [0, 0, 0, 0];
   let cx = 0, cy = 0, cw = 0;
-  const typeAcc: Record<string, { tonnes: number; margin: number; found: number }> = {
-    0: { tonnes: 0, margin: 0, found: 0 }, 1: { tonnes: 0, margin: 0, found: 0 }, 2: { tonnes: 0, margin: 0, found: 0 },
-    3: { tonnes: 0, margin: 0, found: 0 }, placer: { tonnes: 0, margin: 0, found: 0 },
+  const z0 = () => ({ tonnes: 0, margin: 0, found: 0, sx: 0, sy: 0, sd: 0 });
+  const typeAcc: Record<string, { tonnes: number; margin: number; found: number; sx: number; sy: number; sd: number }> = {
+    0: z0(), 1: z0(), 2: z0(), 3: z0(), placer: z0(),
   };
   const keys: TypeKey[] = [0, 1, 2, 3];
   let coveredT = 0, trueT = 0;
@@ -97,6 +98,7 @@ export function analyse(inp: DebriefInput): Analysis {
           const dom = br.indexOf(Math.max(...br));
           const key: TypeKey = centerRock === Rock.Alluvium ? 'placer' : keys[Math.max(0, dom)];
           typeAcc[key].tonnes += t;
+          typeAcc[key].sx += bx * t; typeAcc[key].sy += by * t; typeAcc[key].sd += est.depthM[b] * t;
           typeAcc[key].margin += trueMargin * t;
           if (est.cat[b] > 0) typeAcc[key].found += t;
         }
@@ -195,32 +197,105 @@ function drawHoles(g: CanvasRenderingContext2D, holes: Hole[]) {
   });
 }
 
-export function openDebrief(root: HTMLElement, inp: DebriefInput) {
+/** Où se trouve chaque type de gîte dans ce monde (vérité, connue en fin de partie). */
+export function depositLocations(a: Analysis): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const t of a.types) {
+    const x = Math.round((t.sx / t.tonnes) * CELL_M / 10) * 10, y = Math.round((t.sy / t.tonnes) * CELL_M / 10) * 10, d = Math.round(t.sd / t.tonnes / 10) * 10;
+    out[String(t.key)] = `${mt(t.tonnes)} de minerai réel, centré vers E ${x} m, N ${y} m, à environ ${d} m de profondeur. Tes forages en ont reconnu ${Math.round((100 * t.found) / t.tonnes)} %.`;
+  }
+  return out;
+}
+
+/** Fiches de gîtes : liste à gauche, fiche détaillée à droite. */
+export function openSheets(world: World, locs: Record<string, string> | null) {
+  const list = document.getElementById('sheetList')!, body = document.getElementById('sheetBody')!;
+  const keys: TypeKey[] = [0, 1, 2, 3, ...(world.province.placers ? ['placer' as TypeKey] : [])];
+  const show = (k: TypeKey) => {
+    const info = typeInfo(world, k);
+    const ind = k === 'placer' ? PLACER_INDICES : world.province.types[k].indices;
+    list.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.k === String(k)));
+    body.innerHTML = `<div class="kicker">${world.province.label}</div><h2 class="title big">${info.name}</h2><h3>Formation</h3><p>${info.lesson}</p><h3>Indices à chercher</h3><ul>${ind.map((i) => `<li>${i}</li>`).join('')}</ul><div class="where"><b>Où le trouver dans ce monde :</b> ${locs ? locs[String(k)] ?? 'absent de ce monde, ou trop pauvre pour être rentable.' : 'révélé à la fin de la partie.'}</div>`;
+  };
+  list.innerHTML = keys.map((k) => `<button data-k="${k}"><b>${typeInfo(world, k).name}</b><small>${world.province.label}</small></button>`).join('');
+  list.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => show((b.dataset.k === 'placer' ? 'placer' : Number(b.dataset.k)) as TypeKey)));
+  show(keys[0]);
+  document.getElementById('sheets')!.style.display = '';
+}
+
+export interface DebriefActions { sheets: (locs: Record<string, string>) => void; replay: () => void }
+
+export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: DebriefActions) {
   const a = analyse(inp);
   const shade = hillshade(inp.world);
   root.innerHTML = '';
-  const tabs = ['Bilan', 'Géologie réelle', 'Écarts', 'Leçons'];
-  const bar = document.createElement('div');
-  bar.className = 'row';
-  const body = document.createElement('div');
-  root.append(bar, body);
-  const show = (t: number) => {
-    bar.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i === t));
-    body.innerHTML = '';
-    [bilan, geologie, ecarts, lecons][t]();
+  const section = (title: string, extra = '') => {
+    const sec = document.createElement('section');
+    sec.className = 'dsec';
+    sec.innerHTML = `<div class="dsechead"><h2>${title}</h2>${extra}</div>`;
+    const inner = document.createElement('div');
+    sec.appendChild(inner);
+    root.appendChild(sec);
+    return inner;
   };
-  tabs.forEach((name, i) => {
-    const b = document.createElement('button');
-    b.textContent = name;
-    b.onclick = () => show(i);
-    bar.appendChild(b);
-  });
+  const hero = document.createElement('div');
+  hero.className = 'dhero';
+  hero.innerHTML = `<div class="dsub">Graine ${inp.world.seed.toLocaleString('fr-FR')} · ${inp.world.province.label} · ${inp.world.env.label}</div>${inp.note !== undefined ? `<div class="dnote">Note finale : <b>${inp.note.toFixed(1)} / 20</b></div>` : ''}`;
+  root.appendChild(hero);
+
+  // prévision contre réalité : modèle estimé et modèle vrai côte à côte
+  const pv = section('Prévision contre réalité', '<div class="seg"><button data-v="plan" class="on">Carte</button><button data-v="sec">Coupe</button></div>');
+  pv.className = 'pvgrid';
+  const mk = (label: string) => { const d = document.createElement('div'); d.className = 'pvcell'; d.innerHTML = `<span>${label}</span>`; const c = canvas(NX * 3, NY * 3); d.appendChild(c); pv.appendChild(d); return c; };
+  const cvE = mk('Ton estimation'), cvT = mk('Réalité (connaissance parfaite)');
+  const drawPv = (v: string) => {
+    const mode: ViewMode = v === 'plan' ? 'blocks' : 'blocksSec';
+    const pos = v === 'plan' ? a.bestLevel : a.centroid.y;
+    for (const [cv, m] of [[cvE, inp.est], [cvT, inp.tru]] as const) {
+      const [W, H] = v === 'plan' ? [NX, NY] : [NX, NZ];
+      cv.width = W * 3; cv.height = H * 3; cv.style.width = `${W * 3}px`;
+      paint(cv, renderView(inp.world, shade, { mode, pos, overlay: -1, blocks: m }));
+      if (v === 'plan') { const g = cv.getContext('2d')!; inp.holes.forEach((h) => { g.fillStyle = '#ffd400'; g.fillRect((h.x + 0.5) * 3 - 2, (h.y + 0.5) * 3 - 2, 4, 4); }); }
+    }
+  };
+  pv.parentElement!.querySelectorAll<HTMLButtonElement>('.seg button').forEach((b) => (b.onclick = () => { pv.parentElement!.querySelectorAll('.seg button').forEach((x) => x.classList.toggle('on', x === b)); drawPv(b.dataset.v!); }));
+  drawPv('plan');
+  const pvNote = document.createElement('p');
+  pvNote.className = 'hint';
+  pvNote.textContent = `Vert : bloc rentable ; rouge : perdant ; pâle : inféré. Carte à l'altitude où se concentre le minerai (${a.bestLevel * CELL_M} m), coupe est-ouest par son centre (N ${a.centroid.y * CELL_M} m).`;
+  pv.parentElement!.appendChild(pvNote);
+
+  let body = section('De la prévision au résultat');
+  bilan();
+
+  const two = document.createElement('div');
+  two.className = 'dtwo';
+  two.innerHTML = `<section class="dsec"><div class="dsechead"><h2>Écarts bloc par bloc</h2></div>
+    <div class="erow"><i style="background:#f0a028"></i><span>Minerai manqué (réel, non identifié)</span><b>${mt(a.tonnes[3])}</b></div>
+    <div class="erow"><i style="background:#d24646"></i><span>Faux minerai (estimé, stérile en réalité)</span><b>${mt(a.tonnes[2])}</b></div>
+    <div class="erow"><i style="background:#46aa50"></i><span>Bien classé</span><b>${mt(a.tonnes[1])}</b></div></section>
+    <section class="dsec"><div class="dsechead"><h2>Leçons de cette partie</h2></div><ul class="lessons">${lessons(inp, a).map((l) => `<li>${l}</li>`).join('')}</ul></section>`;
+  root.appendChild(two);
+
+  const det = (title: string) => { const d = document.createElement('details'); d.className = 'dsec'; d.innerHTML = `<summary>${title}</summary>`; const inner = document.createElement('div'); d.appendChild(inner); root.appendChild(d); return inner; };
+  body = det('Géologie réelle détaillée : carte, coupes et histoire');
+  geologie();
+  body = det('Écarts par altitude');
+  ecarts();
+
+  const bar = document.createElement('div');
+  bar.className = 'dactions';
+  bar.innerHTML = '<button id="dSheets">Voir les fiches de gîtes</button><button id="dReplay" class="primary">Rejouer cette graine</button>';
+  root.appendChild(bar);
+  const locs = depositLocations(a);
+  (bar.querySelector('#dSheets') as HTMLButtonElement).onclick = () => (actions ? actions.sheets(locs) : openSheets(inp.world, locs));
+  (bar.querySelector('#dReplay') as HTMLButtonElement).onclick = () => actions?.replay();
 
   function bilan() {
     const score = inp.score ?? 0;
     const share = inp.share ?? 1;
     const parts: string[] = [];
-    if (inp.note !== undefined) parts.push(`<h3>Note : ${inp.note.toFixed(1)} / 20</h3><p class="hint">10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
+    if (inp.note !== undefined) parts.push(`<p class="hint">Note : 10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
     if (inp.preds) parts.push(predHtml(inp.preds));
     if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {
@@ -314,12 +389,4 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput) {
     draw();
   }
 
-  function lecons() {
-    const ul = document.createElement('div');
-    ul.innerHTML = lessons(inp, a).map((l) => `<p class="lesson">${l}</p>`).join('') +
-      '<h3>Fiches gîtes</h3>' + [0, 1, 2, 3, ...(inp.world.province.placers ? ['placer' as const] : [])].map((k) => typeInfo(inp.world, k as TypeKey)).map((t) => `<p class="lesson"><b>${t.name}</b><br>${t.lesson}</p>`).join('');
-    body.appendChild(ul);
-  }
-
-  show(0);
 }

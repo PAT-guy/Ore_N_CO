@@ -29,10 +29,12 @@ export interface Province {
   /** altitude du toit de la pile avant érosion */
   s0: number;
   /** fiches pédagogiques par substance */
-  types: { name: string; lesson: string }[];
+  types: { name: string; lesson: string; indices: string[] }[];
   placerLesson: string;
   history: { deposit: (n: number, m: number) => string };
 }
+
+export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
 
 const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number]): Commodity => ({ key, name, unit, factor, cutoff, color });
 
@@ -82,10 +84,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     fold: { a1: [8, 13], a2: [2, 5], tilt: [-0.05, 0.05], L1: [70, 110] },
     faults: { n: [2, 4], throw: [3, 8] }, stocks: [1, 2], s0: 66,
     types: [
-      { name: 'Cuivre : porphyre et skarn', lesson: "Le cuivre se concentre en coquille autour du toit d'un stock granitique et dans les calcaires de contact (skarn). Indices : stock circulaire, auréole de cornéenne ou de skarn, anneau de polarisation provoquée. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
-      { name: 'Or orogénique sur failles', lesson: "L'or est piégé dans des filons étroits sur des failles à fort pendage, en lentilles irrégulières. Un forage qui rate le plan d'une dizaine de mètres passe à côté : il faut recouper la faille avec des forages bien orientés." },
-      { name: 'Plomb et zinc stratiformes', lesson: "Le Pb-Zn est lié à une couche d'argilite carbonée : continuité latérale forte. Le graphite de la même argilite donne aussi une anomalie de polarisation provoquée, sans minerai." },
-      { name: 'Fer : formation ferrifère', lesson: "Couche dense et magnétique, enrichie près de la surface par lessivage de la silice. Minerai de masse : faible marge, gros tonnages, chemin de fer." },
+      { name: 'Cuivre : porphyre et skarn', lesson: "Le cuivre se concentre en coquille autour du toit d'un stock granitique et dans les calcaires de contact (skarn). Indices : stock circulaire, auréole de cornéenne ou de skarn, anneau de polarisation provoquée. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène).", indices: ["Stock circulaire et dykes rayonnants à l'affleurement", "Auréole de cornéenne ou de skarn au contact des calcaires", "Anneau de polarisation provoquée autour du stock"] },
+      { name: 'Or orogénique sur failles', lesson: "L'or est piégé dans des filons étroits sur des failles à fort pendage, en lentilles irrégulières. Un forage qui rate le plan d'une dizaine de mètres passe à côté : il faut recouper la faille avec des forages bien orientés.", indices: ["Faille à fort pendage qui décale les couches", "Or en géochimie des sols, aligné sur une structure", "Intercepts courts et riches dans les forages qui recoupent la faille"] },
+      { name: 'Plomb et zinc stratiformes', lesson: "Le Pb-Zn est lié à une couche d'argilite carbonée : continuité latérale forte. Le graphite de la même argilite donne aussi une anomalie de polarisation provoquée, sans minerai.", indices: ["Couche d'argilite carbonée sombre", "Polarisation provoquée forte (attention au graphite)", "Continuité latérale d'un forage à l'autre"] },
+      { name: 'Fer : formation ferrifère', lesson: "Couche dense et magnétique, enrichie près de la surface par lessivage de la silice. Minerai de masse : faible marge, gros tonnages, chemin de fer.", indices: ["Anomalie magnétique et gravimétrique en bande", "Couche rouge sombre dans la pile", "Teneurs plus fortes près de la surface"] },
     ],
     placerLesson: "L'or détritique est transporté par les cours d'eau et se dépose dans les alluvions en aval des sources.",
     history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${m} m.` },
@@ -100,10 +102,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     fold: { a1: [3, 6], a2: [1, 3], tilt: [-0.04, 0.04], L1: [90, 140] },
     faults: { n: [2, 4], throw: [2, 6] }, stocks: [2, 3], s0: 66,
     types: [
-      { name: 'Cuivre : porphyre et skarn', lesson: "Un porphyre cuprifère se forme au toit d'un pluton : les fluides magmatiques fracturent la roche et déposent des sulfures en coquille autour du cœur stérile. Là où le pluton touche un calcaire, un skarn se forme, riche en cuivre et en magnétite. Indices : stock circulaire, auréole de cornéenne, anneau de polarisation provoquée, magnétisme au contact. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène)." },
-      { name: 'Or épithermal et porphyrique', lesson: "L'or épithermal se dépose près de la surface, dans les veines et failles des volcanites, à faible profondeur : c'est le haut du système magmatique. L'or porphyrique accompagne le cuivre. Les teneurs sont irrégulières, en lentilles, et le filon est étroit : il faut recouper la structure." },
-      { name: 'Zinc et plomb de skarn distal', lesson: "À distance du pluton, les fluides plus froids déposent zinc et plomb dans les calcaires. C'est la zonation classique d'un système magmatique : cuivre au centre, zinc-plomb en périphérie." },
-      { name: 'Fer : skarn à magnétite', lesson: "La magnétite du skarn est dense et magnétique : le magnétisme la cartographie bien. Minerai de masse à faible marge, il exige le chemin de fer et de gros tonnages." },
+      { name: 'Cuivre : porphyre et skarn', lesson: "Un porphyre cuprifère se forme au toit d'un pluton : les fluides magmatiques fracturent la roche et déposent des sulfures en coquille autour du cœur stérile. Là où le pluton touche un calcaire, un skarn se forme, riche en cuivre et en magnétite. Indices : stock circulaire, auréole de cornéenne, anneau de polarisation provoquée, magnétisme au contact. Au-dessus de la nappe le cuivre est lessivé, juste dessous il est enrichi (supergène).", indices: ["Stock circulaire, dykes de porphyre rayonnants", "Anneau de polarisation provoquée et anomalie magnétique au contact", "Cuivre en géochimie des sols au-dessus du toit du pluton"] },
+      { name: 'Or épithermal et porphyrique', lesson: "L'or épithermal se dépose près de la surface, dans les veines et failles des volcanites, à faible profondeur : c'est le haut du système magmatique. L'or porphyrique accompagne le cuivre. Les teneurs sont irrégulières, en lentilles, et le filon est étroit : il faut recouper la structure.", indices: ["Failles et veines dans les volcanites, près de la surface", "Or en géochimie des sols aligné sur une faille", "Intercepts riches mais courts : forer à contre-pendage"] },
+      { name: 'Zinc et plomb de skarn distal', lesson: "À distance du pluton, les fluides plus froids déposent zinc et plomb dans les calcaires. C'est la zonation classique d'un système magmatique : cuivre au centre, zinc-plomb en périphérie.", indices: ["Calcaires à distance du pluton", "Zonation : cuivre au centre, zinc et plomb en périphérie", "Polarisation provoquée modérée dans les calcaires"] },
+      { name: 'Fer : skarn à magnétite', lesson: "La magnétite du skarn est dense et magnétique : le magnétisme la cartographie bien. Minerai de masse à faible marge, il exige le chemin de fer et de gros tonnages.", indices: ["Forte anomalie magnétique au contact du pluton et du calcaire", "Anomalie gravimétrique (magnétite dense)", "Skarn brun-rouge à l'affleurement"] },
     ],
     placerLesson: "L'or détritique des filons épithermaux est transporté par les cours d'eau vers les alluvions. Suivre le réseau hydrographique vers l'aval.",
     history: { deposit: (n, m) => `Dépôt : arc volcanique, ${n} unités de volcanites, tufs et calcaires sur socle schisteux, épaisseur ${m} m.` },
@@ -123,10 +125,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     fold: { a1: [1.5, 3], a2: [0.5, 1.5], tilt: [0.12, 0.2], L1: [110, 160] },
     faults: { n: [1, 3], throw: [1.5, 4] }, stocks: [0, 0], s0: 60,
     types: [
-      { name: 'Nickel-cuivre sulfuré de base', lesson: "Quand un magma mafique contamine la roche encaissante, une goutte de sulfure immiscible se sépare, capte le nickel, le cuivre et les platinoïdes, et coule vers le plancher de l'intrusion. Les amas se piègent dans les dépressions et embayments du contact de base. Géophysique : les sulfures massifs sont très chargeables (polarisation provoquée) et magnétiques si pyrrhotine." },
-      { name: 'Récif à platinoïdes', lesson: "Un récif est une couche très mince, très continue, riche en platinoïdes, au toit de la zone critique (type Merensky). Les teneurs sont élevées mais l'épaisseur est faible : l'exploitation est étroite, donc coûteuse par tonne. La continuité latérale est excellente, ce qui rend l'estimation facile le long du litage et difficile en travers." },
-      { name: 'Cuivre associé aux sulfures', lesson: "Le cuivre accompagne le nickel dans les sulfures magmatiques : il est un sous-produit du minerai de nickel, avec les platinoïdes." },
-      { name: 'Chromitite (type UG2)', lesson: "La chromitite se forme par cristallisation précoce de chromite qui s'accumule en couches très denses. Elle est extrêmement dense et magnétique : gravimétrie et magnétisme la repèrent. Sa continuité est kilométrique, seule son épaisseur limite le tonnage." },
+      { name: 'Nickel-cuivre sulfuré de base', lesson: "Quand un magma mafique contamine la roche encaissante, une goutte de sulfure immiscible se sépare, capte le nickel, le cuivre et les platinoïdes, et coule vers le plancher de l'intrusion. Les amas se piègent dans les dépressions et embayments du contact de base. Géophysique : les sulfures massifs sont très chargeables (polarisation provoquée) et magnétiques si pyrrhotine.", indices: ["Base de l'intrusion, contre le socle schisteux", "Anomalie de polarisation provoquée forte et localisée", "Creux et embayments du contact de base"] },
+      { name: 'Récif à platinoïdes', lesson: "Un récif est une couche très mince, très continue, riche en platinoïdes, au toit de la zone critique (type Merensky). Les teneurs sont élevées mais l'épaisseur est faible : l'exploitation est étroite, donc coûteuse par tonne. La continuité latérale est excellente, ce qui rend l'estimation facile le long du litage et difficile en travers.", indices: ["Toit de la zone critique (pyroxénite sous gabbro)", "Couche mince très continue : quelques forages suffisent à la suivre", "Platinoïdes en géochimie des sols le long de la bande d'affleurement"] },
+      { name: 'Cuivre associé aux sulfures', lesson: "Le cuivre accompagne le nickel dans les sulfures magmatiques : il est un sous-produit du minerai de nickel, avec les platinoïdes.", indices: ["Toujours avec le nickel, à la base de l'intrusion", "Même géophysique que les sulfures de nickel"] },
+      { name: 'Chromitite (type UG2)', lesson: "La chromitite se forme par cristallisation précoce de chromite qui s'accumule en couches très denses. Elle est extrêmement dense et magnétique : gravimétrie et magnétisme la repèrent. Sa continuité est kilométrique, seule son épaisseur limite le tonnage.", indices: ["Couche noire très mince dans la zone critique", "Anomalie gravimétrique en bande (chromite très dense)", "Bande magnétique parallèle au litage"] },
     ],
     placerLesson: '',
     history: { deposit: (n, m) => `Mise en place : intrusion litée de ${n} zones cumulatives (péridotite, pyroxénite, chromitite, gabbro, anorthosite) sur socle schisteux, épaisseur ${m} m.` },
