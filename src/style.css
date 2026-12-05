@@ -41,7 +41,7 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 #stage { position: relative; flex: 1; display: flex; min-height: 0; }
 #mapArea { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 56px 16px 64px; background: #0b0d12; background-image: radial-gradient(circle at 30% 30%, rgba(200,127,74,.08), transparent 45%), radial-gradient(circle at 70% 60%, rgba(79,179,168,.08), transparent 45%), repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px); }
 #mapWrap { position: relative; }
-#map { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 290px); aspect-ratio: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; background: #000; touch-action: pan-y; box-shadow: 0 10px 40px #0008; }
+#map { display: block; width: auto; height: auto; max-width: none; max-height: none; aspect-ratio: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; background: #000; touch-action: pan-y; box-shadow: 0 10px 40px #0008; }
 #map.drag { touch-action: none; }
 #map.t-inspect { cursor: help; }
 #map.t-drill, #map.t-survey { cursor: crosshair; }
@@ -59,7 +59,7 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 #scale .hint { color: var(--soft); }
 
 /* panneau latéral ouvert depuis le rail */
-#side { width: 360px; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); padding: 14px 16px; overflow: auto; }
+#side { width: var(--sidew, 360px); flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); padding: 14px 16px; overflow: auto; }
 #side.closed { display: none; }
 .flyhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .flyhead span { font-weight: 700; font-size: 15px; }
@@ -312,3 +312,14 @@ body.lvl-decouverte .adv { display: none !important; }
 .frise{width:100%;max-width:420px;display:block;margin:4px 0;background:#101216;border-radius:6px}
 #formSel{max-width:60%}
 .legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:4px}.legend .lg{display:inline-flex;align-items:center;gap:5px;font-size:12px}.legend img{width:22px;height:14px;border:1px solid #444;border-radius:2px}
+
+/* poignées de redimensionnement */
+#mapArea { overflow: auto; }
+#mapWrap { margin: auto; width: fit-content; }
+#mapGrip { position: absolute; right: -9px; bottom: -9px; width: 20px; height: 20px; border-radius: 4px; background: var(--accent, #c87f4a); cursor: nwse-resize; box-shadow: 0 2px 6px #000a; z-index: 5;
+  background-image: linear-gradient(135deg, transparent 45%, #fff9 45% 52%, transparent 52% 62%, #fff9 62% 69%, transparent 69%); }
+#sideGrip { width: 10px; flex-shrink: 0; cursor: col-resize; background: #161a22; border-left: 1px solid var(--line); position: relative; touch-action: none; }
+#sideGrip::after { content: ''; position: absolute; left: 3px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: repeating-linear-gradient(0deg, #8a93a3 0 3px, transparent 3px 6px); }
+#sideGrip:hover, #sideGrip.on { background: #232a36; }
+#sideGrip:has(+ #side.closed) { display: none; }
+@media (max-width: 900px) { #sideGrip, #mapGrip { display: none; } #map { max-width: 100%; width: 100% !important; } #mapWrap { width: 100%; } }

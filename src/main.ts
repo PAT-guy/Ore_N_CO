@@ -1472,3 +1472,33 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 newWorld(1);
 applyLevel();
 showHome();
+
+// ------------------------------------------------------------------ poignées : taille de la carte, largeur du volet
+(() => {
+  const root = document.documentElement;
+  const load = (k: string, d: number) => { const v = parseFloat(localStorage.getItem(k) ?? ''); return Number.isFinite(v) ? v : d; };
+  let mapz = load('orenco-mapz', 1), sidew = load('orenco-sidew', 360);
+  const area = $('mapArea');
+  const apply = () => {
+    root.style.setProperty('--sidew', `${sidew}px`);
+    // à 1, la carte remplit la zone disponible ; la poignée multiplie cette taille
+    const W = area.clientWidth - 32, H = window.innerHeight - 290, ar = mapCv.width / mapCv.height;
+    mapCv.style.width = `${Math.max(120, Math.round(Math.min(W, H * ar) * mapz))}px`;
+  };
+  apply();
+  new ResizeObserver(() => apply()).observe(area);
+  new MutationObserver(apply).observe(mapCv, { attributes: true, attributeFilter: ['width', 'height'] });
+  const drag = (el: HTMLElement, onMove: (dx: number, dy: number) => void, onReset: () => void) => {
+    el.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); e.stopPropagation();
+      el.setPointerCapture(e.pointerId); el.classList.add('on');
+      let x = e.clientX, y = e.clientY;
+      const mv = (ev: PointerEvent) => { onMove(ev.clientX - x, ev.clientY - y); x = ev.clientX; y = ev.clientY; apply(); };
+      const up = () => { el.classList.remove('on'); el.removeEventListener('pointermove', mv); el.removeEventListener('pointerup', up); localStorage.setItem('orenco-mapz', String(mapz)); localStorage.setItem('orenco-sidew', String(sidew)); };
+      el.addEventListener('pointermove', mv); el.addEventListener('pointerup', up);
+    });
+    el.addEventListener('dblclick', () => { onReset(); apply(); localStorage.setItem('orenco-mapz', String(mapz)); localStorage.setItem('orenco-sidew', String(sidew)); });
+  };
+  drag($('sideGrip'), (dx) => { sidew = Math.max(260, Math.min(Math.round(window.innerWidth * 0.6), sidew - dx)); }, () => { sidew = 360; });
+  drag($('mapGrip'), (dx, dy) => { const h = mapCv.getBoundingClientRect().height || 500; mapz = Math.max(0.4, Math.min(3, mapz * (1 + (dx + dy) / 2 / h))); }, () => { mapz = 1; });
+})();

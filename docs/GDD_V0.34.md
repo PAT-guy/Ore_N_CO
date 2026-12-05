@@ -201,3 +201,6 @@ Schémas corrigés : halos de porphyre sous la surface et en coiffe phyllique, s
 
 ## V0.40
 Palette des roches unifiée entre schémas et jeu (src/litho.ts). Figurés lithologiques dans les carottes, les légendes et les coupes vérité ; coupes vérité accessibles après la partie, avec failles nommées, échelle et orientation ; flèche du nord sur les vues en plan.
+
+## V0.41
+Poignées visibles : coin de la carte pour l agrandir ou la réduire (x0,4 à x3), barre verticale pour la largeur du volet (260 px à 60 % de l écran). Double-clic pour revenir par défaut, réglages mémorisés. Désactivées sur téléphone.
