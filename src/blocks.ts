@@ -32,9 +32,35 @@ export interface Econ {
   wtDepthM: number;
   wet: number;
   /** carrière : coûts propres et transport vers la ville (€/t), sinon null */
-  quarry: { mine: number; proc: number; fixed: number; perMt: number; townKm: number; transport: number } | null;
+  quarry: { mine: number; proc: number; fixed: number; perMt: number; townKm: number; transport: number; village: { x: number; y: number; r: number } } | null;
+  /** carrière : colonnes de blocs interdites (habitations, rivière), sinon null */
+  forbidden: Uint8Array | null;
   /** coûts propres à la province (gemmes), sinon null */
   costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
+}
+
+/** Distance minimale d'exclusion autour des habitations (cellules de 10 m) et le long de la rivière. */
+export const HOUSE_BUFFER = 20, RIVER_BUFFER = 1, MAIN_RIVER = 230;
+
+/** Village sur la carte, tiré de la graine, dans un des quatre coins. */
+export function villageFor(seed: number): { x: number; y: number; r: number } {
+  const r = mulberry32(seed * 71 + 3);
+  const cx = r() < 0.5 ? 0.2 : 0.8, cy = r() < 0.5 ? 0.2 : 0.8;
+  return { x: Math.round(NX * (cx + 0.08 * (r() - 0.5))), y: Math.round(NY * (cy + 0.08 * (r() - 0.5))), r: 6 + Math.round(4 * r()) };
+}
+
+/** Colonnes de blocs où la carrière est interdite : autour des habitations et le long de la rivière. */
+export function forbiddenColumns(w: World, v: { x: number; y: number; r: number }): Uint8Array {
+  const f = new Uint8Array(NBX * NBY);
+  for (let j = 0; j < NBY; j++)
+    for (let i = 0; i < NBX; i++) {
+      const cx = i * BX + BX / 2, cy = j * BY + BY / 2;
+      if (Math.hypot(cx - v.x, cy - v.y) < v.r + HOUSE_BUFFER) { f[j * NBX + i] = 1; continue; }
+      for (let y = j * BY - RIVER_BUFFER; y < (j + 1) * BY + RIVER_BUFFER && !f[j * NBX + i]; y++)
+        for (let x = i * BX - RIVER_BUFFER; x < (i + 1) * BX + RIVER_BUFFER; x++)
+          if (x >= 0 && y >= 0 && x < NX && y < NY && w.river[y * NX + x] >= MAIN_RIVER) { f[j * NBX + i] = 2; break; }
+    }
+  return f;
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
@@ -45,7 +71,8 @@ export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
   const townKm = q ? Math.round(4 + 28 * mulberry32(seed * 53 + 11)()) : 0;
   return {
     costs: prov.costs ?? null,
-    quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm } : null,
+    quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm, village: villageFor(seed) } : null,
+    forbidden: null,
     mult,
     rev: prov.rev0.map((r, i) => r * mult[i]),
     bulkSlot: prov.bulkSlot,
@@ -84,8 +111,14 @@ export interface BlockModel {
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
+const econFor = (w: World) => {
+  const e = makeEcon(w.seed, w.env, w.province);
+  if (e.quarry) e.forbidden = forbiddenColumns(w, e.quarry.village);
+  return e;
+};
+
 const emptyModel = (w: World): BlockModel => ({
-  econ: makeEcon(w.seed, w.env, w.province),
+  econ: econFor(w),
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),

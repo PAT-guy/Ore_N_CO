@@ -128,6 +128,7 @@ export function design(est: BlockModel, plan: Plan): Design {
   let ore: number[] = [];
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
+    if (est.econ.forbidden?.[b % (NBX * NBY)]) continue; // carrière : habitations et rivière
     if (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, plan.method) >= plan.cutoff) ore.push(b);
   }
   if (plan.method === 'ug') {

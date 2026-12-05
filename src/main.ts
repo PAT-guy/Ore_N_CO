@@ -1,3 +1,4 @@
+import { mulberry32 } from './rng';
 import { marketHtml } from './market';
 import { FORMATION, playFormation } from './formation';
 import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
@@ -6,7 +7,7 @@ import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
-import { estimateModel, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { forecast, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
@@ -296,7 +297,7 @@ const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 function updateResources() {
   const e = makeEcon(world.seed, world.env, world.province);
   const q = e.quarry;
-  if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires. Interdit ici : le village et 200 m autour (cercle rouge), le lit des rivières principales et leurs berges.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else if (world.province.nugget) $('prices').innerHTML = `<b>Gemmes</b> : il n'y a pas de cours officiel, chaque pierre est négociée selon sa taille, sa couleur et sa pureté. Valeur moyenne du carat brut retenue : diamant ${Math.round(e.rev[0] * 100 / 0.9)} $, rubis et saphir ${Math.round(e.rev[1] * 100 / 0.8)} $, émeraude ${Math.round(e.rev[2] * 100 / 0.8)} $, tourmaline et béryl ${Math.round(e.rev[3] * 100 / 0.8)} $ (moyenne d'un tout-venant : beaucoup de petites pierres, quelques belles). Traitement par milieu dense et tri optique : moins cher qu'une usine de métaux.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
@@ -369,6 +370,25 @@ function drawOverlays() {
   if (corner) {
     ctx.fillStyle = '#fff';
     ctx.fillRect(corner.x * S - 3, corner.y * S - 3, S + 6, S + 6);
+  }
+  if (world.province.quarry && (mode === 'surface' || mode === 'relief' || mode === 'blocks')) {
+    // village et zone d'exclusion de 200 m (habitations), bande de 50 m le long de la rivière
+    const v = villageFor(world.seed);
+    ctx.save();
+    ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc((v.x + 0.5) * S, (v.y + 0.5) * S, (v.r + HOUSE_BUFFER) * S, 0, Math.PI * 2); ctx.stroke();
+    ctx.setLineDash([]);
+    const r = mulberry32(world.seed * 13 + 1);
+    for (let k = 0; k < 14; k++) {
+      const a = r() * Math.PI * 2, d = r() * v.r;
+      const hx = (v.x + Math.cos(a) * d) * S, hy = (v.y + Math.sin(a) * d) * S;
+      ctx.fillStyle = '#e8e0d0'; ctx.fillRect(hx - S * 0.9, hy - S * 0.7, S * 1.8, S * 1.4);
+      ctx.fillStyle = '#b5523b'; ctx.beginPath(); ctx.moveTo(hx - S * 1.1, hy - S * 0.7); ctx.lineTo(hx, hy - S * 1.6); ctx.lineTo(hx + S * 1.1, hy - S * 0.7); ctx.fill();
+    }
+    ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
+    const lx = (v.x - v.r) * S, ly = (v.y + v.r + 3) * S;
+    ctx.strokeText('Village : 200 m interdits', lx, ly); ctx.fillText('Village : 200 m interdits', lx, ly);
+    ctx.restore();
   }
   if (drilling) {
     const h = drilling.h, k = Math.max(0, Math.min(h.cells - 1, Math.floor(drilling.rows) - 1));
@@ -1273,7 +1293,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
 <div class="hlevel"><span>Niveau :</span>${(['decouverte', 'etudiant'] as Level[]).map((l) => `<button class="${getLevel() === l ? 'primary' : ''}" data-lvl="${l}" title="${LEVEL_INFO[l].text}">${LEVEL_INFO[l].name}</button>`).join('')}<small class="hint">${LEVEL_INFO[getLevel()].text}</small></div>
       <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
-        ${card('campaign', 'Campagne', 'Six missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.', `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
+        ${card('campaign', 'Campagne', `${MISSIONS.length} missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.`, `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}

@@ -108,6 +108,14 @@ export const MISSIONS: Scenario[] = [
     progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Note calculée en fin de partie' : `${s.note.toFixed(1)} / 20` }),
     endOnSuccess: false,
   },
+  {
+    id: 'm7', kind: 'mission', title: 'Ouvrir une carrière', skill: 'La géographie décide autant que la géologie',
+    intro: "Une ville voisine a besoin de granulats pour ses chantiers. Cherche une roche dure et saine, loin des failles, avec peu de terre à décaper. Le village et une bande de 200 m autour sont interdits, comme le lit de la rivière et ses berges. Une tonne de granulat vaut une vingtaine d'euros : chaque kilomètre de camion compte (distance dans l'onglet Exploiter).",
+    seed: 13, province: 'carriere', ctx: 'plaine', diff: 0,
+    goal: 'Ouvrir une carrière et obtenir au moins 10 / 20.',
+    progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Note calculée en fin de partie' : `${s.note.toFixed(1)} / 20` }),
+    endOnSuccess: false,
+  },
 ];
 
 export const ATELIERS: Scenario[] = [
