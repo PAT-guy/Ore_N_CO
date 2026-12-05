@@ -12,8 +12,8 @@ export const VIEW_LABELS: Record<ViewMode, string> = {
   blocksSec: 'Modèle de blocs (coupe E-O)',
   interpSec: 'Coupe interprétative (E-O)',
   slice: 'Tranche horizontale (omniscient)',
-  secEW: 'Coupe est-ouest (omniscient)',
-  secNS: 'Coupe nord-sud (omniscient)',
+  secEW: 'Coupe est-ouest (vérité)',
+  secNS: 'Coupe nord-sud (vérité)',
 };
 
 /** Ombrage du relief, lumière du nord-ouest. */

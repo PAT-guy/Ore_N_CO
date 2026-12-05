@@ -1,10 +1,11 @@
 import { mulberry32 } from './rng';
 import { marketHtml } from './market';
 import { SCHEMAS, playFormation } from './formation';
+import { rockSwatch, rockTile } from './litho';
 import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
 import './style.css';
 import type { ContextId } from './geology/environment';
-import { strikeOf, generateWorld, randomSeed, CELL_M, NX, NY, NZ, type World } from './geology/engine';
+import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
@@ -105,7 +106,8 @@ function fillSelects() {
   const opts: ViewMode[] = ['surface', 'relief', 'interpSec'];
   if (holes.length) opts.push('blocks', 'blocksSec');
   if (survey) opts.push('survey');
-  if (god) opts.push('slice', 'secEW', 'secNS');
+  if (god) opts.push('slice');
+  if (god || closed) opts.push('secEW', 'secNS');
   opts.forEach((m) => view.add(new Option(m === 'survey' ? SURVEYS.find((d) => d.kind === survey)!.label : VIEW_LABELS[m], m)));
   if (!opts.includes(mode)) mode = 'surface';
   view.value = mode;
@@ -362,10 +364,71 @@ function renderBase() {
   off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' || mode === 'blocksSec' ? currentModel() : undefined, hideVeg: god && hideVeg, samples: holes }), 0, 0);
 }
 
+/** Coupe omnisciente : figurés lithologiques par-dessus les couleurs, et failles nommées. */
+function drawSectionMotifs() {
+  if (mode !== 'secEW' && mode !== 'secNS') return;
+  const ew = mode === 'secEW', n = ew ? NX : NY, P = Math.min(NX - 1, Math.max(0, pos));
+  const at = (u: number, z: number) => ew ? idx(u, P, z) : idx(P, u, z);
+  const top = (u: number) => ew ? world.topZ[P * NX + u] : world.topZ[u * NX + P];
+  const groups = new Map<number, Path2D>();
+  for (let z = 0; z < NZ; z++) {
+    let u0 = 0;
+    for (let u = 1; u <= n; u++) {
+      const r0 = z <= top(u0) ? world.rock[at(u0, z)] : 0;
+      const r1 = u < n && z <= top(u) ? world.rock[at(u, z)] : -1;
+      if (r1 === r0) continue;
+      if (r0 > 0) { let pth = groups.get(r0); if (!pth) groups.set(r0, (pth = new Path2D())); pth.rect(u0 * S, (NZ - 1 - z) * S, (u - u0) * S, S); }
+      u0 = u;
+    }
+  }
+  ctx.save();
+  groups.forEach((pth, r) => { const pat = ctx.createPattern(rockTile(r, false), 'repeat')!; pat.setTransform(new DOMMatrix().scale(0.75)); ctx.fillStyle = pat; ctx.fill(pth); });
+  // failles : intersection de chaque plan avec la coupe, nommée à mi-profondeur
+  ctx.font = '600 11px system-ui';
+  world.faultPlanes.forEach((f, k) => {
+    const z = Math.round(NZ * 0.45);
+    const a = ew ? f.nx : f.ny;
+    if (Math.abs(a) < 0.15) return;
+    const u = ew ? f.cx - (f.ny * (P - f.cy) + f.nz * (z - f.cz)) / f.nx : f.cy - (f.nx * (P - f.cx) + f.nz * (z - f.cz)) / f.ny;
+    if (u < 2 || u > n - 2 || Math.hypot(ew ? u - f.cx : P - f.cx, ew ? P - f.cy : u - f.cy) > f.halfLen * 1.2) return;
+    const x = u * S, y = (NZ - 1 - z) * S, txt = `Faille ${k + 1}`, tw = ctx.measureText(txt).width;
+    ctx.strokeStyle = '#111'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 18, y - 16); ctx.stroke();
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'; ctx.fillRect(x + 18, y - 28, tw + 8, 16);
+    ctx.fillStyle = '#111'; ctx.fillText(txt, x + 22, y - 16);
+  });
+  ctx.restore();
+}
+
+/** Échelle (1 cellule = 10 m) et orientation, sur toutes les vues. */
+function drawFrameInfo(W: number, H: number) {
+  const plan = isPlan();
+  ctx.save();
+  ctx.font = '600 11px system-ui';
+  const tag = (t: string, x: number, y: number) => { const w = ctx.measureText(t).width; ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillRect(x - 3, y - 11, w + 6, 15); ctx.fillStyle = '#111'; ctx.fillText(t, x, y); };
+  const bar = (500 / CELL_M) * S, x0 = 8, y0 = H * S - 10;
+  if (!plan) {
+  ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.fillRect(x0 - 4, y0 - 26, bar + 8, 32);
+  ctx.fillStyle = '#111'; ctx.fillRect(x0, y0 - 4, bar / 2, 4); ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0 - 4, bar, 4);
+  ctx.fillText('500 m', x0, y0 - 9); ctx.fillText('sans exagération', x0 + 42, y0 - 9);
+  }
+  if (plan) {
+    const x = W * S - 22, y = 14;
+    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.beginPath(); ctx.arc(x, y + 10, 13, 0, 7); ctx.fill();
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6, y + 16); ctx.lineTo(x, y + 12); ctx.lineTo(x - 6, y + 16); ctx.fill();
+    ctx.fillText('N', x - 4, y - 2 + 32);
+  } else {
+    const ns = mode === 'secNS';
+    tag(ns ? 'N' : 'O', 6, 16); tag(ns ? 'S' : 'E', W * S - 16, 16);
+  }
+  ctx.restore();
+}
+
 function drawOverlays() {
   const [W, H] = viewSize(mode);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
+  drawSectionMotifs();
+  drawFrameInfo(W, H);
   if (mode === 'interpSec') { drawTraces('sec'); return; }
   if (!isPlan()) return;
   drawTraces('map');
@@ -523,7 +586,7 @@ function draw() {
   const rocks = mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1);
   $('legend').innerHTML = mode === 'blocks' || mode === 'blocksSec'
     ? '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
-    : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('') +
+    : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}</span>`).join('') +
       (mode === 'surface' ? [...altSeen].map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${ALT_INFO[a].name}</span>`).join('') + '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
 }
 
@@ -691,7 +754,7 @@ function drawLog(h: Hole, rows: number) {
   const runs = runsOf(h, rows);
   const total = Math.max(1, h.cells);
   const ticks = Array.from({ length: 5 }, (_, i) => Math.round((i * total * CELL_M) / 4 / 10) * 10);
-  const seg = runs.map((r) => `<div class="cseg" style="width:${(100 * (r.to - r.from)) / total}%;background:rgb(${ROCK_INFO[r.rock].color.join(',')})" title="${ROCK_INFO[r.rock].name}, ${r.from * CELL_M} à ${r.to * CELL_M} m">${(r.to - r.from) / total > 0.12 ? `<span>${ROCK_INFO[r.rock].name}</span>` : ''}</div>`).join('');
+  const seg = runs.map((r) => `<div class="cseg" style="width:${(100 * (r.to - r.from)) / total}%;background:url(${rockSwatch(r.rock)}) 0 0/14px" title="${ROCK_INFO[r.rock].name}, ${r.from * CELL_M} à ${r.to * CELL_M} m">${(r.to - r.from) / total > 0.12 ? `<span>${ROCK_INFO[r.rock].name}</span>` : ''}</div>`).join('');
   const minRow = COMMODITIES.map((cm, c) => {
     const cut = cm.cutoff / cm.factor;
     const cells = Array.from({ length: rows }, (_, k) => h.grade[c][k] >= cut ? `<i style="left:${(100 * k) / total}%;width:${100 / total}%;opacity:${Math.min(1, 0.35 + h.grade[c][k] / cut / 3)}"></i>` : '').join('');
@@ -700,7 +763,7 @@ function drawLog(h: Hole, rows: number) {
   const used = [...new Set(runs.map((r) => r.rock))];
   const altCells = Array.from({ length: rows }, (_, k) => h.alt[k] ? `<i style="left:${(100 * k) / total}%;width:${100 / total}%;background:rgb(${ALT_INFO[h.alt[k]].color.join(',')})" title="${ALT_INFO[h.alt[k]].name}"></i>` : '').join('');
   const altUsed = [...new Set(h.alt.slice(0, rows).filter(Boolean))];
-  $('coreStrip').innerHTML = `<div class="cticks">${ticks.map((t) => `<span>${t} m</span>`).join('')}</div><div class="cbar">${seg}</div>${altUsed.length ? `<div class="cmin"><em style="--c:#c2c6cf">Altération</em><div class="ctrack alttrack">${altCells}</div></div>` : ''}${minRow || '<div class="hint">Aucune minéralisation au-dessus des seuils.</div>'}<div class="clegend">${used.map((r) => `<span><i style="background:rgb(${ROCK_INFO[r].color.join(',')})"></i>${ROCK_INFO[r].name}</span>`).join('')}${altUsed.map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${T(ALT_INFO[a].name.split(' (')[0], 'Alt. ' + ALT_INFO[a].name.toLowerCase())}</span>`).join('')}</div>`;
+  $('coreStrip').innerHTML = `<div class="cticks">${ticks.map((t) => `<span>${t} m</span>`).join('')}</div><div class="cbar">${seg}</div>${altUsed.length ? `<div class="cmin"><em style="--c:#c2c6cf">Altération</em><div class="ctrack alttrack">${altCells}</div></div>` : ''}${minRow || '<div class="hint">Aucune minéralisation au-dessus des seuils.</div>'}<div class="clegend">${used.map((r) => `<span><i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}</span>`).join('')}${altUsed.map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${T(ALT_INFO[a].name.split(' (')[0], 'Alt. ' + ALT_INFO[a].name.toLowerCase())}</span>`).join('')}</div>`;
 }
 
 /** Tableau des intervalles et interprétation générée à partir de la carotte. */
@@ -1139,6 +1202,7 @@ function finish(o: Outcome) {
   const fs = finalScore();
   saveScore(fs.score, fs.eff, fs.note);
   refresh();
+  fillSelects();
   if (abandoned) { showDebrief(); return; }
   // animation : la mine se creuse année par année, puis le débriefing s'ouvre
   const n = o.rows.length, per = Math.max(60, Math.min(250, 4000 / Math.max(n, 1)));

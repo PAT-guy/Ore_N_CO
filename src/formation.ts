@@ -1,3 +1,4 @@
+import { M, INK as ink } from './litho';
 /**
  * Séquence animée et schématique de la formation d'un gisement, par type de province.
  * Ce n'est pas une coupe du monde en cours : c'est un schéma de principe, dit comme tel au joueur.
@@ -12,22 +13,6 @@ const C = {
 };
 
 /** Figurés lithologiques : couleur conventionnelle + motif, comme sur une coupe de manuel. */
-type Motif = (g: CanvasRenderingContext2D, s: number) => void;
-const ink = 'rgba(40,30,30,0.55)';
-const M: Record<string, Motif> = {
-  brique: (g, s) => { g.beginPath(); g.moveTo(0, s / 2); g.lineTo(s, s / 2); g.moveTo(0, s); g.lineTo(s, s); g.moveTo(s / 2, 0); g.lineTo(s / 2, s / 2); g.moveTo(0, s / 2); g.lineTo(0, s); g.stroke(); },
-  points: (g, s) => { for (const [x, y] of [[3, 4], [13, 9], [7, 15], [18, 19], [20, 3]]) { g.beginPath(); g.arc(x * s / 24, y * s / 24, 1.1, 0, 7); g.fill(); } },
-  tirets: (g, s) => { g.beginPath(); g.moveTo(2, s / 4); g.lineTo(s / 2 - 2, s / 4); g.moveTo(s / 2 + 2, s * 3 / 4); g.lineTo(s - 2, s * 3 / 4); g.stroke(); },
-  ondes: (g, s) => { g.beginPath(); for (let x = 0; x <= s; x++) { const y = s / 2 + Math.sin(x / s * Math.PI * 2) * 3; x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); },
-  croix: (g, s) => { for (const [x, y] of [[6, 6], [18, 18]]) { g.beginPath(); g.moveTo(x * s / 24 - 3, y * s / 24); g.lineTo(x * s / 24 + 3, y * s / 24); g.moveTo(x * s / 24, y * s / 24 - 3); g.lineTo(x * s / 24, y * s / 24 + 3); g.stroke(); } },
-  v: (g, s) => { for (const [x, y] of [[6, 7], [18, 19]]) { g.beginPath(); g.moveTo(x * s / 24 - 3, y * s / 24 - 3); g.lineTo(x * s / 24, y * s / 24 + 3); g.lineTo(x * s / 24 + 3, y * s / 24 - 3); g.stroke(); } },
-  xx: (g) => { for (const [x, y] of [[6, 6], [18, 18], [18, 6], [6, 18]]) { g.beginPath(); g.moveTo(x - 2, y - 2); g.lineTo(x + 2, y + 2); g.moveTo(x + 2, y - 2); g.lineTo(x - 2, y + 2); g.stroke(); } },
-  ronds: (g) => { for (const [x, y] of [[6, 6], [17, 15]]) { g.beginPath(); g.arc(x, y, 2.5, 0, 7); g.stroke(); } },
-  galets: (g) => { for (const [x, y, r] of [[5, 6, 3], [16, 5, 2], [11, 16, 3.5], [21, 18, 2]]) { g.beginPath(); g.ellipse(x, y, r, r * 0.7, 0.4, 0, 7); g.stroke(); } },
-  hachures: (g, s) => { g.beginPath(); g.moveTo(0, s); g.lineTo(s, 0); g.stroke(); },
-  breche: (g) => { for (const [x, y] of [[5, 6], [16, 14], [8, 19]]) { g.beginPath(); g.moveTo(x, y - 3); g.lineTo(x + 3, y + 2); g.lineTo(x - 3, y + 2); g.closePath(); g.stroke(); } },
-  aucun: () => {},
-};
 const ROCK: Record<string, [string, string]> = {
   [C.basement]: ['Socle (schistes anciens)', 'ondes'], [C.sand]: ['Grès', 'points'], [C.shale]: ['Argilite', 'tirets'],
   [C.lime]: ['Calcaire', 'brique'], [C.volc]: ['Volcanites', 'v'], [C.granite]: ['Granite', 'croix'], [C.magma]: ['Magma', 'aucun'],

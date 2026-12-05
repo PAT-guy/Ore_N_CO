@@ -198,3 +198,6 @@ Schémas redessinés en style coupe géologique : figurés lithologiques convent
 
 ## V0.39
 Schémas corrigés : halos de porphyre sous la surface et en coiffe phyllique, skarn au contact, corindon métamorphique (type Mogok), émeraude type colombien sans granite, stockwork sous l amas sulfuré. Échelle, exagération verticale, orientation et âge sur chaque coupe.
+
+## V0.40
+Palette des roches unifiée entre schémas et jeu (src/litho.ts). Figurés lithologiques dans les carottes, les légendes et les coupes vérité ; coupes vérité accessibles après la partie, avec failles nommées, échelle et orientation ; flèche du nord sur les vues en plan.
