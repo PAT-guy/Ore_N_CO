@@ -41,7 +41,7 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 #stage { position: relative; flex: 1; display: flex; min-height: 0; }
 #mapArea { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 56px 16px 64px; background: #0b0d12; background-image: radial-gradient(circle at 30% 30%, rgba(200,127,74,.08), transparent 45%), radial-gradient(circle at 70% 60%, rgba(79,179,168,.08), transparent 45%), repeating-linear-gradient(0deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px), repeating-linear-gradient(90deg, rgba(255,255,255,.025) 0 1px, transparent 1px 40px); }
 #mapWrap { position: relative; }
-#map { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 230px); aspect-ratio: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; background: #000; touch-action: pan-y; box-shadow: 0 10px 40px #0008; }
+#map { display: block; width: auto; height: auto; max-width: 100%; max-height: calc(100vh - 290px); aspect-ratio: auto; image-rendering: pixelated; border: 1px solid var(--line); border-radius: 4px; background: #000; touch-action: pan-y; box-shadow: 0 10px 40px #0008; }
 #map.drag { touch-action: none; }
 #map.t-inspect { cursor: help; }
 #map.t-drill, #map.t-survey { cursor: crosshair; }
@@ -143,7 +143,8 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   #guide ol { columns: 1; }
   #guide .gline .sp { flex-basis: 100%; order: 2; }
   #stage { flex-direction: column; }
-  #mapArea { padding: 48px 8px 8px; }
+  #mapArea { padding: 48px 8px 8px; flex-direction: column; align-items: stretch; }
+  #mapWrap { width: 100%; max-width: min(100%, 58vh); align-self: center; }
   #map { max-height: none; width: 100%; }
   #coords { max-width: 60%; left: 8px; top: 8px; }
   #viewCtl { right: 8px; top: 8px; padding: 4px 6px; }
@@ -297,3 +298,13 @@ table.market th, table.market td { text-align: left; padding: 2px 4px; border-bo
 body.lvl-decouverte .adv { display: none !important; }
 .hlevel { display: flex; gap: 8px; align-items: center; justify-content: center; flex-wrap: wrap; margin-top: 18px; }
 .hlevel small { flex-basis: 100%; text-align: center; }
+
+/* accueil : premiers pas et niveau */
+.hsteps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 22px; }
+.hsteps div { background: rgba(22,26,34,.7); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; color: var(--soft); }
+.hsteps b { display: block; color: var(--text); font-size: 13.5px; margin-bottom: 2px; }
+.hsteps b::before { content: attr(data-n); display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; background: var(--accent, #c87f4a); color: #111; font-size: 11px; }
+.hcard.reco { border-color: #c87f4a; box-shadow: 0 0 0 1px #c87f4a55, 0 8px 30px #c87f4a22; }
+.hcard .tag { align-self: flex-start; font-size: 11px; font-weight: 600; color: #111; background: #c87f4a; border-radius: 99px; padding: 2px 9px; }
+.hlevel { margin: 0 0 22px; }
+@media (max-width: 900px) { .hsteps { grid-template-columns: repeat(2, 1fr); } }

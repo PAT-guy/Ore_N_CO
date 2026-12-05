@@ -1264,18 +1264,20 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
   el.style.display = '';
   const prog = readProgress();
   const back = '<button class="hback" data-go="main">← Accueil</button>';
-  const card = (go: string, title: string, sub: string, meta: string) => `<button class="hcard" data-go="${go}"><b>${title}</b><span>${sub}</span><small>${meta}</small></button>`;
+  const card = (go: string, title: string, sub: string, meta: string, reco = false) => `<button class="hcard${reco ? ' reco' : ''}" data-go="${go}">${reco ? '<span class="tag">Commence ici</span>' : ''}<b>${title}</b><span>${sub}</span><small>${meta}</small></button>`;
   const doneM = MISSIONS.filter((m) => prog[m.id]?.done).length;
   const saved = readSave();
   let body = '';
   if (view === 'main') {
     body = `<div class="hhero"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.4"></path></svg><h1>Ore N Co</h1><p>Un jeu d'exploration minière pour apprendre à lire le sous-sol : carte géologique, levés, forages, estimation, décision.</p></div>
+<div class="hlevel"><span>Niveau :</span>${(['decouverte', 'etudiant'] as Level[]).map((l) => `<button class="${getLevel() === l ? 'primary' : ''}" data-lvl="${l}" title="${LEVEL_INFO[l].text}">${LEVEL_INFO[l].name}</button>`).join('')}<small class="hint">${LEVEL_INFO[getLevel()].text}</small></div>
+      <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
-        ${card('campaign', 'Campagne', 'Six missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.', `${doneM} / ${MISSIONS.length} réussies`)}
+        ${card('campaign', 'Campagne', 'Six missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.', `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
-      </div><div class="hlevel"><span>Niveau :</span>${(['decouverte', 'etudiant'] as Level[]).map((l) => `<button class="${getLevel() === l ? 'primary' : ''}" data-lvl="${l}" title="${LEVEL_INFO[l].text}">${LEVEL_INFO[l].name}</button>`).join('')}<small class="hint">${LEVEL_INFO[getLevel()].text}</small></div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
+      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
   } else if (view === 'campaign' || view === 'ateliers') {
     const list = view === 'campaign' ? MISSIONS : ATELIERS;
     body = `${back}<h2 class="title big">${view === 'campaign' ? 'Campagne' : 'Ateliers'}</h2><p class="hint">${view === 'campaign' ? 'Chaque mission débloque la suivante. Les consignes s\'affichent au-dessus de la carte.' : 'Forages gratuits : seule la compétence travaillée compte.'}</p><div class="hlist">${list.map((sc, i) => {
