@@ -130,23 +130,34 @@ function pluton(g: CanvasRenderingContext2D, W: number, H: number, t: number, co
 }
 
 function halos(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
-  const cx = W * 0.5, cy = H * 0.42;
-  ([[C.pro, 0.34], [C.phy, 0.22], [C.pot, 0.13]] as [string, number][]).forEach(([col, r], i) => {
+  const cx = W * 0.5;
+  g.save(); g.beginPath(); g.rect(0, H * 0.22, W, H); g.clip(); // rien au-dessus de la surface du sol
+  // propylitique (large, verticale), potassique (cœur sur la coupole), phyllique en coiffe qui recoupe le haut du cœur
+  ([[C.pro, 0.27, 0.36, 0.5], [C.pot, 0.11, 0.17, 0.5], [C.phy, 0.15, 0.1, 0.36]] as [string, number, number, number][]).forEach(([col, rx, ry, cy], i) => {
     const f = ease(clamp(t * 1.4 - i * 0.2));
     if (f <= 0) return;
-    g.globalAlpha = 0.55;
-    paint(g, col);
-    g.beginPath(); g.ellipse(cx, cy, r * W * f, r * H * 1.1 * f, 0, 0, Math.PI * 2); g.fill();
-    g.globalAlpha = 1;
+    g.globalAlpha = 0.6; paint(g, col);
+    g.beginPath();
+    // contour irrégulier
+    for (let k = 0; k <= 40; k++) { const a = k / 40 * Math.PI * 2, r = 1 + 0.08 * Math.sin(a * 5 + i) + 0.05 * Math.sin(a * 9); const x = cx + Math.cos(a) * rx * W * f * r, y = H * cy + Math.sin(a) * ry * H * 1.6 * f * r; k ? g.lineTo(x, y) : g.moveTo(x, y); }
+    g.closePath(); g.fill(); g.globalAlpha = 1; outline(g);
   });
-  // skarn au contact du calcaire
+  g.restore();
+  // skarn : liseré dans le calcaire, collé au contact du pluton
   const fs = clamp(t * 1.5 - 0.6);
-  if (fs > 0) { paint(g, C.skarn); g.fillRect(W * 0.64, H * 0.6, W * 0.1 * fs, H * 0.12); g.fillRect(W * 0.26 - W * 0.1 * fs, H * 0.6, W * 0.1 * fs, H * 0.12); }
-  // fluides qui montent
+  if (fs > 0) {
+    paint(g, C.skarn);
+    for (const sd of [-1, 1]) {
+      const x0 = cx + sd * W * 0.135;
+      g.beginPath(); g.moveTo(x0, H * 0.6);
+      for (let k = 0; k <= 6; k++) g.lineTo(x0 + sd * W * (0.035 + 0.02 * Math.sin(k * 2.1)) * fs, H * (0.6 + k * 0.025));
+      g.lineTo(x0 + sd * W * 0.01, H * 0.75); g.closePath(); g.fill(); outline(g);
+    }
+  }
   g.fillStyle = '#ffffffcc';
   for (let k = 0; k < 14; k++) {
     const ph = (t * 3 + k / 14) % 1;
-    g.beginPath(); g.arc(cx + Math.sin(k * 7.3) * W * 0.08, cy + H * 0.25 - ph * H * 0.4, 2, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(cx + Math.sin(k * 7.3) * W * 0.06, H * 0.7 - ph * H * 0.4, 2, 0, Math.PI * 2); g.fill();
   }
 }
 
@@ -177,7 +188,7 @@ function waterTable(g: CanvasRenderingContext2D, W: number, H: number, t: number
 const ARC: Step[] = [
   { title: '1. Dépôt des couches', text: 'Sur un socle ancien se déposent calcaire, argilite, grès, puis des volcanites crachées par l\'arc. Chaque couche est horizontale au départ.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, t); } },
   { title: '2. Intrusion du pluton', text: 'Un magma issu de la subduction monte et cristallise en granite et porphyre, à 2 à 4 km sous la surface de l\'époque.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, t); } },
-  { title: '3. Fluides et altération', text: 'En refroidissant, le magma libère des fluides chauds chargés de métaux. Ils fracturent le toit du pluton et altèrent la roche en coquilles : potassique au cœur, phyllique, puis propylitique. Au contact du calcaire, un skarn se forme.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, 1); halos(g, W, H, t); } },
+  { title: '3. Fluides et altération', text: 'En refroidissant, le magma libère des fluides chauds chargés de métaux. Ils fracturent le toit du pluton et altèrent la roche : potassique au cœur, sur la coupole ; phyllique en coiffe, qui recoupe le haut du cœur ; propylitique sur une large enveloppe. Au contact du calcaire, un skarn se forme.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, 1); halos(g, W, H, t); } },
   { title: '4. Failles et veines', text: 'Une faille draine les fluides vers le haut : l\'or épithermal se dépose dans les veines, près de la surface de l\'époque.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, 1); halos(g, W, H, 1); fault(g, W, H, t); } },
   { title: '5. Érosion', text: 'Des millions d\'années d\'érosion enlèvent le haut du système. Ce qui affleure aujourd\'hui dépend de la profondeur de cette coupe : trop d\'érosion, et le gisement a disparu.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, 1); halos(g, W, H, 1); fault(g, W, H, 1); erosion(g, W, H, t, 0.22); } },
   { title: '6. Oxydation et enrichissement', text: 'Au-dessus de la nappe, l\'eau de pluie oxyde les sulfures et lessive le cuivre (chapeau de fer). Juste sous la nappe, le cuivre se redépose : c\'est l\'enrichissement supergène, souvent la partie la plus riche.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, ARC_STACK, 1); pluton(g, W, H, 1); halos(g, W, H, 1); fault(g, W, H, 1); erosion(g, W, H, 1, 0.22); waterTable(g, W, H, t, 0.32); } },
@@ -196,7 +207,7 @@ function chamber(g: CanvasRenderingContext2D, W: number, H: number, fill: number
 const LAYERED: Step[] = [
   { title: '1. Un socle ancien', text: 'Des schistes anciens forment la croûte. Un magma mafique venu du manteau va s\'y loger.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * (1 - 0.8 * ease(t)), W, H); } },
   { title: '2. Remplissage de la chambre', text: 'Le magma, très chaud et pauvre en silice, remplit une vaste chambre horizontale.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); g.globalAlpha = ease(t); chamber(g, W, H, 0, 0); g.globalAlpha = 1; } },
-  { title: '3. Cristallisation en couches', text: 'Les cristaux lourds (olivine, pyroxène, chromite) tombent au fond et s\'empilent : ce sont des cumulats. Une fine couche de chromitite et un récif à platinoïdes se forment à des niveaux précis.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, t, 0); } },
+  { title: '3. Cristallisation en couches', text: 'Les cristaux lourds (olivine, pyroxène, chromite) tombent au fond et s\'empilent : ce sont des cumulats. Une fine couche de chromitite et un récif à platinoïdes se forment à des niveaux précis. C\'est le modèle classique : on sait aujourd\'hui qu\'une partie des cristaux se forme aussi sur place, au plancher de la chambre.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, t, 0); } },
   { title: '4. Sulfures au contact de base', text: 'Là où le magma a assimilé des sédiments soufrés du socle, des gouttes de sulfures riches en nickel et cuivre coulent au fond de la chambre.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, 1, 0); paint(g, '#3cdc8c'); for (let k = 0; k < 10; k++) { const x = W * (0.2 + k * 0.06), y = H * 0.55 + ease(t) * H * 0.33; g.beginPath(); g.arc(x, y, 4, 0, Math.PI * 2); g.fill(); } } },
   { title: '5. Basculement et érosion', text: 'Les mouvements tectoniques basculent l\'intrusion, puis l\'érosion la recoupe : chaque couche affleure en bande. En suivant le pendage, la même couche s\'enfonce.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, 1, 0.35 * ease(t)); erosion(g, W, H, t, 0.3); } },
 ];
@@ -217,6 +228,14 @@ function pegmatites(g: CanvasRenderingContext2D, W: number, H: number, t: number
   g.lineWidth = 1;
 }
 
+function corundum(g: CanvasRenderingContext2D, W: number, H: number) {
+  g.fillStyle = '#d0213f';
+  for (let k = 0; k < 9; k++) { const x = W * (0.05 + ((k * 0.37) % 1) * 0.22), y = H * (0.68 + ((k * 0.61) % 1) * 0.1); g.beginPath(); g.moveTo(x, y - 4); g.lineTo(x + 4, y); g.lineTo(x, y + 4); g.lineTo(x - 4, y); g.fill(); }
+}
+function emerald(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  fault(g, W * 0.3, H, t);
+  if (t > 0.5) { g.fillStyle = '#1fa463'; for (let k = 0; k < 6; k++) { const y = H * (0.54 + k * 0.018), x = W * 0.24 - (H - y) * 0.35; g.fillRect(x - 3, y, 7, 5); } }
+}
 function gravels(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
   paint(g, '#d6c896'); g.fillRect(0, H * 0.24, W * 0.35 * ease(t), H * 0.04);
   paint(g, '#e62850'); for (let k = 0; k < 8; k++) g.fillRect(W * 0.03 * k * ease(t) + 6, H * 0.25, 3, 3);
@@ -224,10 +243,10 @@ function gravels(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
 
 const GEMS: Step[] = [
   { title: '1. Une pile sédimentaire', text: 'Argiles, calcaires et vases riches en matière organique se déposent sur un socle ancien.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, [[C.basement, 0.2], [C.lime, 0.15], ['#55585a', 0.12], [C.lime, 0.12], [C.shale, 0.15]], t); } },
-  { title: '2. Métamorphisme et granite', text: 'La collision de deux plaques enfouit et chauffe la pile : les argiles deviennent des schistes, les calcaires des marbres, les vases des schistes noirs. Un granite s\'y met en place. Au contact du granite, dans un marbre pauvre en silice, le corindon (rubis, saphir) cristallise.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, t); } },
-  { title: '3. Pegmatites et émeraudes', text: 'Les derniers liquides du granite, très riches en eau, en bore et en béryllium, forment des pegmatites à cristaux géants : tourmaline, béryl. Là où des fluides à béryllium croisent les schistes noirs riches en chrome le long d\'une faille, l\'émeraude se forme.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, t); fault(g, W * 0.75, H, t); } },
-  { title: '4. La kimberlite', text: 'Bien plus tard, un magma venu de plus de 150 km de profondeur remonte en quelques heures par une cheminée étroite. Il arrache au manteau des diamants formés des milliards d\'années plus tôt.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, t); } },
-  { title: '5. Érosion et graviers', text: 'L\'érosion décape le relief. Les gemmes, dures et denses, résistent : les rivières les transportent et les concentrent dans les graviers. La kimberlite, tendre, laisse une petite dépression.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, 1); erosion(g, W, H, t, 0.15); gravels(g, W, H, t); } },
+  { title: '2. Métamorphisme et granite', text: 'La collision de deux plaques enfouit et chauffe la pile : les argiles deviennent des schistes, les calcaires des marbres, les vases des schistes noirs. Dans les marbres impurs, pauvres en silice et riches en alumine, le métamorphisme lui-même fait cristalliser le corindon (rubis, saphir), loin de tout granite : c\'est le type Mogok, en Birmanie. Plus tard, un granite se met en place.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); corundum(g, W, H); pluton(g, W * 0.8, H, t); corundum(g, W, H); } },
+  { title: '3. Pegmatites et émeraudes', text: 'Les derniers liquides du granite, riches en eau, en bore et en béryllium, forment des pegmatites à cristaux géants : tourmaline, béryl. L\'émeraude suit ici un autre modèle, le type colombien : des saumures de bassin très chaudes circulent le long d\'une faille dans les schistes noirs et y prennent béryllium et chrome. Aucun granite n\'intervient.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); corundum(g, W, H); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, t); emerald(g, W, H, t); } },
+  { title: '4. La kimberlite', text: 'Bien plus tard, un magma venu de plus de 150 km de profondeur remonte en quelques heures par une cheminée étroite. Il arrache au manteau des diamants formés des milliards d\'années plus tôt.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); corundum(g, W, H); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, t); } },
+  { title: '5. Érosion et graviers', text: 'L\'érosion décape le relief. Les gemmes, dures et denses, résistent : les rivières les transportent et les concentrent dans les graviers. La kimberlite, tendre, laisse une petite dépression.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); corundum(g, W, H); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, 1); erosion(g, W, H, t, 0.15); gravels(g, W, H, t); } },
 ];
 
 const QUARRY: Step[] = [
@@ -249,7 +268,7 @@ function dots(g: CanvasRenderingContext2D, col: string, n: number, x0: number, x
 const BIF: Step[] = [
   { title: '1. Un océan sans oxygène', text: 'Il y a plus de 2 milliards d\'années, l\'atmosphère contient très peu d\'oxygène. Le fer dissous (Fe2+) s\'accumule dans l\'océan, rejeté par les dorsales.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.75); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); dots(g, '#9be3a0', Math.round(40 * ease(t)), 0, W, H * 0.12, H * 0.72, 2); } },
   { title: '2. Les premières algues', text: 'Des cyanobactéries produisent de l\'oxygène. Le fer s\'oxyde, devient insoluble et précipite sur le fond en boue rouge.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.75); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); dots(g, '#9be3a0', 40, 0, W, H * 0.12, H * 0.3, 2); dots(g, '#c8641e', Math.round(60 * ease(t)), 0, W, H * 0.3 + t * H * 0.3, H * 0.74, 2, 7); } },
-  { title: '3. Des bandes alternées', text: 'Selon les saisons et les apports, couches riches en fer (hématite, magnétite) et couches de silice (chert) alternent : c\'est le fer rubané, sur des centaines de mètres.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.4); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); const n = Math.round(14 * ease(t)); for (let k = 0; k < n; k++) { g.fillStyle = k % 2 ? '#b8474a' : '#c9c3b6'; g.fillRect(0, H * 0.75 - (k + 1) * H * 0.025, W, H * 0.025); } } },
+  { title: '3. Des bandes alternées', text: 'Selon les saisons et les apports, couches riches en fer (hématite, magnétite) et couches de silice (chert) alternent : c\'est le fer rubané, sur des centaines de mètres. Ici les bandes sont très exagérées : en vrai, elles vont du millimètre au mètre.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.4); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); const n = Math.round(14 * ease(t)); for (let k = 0; k < n; k++) { g.fillStyle = k % 2 ? '#b8474a' : '#c9c3b6'; g.fillRect(0, H * 0.75 - (k + 1) * H * 0.025, W, H * 0.025); } } },
   { title: '4. Plissement et enrichissement', text: 'Les bandes sont plissées. Plus tard, l\'eau de pluie dissout la silice et laisse un minerai à plus de 60 % de fer : c\'est lui qu\'on exploite en priorité.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.3, W, H); for (let k = 0; k < 14; k++) { g.strokeStyle = k % 2 ? '#b8474a' : '#c9c3b6'; reg('#b8474a'); reg('#c9c3b6'); g.lineWidth = H * 0.025; g.beginPath(); for (let x = 0; x <= W; x += 6) { const y = H * (0.42 + k * 0.025) + Math.sin(x / W * Math.PI * 2) * H * 0.12 * ease(t); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); } g.lineWidth = 1; if (t > 0.5) { g.globalAlpha = (t - 0.5) * 1.6; paint(g, '#5a1e1e'); g.beginPath(); g.ellipse(W * 0.75, H * 0.38, W * 0.09, H * 0.1, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; } } },
 ];
 
@@ -257,18 +276,23 @@ const PLACER: Step[] = [
   { title: '1. Des veines d\'or dans la montagne', text: 'Des filons de quartz aurifère recoupent les roches d\'un relief.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.4); g.lineTo(W * 0.35, H * 0.15); g.lineTo(W * 0.6, H * 0.7); g.lineTo(W, H * 0.75); g.lineTo(W, H); g.fill(); g.strokeStyle = '#ffeb3c'; g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.2, H); g.lineTo(W * 0.2 + W * 0.1 * ease(t), H - H * 0.7 * ease(t)); g.stroke(); g.lineWidth = 1; } },
   { title: '2. L\'érosion libère l\'or', text: 'Le quartz se casse, les roches s\'altèrent. L\'or, inaltérable et très dense (19 fois l\'eau), est libéré en paillettes et pépites.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.45); g.lineTo(W * 0.35, H * (0.15 + 0.1 * t)); g.lineTo(W * 0.6, H * 0.7); g.lineTo(W, H * 0.75); g.lineTo(W, H); g.fill(); dots(g, '#ffeb3c', 20, W * 0.25, W * 0.25 + W * 0.35 * ease(t), H * 0.3, H * 0.3 + H * 0.4 * ease(t), 3); } },
   { title: '3. La rivière trie', text: 'Dans la rivière, sables et galets roulent, l\'or reste au fond : au pied des cascades, à l\'intérieur des méandres, sur le socle. C\'est un placer.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); paint(g, '#d6c896'); g.fillRect(0, H * 0.6, W, H * 0.15); paint(g, C.water); g.fillRect(0, H * 0.52, W, H * 0.08); dots(g, '#8a7a5a', 30, 0, W, H * 0.6, H * 0.73, 3, 3); dots(g, '#ffeb3c', 18, 0, W * ease(t), H * 0.72, H * 0.75, 3, 5); } },
-  { title: '4. Le placer fossile', text: 'Les graviers peuvent être enfouis et devenir des conglomérats : le Witwatersrand, en Afrique du Sud, a fourni environ 40 % de tout l\'or extrait dans l\'histoire.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); paint(g, '#b09a70'); g.fillRect(0, H * 0.65, W, H * 0.1); dots(g, '#ffeb3c', 18, 0, W, H * 0.72, H * 0.75, 3, 5); layers(g, W, H * 0.65, [[C.sand, 0.2], [C.shale, 0.2], [C.sand, 0.2]], t); } },
+  { title: '4. Le placer fossile', text: 'Les graviers peuvent être enfouis et devenir des conglomérats : le Witwatersrand, en Afrique du Sud, a fourni 30 à 40 % de tout l\'or extrait dans l\'histoire. Son origine reste débattue : placer pur, ou placer remanié ensuite par des fluides chauds.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); paint(g, '#b09a70'); g.fillRect(0, H * 0.65, W, H * 0.1); dots(g, '#ffeb3c', 18, 0, W, H * 0.72, H * 0.75, 3, 5); layers(g, W, H * 0.65, [[C.sand, 0.2], [C.shale, 0.2], [C.sand, 0.2]], t); } },
 ];
 
 const VMS: Step[] = [
   { title: '1. Une dorsale ou un arc sous la mer', text: 'Sous la mer, la croûte s\'étire et du magma monte près du fond. L\'eau de mer s\'infiltre dans les fractures.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); paint(g, C.volc); g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, t * 0.6, C.magma); } },
   { title: '2. La circulation hydrothermale', text: 'Chauffée à 350 °C, l\'eau lessive le cuivre, le zinc et le plomb des laves puis remonte par une cheminée.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); paint(g, C.volc); g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, 0.6, C.magma); g.strokeStyle = '#ffffffaa'; g.setLineDash([5, 5]); g.lineDashOffset = -t * 60; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(W * (0.5 + s * 0.35), H * 0.47); g.quadraticCurveTo(W * (0.5 + s * 0.3), H * 0.85, W * 0.5, H * 0.75); g.lineTo(W * 0.5, H * 0.45); g.stroke(); } g.setLineDash([]); } },
-  { title: '3. Les fumeurs noirs', text: 'Au contact de l\'eau froide, les sulfures précipitent en fumée noire et s\'empilent en amas : un amas sulfuré volcanogène, riche en cuivre au cœur et en zinc en bordure.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); paint(g, C.volc); g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, 0.6, C.magma); paint(g, '#c8b432'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12 * ease(t), H * 0.08 * ease(t), 0, Math.PI, 0); g.fill(); paint(g, '#d2783c'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05 * ease(t), H * 0.05 * ease(t), 0, Math.PI, 0); g.fill(); dots(g, '#111', 25, W * 0.46, W * 0.54, H * 0.1, H * 0.4, 4, Math.floor(t * 10)); } },
-  { title: '4. Enfoui et conservé', text: 'De nouvelles laves et des sédiments recouvrent l\'amas et le protègent de l\'eau de mer. Le gisement de Neves-Corvo, au Portugal, est de ce type.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, '#5a7a4a'); g.fillRect(0, H * 0.45, W, H); layers(g, W, H * 0.45, [[C.volc, 0.4], [C.shale, 0.3], [C.sand, 0.2]], t); paint(g, '#c8b432'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12, H * 0.08, 0, Math.PI, 0); g.fill(); paint(g, '#d2783c'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05, H * 0.05, 0, Math.PI, 0); g.fill(); } },
+  { title: '3. Les fumeurs noirs', text: 'Au contact de l\'eau froide, les sulfures précipitent en fumée noire et s\'empilent en amas : un amas sulfuré volcanogène, riche en cuivre au cœur et en zinc en bordure. Sous l\'amas, le conduit d\'alimentation laisse un stockwork : un réseau de veinules riches en cuivre.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); paint(g, C.volc); g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, 0.6, C.magma); paint(g, '#c8b432'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12 * ease(t), H * 0.08 * ease(t), 0, Math.PI, 0); g.fill(); paint(g, '#d2783c'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05 * ease(t), H * 0.05 * ease(t), 0, Math.PI, 0); g.fill(); stockwork(g, W, H, t); dots(g, '#111', 25, W * 0.46, W * 0.54, H * 0.1, H * 0.4, 4, Math.floor(t * 10)); } },
+  { title: '4. Enfoui et conservé', text: 'De nouvelles laves et des sédiments recouvrent l\'amas et le protègent de l\'eau de mer. Le gisement de Neves-Corvo, au Portugal, est de ce type.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, '#5a7a4a'); g.fillRect(0, H * 0.45, W, H); layers(g, W, H * 0.45, [[C.volc, 0.4], [C.shale, 0.3], [C.sand, 0.2]], t); stockwork(g, W, H, 1); paint(g, '#c8b432'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12, H * 0.08, 0, Math.PI, 0); g.fill(); paint(g, '#d2783c'); g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05, H * 0.05, 0, Math.PI, 0); g.fill(); } },
 ];
 
 // ---------- Schémas pédagogiques : l'exploitation ----------
 
+function stockwork(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  g.strokeStyle = '#d2783c'; g.lineWidth = 2;
+  for (let k = 0; k < 14; k++) { const a = (k / 13 - 0.5) * 0.9, l = H * 0.25 * ease(t) * (0.6 + 0.4 * ((k * 0.53) % 1)); g.beginPath(); g.moveTo(W * 0.5, H * 0.46); g.lineTo(W * 0.5 + Math.sin(a) * l, H * 0.46 + Math.cos(a) * l); g.stroke(); }
+  g.lineWidth = 1;
+}
 function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, col: string, label: string, on: number) {
   g.globalAlpha = 0.25 + 0.75 * clamp(on); paint(g, col); g.fillRect(x, y, w, h);
   paint(g, '#101216'); g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -356,16 +380,41 @@ const CUT_STEPS: Step[] = [
 
 /** Étiquettes : [texte, x, y] en fractions du schéma, posées sur l'objet désigné. */
 const LBL: [Step[], Label[][]][] = [
-  [ARC, [[['Surface de l\'époque', 0.85, 0.22]], [['Pluton (granite, porphyre)', 0.5, 0.6], ['Surface de l\'époque', 0.85, 0.22]], [['Altération potassique', 0.5, 0.42], ['Phyllique', 0.67, 0.45], ['Propylitique', 0.79, 0.5], ['Skarn', 0.69, 0.66], ['Fluides chauds', 0.55, 0.62]], [['Faille', 0.73, 0.6], ['Veines d\'or épithermal', 0.69, 0.35]], [['Partie érodée', 0.5, 0.15], ['Surface actuelle', 0.2, 0.3]], [['Nappe phréatique', 0.12, 0.44], ['Chapeau de fer (oxydé)', 0.45, 0.38], ['Enrichissement supergène', 0.55, 0.45]]]],
+  [ARC, [[['Surface de l\'époque', 0.85, 0.22]], [['Pluton (granite, porphyre)', 0.5, 0.6], ['Surface de l\'époque', 0.85, 0.22]], [['Potassique (cœur)', 0.5, 0.55], ['Phyllique (coiffe)', 0.5, 0.3], ['Propylitique', 0.73, 0.45], ['Skarn au contact', 0.67, 0.68]], [['Faille', 0.73, 0.6], ['Veines d\'or épithermal', 0.69, 0.35]], [['Partie érodée', 0.5, 0.15], ['Surface actuelle', 0.2, 0.3]], [['Nappe phréatique', 0.12, 0.44], ['Chapeau de fer (oxydé)', 0.45, 0.38], ['Enrichissement supergène', 0.55, 0.45]]]],
   [LAYERED, [[], [['Chambre magmatique', 0.5, 0.62]], [['Cumulats (cristaux tombés au fond)', 0.3, 0.82], ['Chromitite', 0.7, 0.745]], [['Gouttes de sulfures Ni-Cu', 0.5, 0.86]], [['Couches basculées', 0.5, 0.6], ['Surface actuelle', 0.15, 0.38]]]],
-  [GEMS, [[['Futur marbre', 0.2, 0.72], ['Vases noires', 0.8, 0.59]], [['Granite', 0.4, 0.7], ['Contact : corindon dans le marbre', 0.27, 0.72]], [['Pegmatites (tourmaline, béryl)', 0.32, 0.45], ['Émeraude : faille × schiste noir', 0.53, 0.59]], [['Cheminée de kimberlite (diamants)', 0.78, 0.5]], [['Graviers à gemmes', 0.12, 0.26], ['Dépression sur la kimberlite', 0.78, 0.27]]]],
+  [GEMS, [[['Futur marbre', 0.2, 0.72], ['Vases noires', 0.8, 0.59]], [['Granite', 0.4, 0.7], ['Corindon (métamorphisme du marbre)', 0.15, 0.72]], [['Pegmatites (tourmaline, béryl)', 0.32, 0.45], ['Émeraude : saumures le long d\'une faille', 0.17, 0.59]], [['Cheminée de kimberlite (diamants)', 0.78, 0.5]], [['Graviers à gemmes', 0.12, 0.26], ['Dépression sur la kimberlite', 0.78, 0.27]]]],
   [QUARRY, [[['Surface arasée', 0.5, 0.7]], [['Calcaire épais', 0.5, 0.35]], [['Roche broyée, mauvais granulat', 0.73, 0.6]], [['Alluvions (sables et graviers)', 0.47, 0.36], ['Vallée', 0.5, 0.25]]]],
   [BIF, [[['Fer dissous (Fe²⁺)', 0.5, 0.45], ['Océan sans oxygène', 0.2, 0.2]], [['Cyanobactéries', 0.5, 0.2], ['Boue ferrugineuse', 0.5, 0.68]], [['Bande de fer (hématite)', 0.3, 0.56], ['Bande de silice (chert)', 0.7, 0.53]], [['Minerai enrichi > 60 % Fe', 0.75, 0.38], ['Pli', 0.25, 0.55]]]],
   [PLACER, [[['Filon de quartz aurifère', 0.25, 0.6]], [['Paillettes et pépites libérées', 0.42, 0.5]], [['Rivière', 0.5, 0.56], ['Or piégé au fond, sur le socle', 0.5, 0.735]], [['Conglomérat aurifère', 0.5, 0.7]]]],
-  [VMS, [[['Magma', 0.5, 0.85], ['Mer', 0.5, 0.3]], [['Eau de mer infiltrée', 0.2, 0.6], ['Remontée chaude', 0.5, 0.6]], [['Fumeurs noirs', 0.5, 0.25], ['Amas : zinc en bordure', 0.6, 0.42], ['Cœur riche en cuivre', 0.48, 0.43]], [['Amas enfoui et protégé', 0.5, 0.42]]]],
+  [VMS, [[['Magma', 0.5, 0.85], ['Mer', 0.5, 0.3]], [['Eau de mer infiltrée', 0.2, 0.6], ['Remontée chaude', 0.5, 0.6]], [['Fumeurs noirs', 0.5, 0.25], ['Amas : zinc en bordure', 0.6, 0.42], ['Cœur riche en cuivre', 0.48, 0.43], ['Stockwork (veinules à cuivre)', 0.56, 0.62]], [['Amas enfoui et protégé', 0.5, 0.42], ['Stockwork', 0.55, 0.62]]]],
   [CUT_STEPS, [[['Terre végétale, stockée à part', 0.1, 0.29], ['Découverte', 0.9, 0.32]], [['Banquette', 0.18, 0.42], ['Front de gradin', 0.21, 0.48]], [['Front de tir', 0.7, 0.5]], [['Stocks par coupure granulométrique', 0.15, 0.22]], [['Plan d\'eau', 0.5, 0.7], ['Revégétalisation', 0.12, 0.27]]]],
 ];
 LBL.forEach(([steps, ls]) => ls.forEach((l, i) => { if (steps[i]) steps[i].labels = l; }));
+
+/** Échelle, exagération verticale et âges : ordres de grandeur, pour lire la coupe comme une vraie. */
+const META: [Step[], string, string, string[]][] = [
+  [ARC, '1 km', 'sans exagération', ['≈ −300 Ma', '≈ −290 Ma', '≈ −290 Ma (≈ 1 Ma de fluides)', '≈ −290 Ma', '−290 à −5 Ma', '−5 Ma à aujourd\'hui']],
+  [LAYERED, '10 km', 'exagération verticale ×3', ['≈ −2 100 Ma', '≈ −2 055 Ma', '≈ −2 055 Ma', '≈ −2 055 Ma', '−2 000 Ma à aujourd\'hui']],
+  [GEMS, '1 km', 'sans exagération', ['≈ −700 Ma', '≈ −550 Ma', '≈ −540 Ma', '≈ −100 Ma', '−100 Ma à aujourd\'hui']],
+  [QUARRY, '500 m', 'exagération verticale ×5', ['≈ −300 Ma', '≈ −160 Ma', '≈ −30 Ma', '−2 Ma à aujourd\'hui']],
+  [BIF, '100 m', 'bandes très exagérées', ['≈ −2 500 Ma', '≈ −2 450 Ma', '≈ −2 450 Ma', '−2 000 Ma à aujourd\'hui']],
+  [PLACER, '100 m', 'exagération verticale ×10', ['des millions d\'années', 'des milliers à des millions d\'années', 'actuel', '≈ −2 900 Ma (Witwatersrand)']],
+  [VMS, '500 m', 'exagération verticale ×2', ['≈ −360 Ma', '≈ −360 Ma', '≈ −360 Ma (quelques milliers d\'années)', '−360 Ma à aujourd\'hui']],
+  [CUT_STEPS, '50 m', 'exagération verticale ×2', ['année 0', 'années 1 à 20', 'chaque semaine', 'en continu', 'en fin de phase']],
+];
+function drawMeta(g: CanvasRenderingContext2D, W: number, H: number, steps: Step[], i: number) {
+  const m = META.find((x) => x[0] === steps);
+  if (!m) return;
+  const fs = Math.round(H * 0.036);
+  g.font = `600 ${fs}px system-ui`;
+  const tag = (txt: string, x: number, y: number) => { const w = g.measureText(txt).width; g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(x - 4, y - fs, w + 8, fs * 1.35); g.fillStyle = '#1b1b1b'; g.fillText(txt, x, y); };
+  tag('O', 8, fs + 6); tag('E', W - fs - 8, fs + 6);
+  const age = m[3][i]; if (age) { const w = g.measureText(age).width; tag(age, (W - w) / 2, fs + 6); }
+  const bw = W * 0.12, y = H - 10;
+  g.fillStyle = 'rgba(255,255,255,0.9)'; g.fillRect(4, y - fs * 2.6, Math.max(bw, g.measureText(m[2]).width) + 12, fs * 2.6 + 6);
+  g.fillStyle = '#1b1b1b'; g.fillRect(10, y - 4, bw / 2, 4); g.strokeStyle = '#1b1b1b'; g.strokeRect(10, y - 4, bw, 4);
+  g.fillText(m[1], 10, y - fs * 0.5 - 4); g.font = `${Math.round(fs * 0.85)}px system-ui`; g.fillText(m[2], 10 + bw + 6 > W ? 10 : 10, y - fs * 1.6 - 2);
+}
 
 export interface SchemaEntry { id: string; label: string; group: string; steps: Step[] }
 /** Catalogue de toutes les séquences, pour le sélecteur. */
@@ -396,6 +445,7 @@ export function playFormation(cv: HTMLCanvasElement, caption: HTMLElement, steps
     const t = clamp((now - t0) / DUR);
     used = [];
     steps[i].draw(g, cv.width, cv.height, t);
+    drawMeta(g, cv.width, cv.height, steps, i);
     drawLabels(g, cv.width, cv.height, steps[i].labels ?? [], clamp(t * 2.5 - 1.5));
     const lg = legendHtml(), el = caption.querySelector('.legend');
     if (el && el.innerHTML !== lg) el.innerHTML = lg;

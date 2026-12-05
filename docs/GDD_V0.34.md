@@ -195,3 +195,6 @@ Frise du projet dans la prévision, animation de remise en état en fin de parti
 
 ## V0.38
 Schémas redessinés en style coupe géologique : figurés lithologiques conventionnels, contours, légende automatique, étiquettes à lignes de rappel sans chevauchement, magma et érosion animés.
+
+## V0.39
+Schémas corrigés : halos de porphyre sous la surface et en coiffe phyllique, skarn au contact, corindon métamorphique (type Mogok), émeraude type colombien sans granite, stockwork sous l amas sulfuré. Échelle, exagération verticale, orientation et âge sur chaque coupe.
