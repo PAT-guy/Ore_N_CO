@@ -1,6 +1,6 @@
 import { mulberry32 } from './rng';
 import { marketHtml } from './market';
-import { FORMATION, playFormation } from './formation';
+import { SCHEMAS, playFormation } from './formation';
 import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
 import './style.css';
 import type { ContextId } from './geology/environment';
@@ -222,12 +222,12 @@ function updateProduction() {
   const pr = prudent(currentEstimate(), plan);
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   $('forecast').innerHTML = f.oreT
-    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
+    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
     : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.';
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
 }
 
-function drawCash(o: Outcome, upto = o.rows.length) {
+function drawCash(o: Outcome, upto = o.rows.length, rehab = 0) {
   const cv = $<HTMLCanvasElement>('cash');
   cv.style.display = '';
   cv.width = cv.clientWidth || 300;
@@ -247,7 +247,17 @@ function drawCash(o: Outcome, upto = o.rows.length) {
   const d = Math.sqrt(done) * ph * 0.95, half = Math.sqrt(done) * pw * 0.45;
   g.fillStyle = '#101216';
   g.beginPath(); g.moveTo(px0 + pw / 2 - half, py0); g.lineTo(px0 + pw / 2 + half, py0); g.lineTo(px0 + pw / 2 + half * 0.25, py0 + d); g.lineTo(px0 + pw / 2 - half * 0.25, py0 + d); g.closePath(); g.fill();
-  g.fillStyle = '#8a93a3'; g.font = '10px system-ui'; g.fillText(`Année ${Math.min(upto, n)} (schéma)`, px0, py0 + ph + 12);
+  if (rehab > 0) {
+    // remise en état : talus adoucis, terre végétale ; une carrière sous la nappe devient un plan d'eau
+    const q = !!currentEstimate().econ.quarry, e = rehab * rehab * (3 - 2 * rehab);
+    const top = py0 + d * (1 - (q ? 0.55 : 0.85) * e);
+    g.fillStyle = q ? '#3c82d7' : '#6b5a3a';
+    const w = (yy: number) => half * (1 - 0.75 * (yy - py0) / Math.max(d, 1));
+    g.beginPath(); g.moveTo(px0 + pw / 2 - w(top), top); g.lineTo(px0 + pw / 2 + w(top), top); g.lineTo(px0 + pw / 2 + half * 0.25, py0 + d); g.lineTo(px0 + pw / 2 - half * 0.25, py0 + d); g.closePath(); g.fill();
+    g.fillStyle = '#4caf50';
+    for (let k = 0; k < Math.round(24 * e); k++) { const x = px0 + ((k * 37) % 100) / 100 * pw; g.beginPath(); g.arc(x, py0 + 2 + (k % 3), 3, 0, Math.PI * 2); g.fill(); }
+  }
+  g.fillStyle = '#8a93a3'; g.font = '10px system-ui'; g.fillText(rehab > 0 ? (currentEstimate().econ.quarry ? 'Remise en état' : 'Fermeture et réhabilitation') : `Année ${Math.min(upto, n)} (schéma)`, px0, py0 + ph + 12);
   o.rows.slice(0, upto).forEach((r, i) => {
     const h = (r.cashflow / max) * (cv.height * 0.45);
     g.fillStyle = r.cashflow >= 0 ? '#5fb85f' : '#d06060';
@@ -1133,7 +1143,9 @@ function finish(o: Outcome) {
   // animation : la mine se creuse année par année, puis le débriefing s'ouvre
   const n = o.rows.length, per = Math.max(60, Math.min(250, 4000 / Math.max(n, 1)));
   let k = 0;
-  const tick = () => { drawCash(o, k); if (k++ < n) setTimeout(tick, per); else setTimeout(showDebrief, 500); };
+  let r = 0;
+  const reh = () => { r = Math.min(1, r + 0.05); drawCash(o, n, r); if (r < 1) setTimeout(reh, 70); else setTimeout(showDebrief, 700); };
+  const tick = () => { drawCash(o, k); if (k++ < n) setTimeout(tick, per); else setTimeout(reh, 300); };
   tick();
 }
 
@@ -1164,10 +1176,26 @@ $('abandon').onclick = () => {
   finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [], permitYears: 0, permitCost: 0, closure: 0, areaHa: 0, nearVillage: 0 });
 };
 
+/** Frise du projet : instruction, construction, production, fermeture, flux d'argent par année. */
+function timelineSvg(o: Outcome): string {
+  if (!o.rows.length) return '';
+  const q = !!currentEstimate().econ.quarry;
+  const bars: { v: number; c: string }[] = [];
+  for (let y = 1; y <= o.permitYears; y++) bars.push({ v: (y === 1 ? -o.permitCost : 0) + (y === o.permitYears ? -o.capex : 0), c: y === o.permitYears ? '#f28b82' : '#fdd663' });
+  o.rows.forEach((r) => bars.push({ v: r.cashflow, c: r.cashflow >= 0 ? '#81c995' : '#d06060' }));
+  bars.push({ v: -o.closure, c: '#a8865a' });
+  const n = bars.length, W = 300, H = 96, mid = 52, bw = W / n;
+  const max = Math.max(1, ...bars.map((b) => Math.abs(b.v)));
+  const rect = bars.map((b, i) => { const h = Math.max(1, Math.abs(b.v) / max * 40); return `<rect x="${(i * bw + 0.5).toFixed(1)}" y="${(b.v >= 0 ? mid - h : mid).toFixed(1)}" width="${Math.max(1, bw - 1).toFixed(1)}" height="${h.toFixed(1)}" fill="${b.c}"/>`; }).join('');
+  const band = (x0: number, x1: number, c: string, t: string) => `<rect x="${x0 * bw}" y="0" width="${(x1 - x0) * bw}" height="9" fill="${c}" opacity="0.8"/><text x="${x0 * bw + 2}" y="7.5" font-size="7" fill="#101216">${t}</text>`;
+  const P = o.permitYears, R = o.rows.length;
+  return `<svg class="frise" viewBox="0 0 ${W} ${H}" role="img" aria-label="Frise du projet">${band(0, P, '#fdd663', 'Instruction')}${band(P, P + R, '#81c995', 'Production')}<rect x="${(P + R) * bw}" y="0" width="${W - (P + R) * bw}" height="9" fill="#a8865a" opacity="0.8"/><line x1="0" x2="${W}" y1="${mid}" y2="${mid}" stroke="#555"/>${rect}<text x="0" y="${H - 2}" font-size="7" fill="#8a93a3">Année 1</text><text x="${W}" y="${H - 2}" font-size="7" fill="#8a93a3" text-anchor="end">Année ${n}</text></svg><span class="hint">Jaune : dossier ; rouge : construction (capex) ; vert : années de production ; brun : ${q ? 'remise en état' : 'fermeture'}.</span>`;
+}
+
 function permitLine(o: Outcome): string {
   if (!o.permitYears) return '';
   const q = !!currentEstimate().econ.quarry;
-  return `${q ? 'Autorisation préfectorale (ICPE)' : 'Titre minier et autorisation de travaux'} : ${o.permitYears} an${o.permitYears > 1 ? 's' : ''} d'instruction sans revenu, dossier ${fmtM(o.permitCost)}<br>${q ? 'Remise en état' : 'Fermeture et réhabilitation'} en fin d'exploitation : ${fmtM(o.closure)}${o.areaHa ? ` (${o.areaHa.toFixed(0)} ha touchés)` : ''}${o.nearVillage > 0 ? `<br>Nuisances : ${pct(o.nearVillage)} des blocs à moins de 200 m de la zone protégée du village, coûts +15 % sur ces blocs et un an d'instruction en plus` : ''}`;
+  return `${q ? 'Autorisation préfectorale (ICPE)' : 'Titre minier et autorisation de travaux'} : ${o.permitYears} an${o.permitYears > 1 ? 's' : ''} d'instruction sans revenu, dossier ${fmtM(o.permitCost)}<br>${q ? 'Remise en état' : 'Fermeture et réhabilitation'} en fin d'exploitation : ${fmtM(o.closure)}${o.areaHa ? ` (${o.areaHa.toFixed(0)} ha touchés)` : ''}${o.nearVillage > 0 ? `<br>Nuisances : ${o.nearVillage < 0.01 ? 'moins de 1 %' : pct(o.nearVillage)} des blocs à moins de 200 m de la zone protégée du village, coûts +15 % sur ces blocs et un an d'instruction en plus` : ''}`;
 }
 
 const SCORE_KEY = 'orenco-scores';
@@ -1218,16 +1246,25 @@ $('sheetsClose').onclick = () => { $('sheets').style.display = 'none'; };
 $('sheetsBtn').onclick = () => openSheets(world, closed ? lastLocs : null);
 document.querySelectorAll<HTMLElement>('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'newGame') m.style.display = 'none'; }));
 let formation: ReturnType<typeof playFormation> | null = null;
-$('formBtn').onclick = () => {
+function openSchema(id: string) {
   $('formModal').style.display = '';
-  const steps = FORMATION[world.province.id] ?? FORMATION.arc;
+  const sel = $<HTMLSelectElement>('formSel');
+  if (!sel.options.length) {
+    const groups = [...new Set(SCHEMAS.map((e) => e.group))];
+    sel.innerHTML = groups.map((gr) => `<optgroup label="${gr}">${SCHEMAS.filter((e) => e.group === gr).map((e) => `<option value="${e.id}">${e.label}</option>`).join('')}</optgroup>`).join('');
+    sel.onchange = () => openSchema(sel.value);
+  }
+  sel.value = id;
+  const steps = (SCHEMAS.find((e) => e.id === id) ?? SCHEMAS[0]).steps;
   let cur = 0;
   formation?.stop();
   formation = playFormation($<HTMLCanvasElement>('formCv'), $('formCap'), steps, (i) => { cur = i; $('formStep').textContent = `${i + 1} / ${steps.length}`; });
   $('formPrev').onclick = () => formation!.goto(cur - 1);
   $('formNext').onclick = () => formation!.goto(cur + 1);
   $('formReplay').onclick = () => formation!.goto(cur);
-};
+}
+$('formBtn').onclick = () => openSchema(world.province.id);
+$('schemaBtn').onclick = () => openSchema(world ? world.province.id : 'vie');
 $('formClose').onclick = () => { formation?.stop(); $('formModal').style.display = 'none'; };
 $('glossClose').onclick = () => { $('gloss').style.display = 'none'; };
 $('helpBtn').onclick = () => setGuide(!guideHidden);

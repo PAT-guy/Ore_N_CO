@@ -308,3 +308,6 @@ body.lvl-decouverte .adv { display: none !important; }
 .hcard .tag { align-self: flex-start; font-size: 11px; font-weight: 600; color: #111; background: #c87f4a; border-radius: 99px; padding: 2px 9px; }
 .hlevel { margin: 0 0 22px; }
 @media (max-width: 900px) { .hsteps { grid-template-columns: repeat(2, 1fr); } }
+
+.frise{width:100%;max-width:420px;display:block;margin:4px 0;background:#101216;border-radius:6px}
+#formSel{max-width:60%}

@@ -189,3 +189,6 @@ Gravimétrie et magnétisme calculés par modélisation directe en vraies unité
 
 ## V0.36
 Autorisation (délai d instruction et dossier), fermeture ou remise en état provisionnée à la surface touchée, pour mines et carrières avec des montants distincts. Carrière : nuisances près du village (surcoût de 15 % et un an d instruction en plus).
+
+## V0.37
+Frise du projet dans la prévision, animation de remise en état en fin de partie, bouton Schémas : fer rubané, placer aurifère, amas sulfuré volcanogène, cycle de vie d une mine, autorisation ICPE, coupe d une carrière.

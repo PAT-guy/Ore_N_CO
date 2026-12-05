@@ -17,7 +17,7 @@
       <div class="brand" id="homeBtn" title="Accueil" role="button" tabindex="0"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.6"></path></svg><h1>Ore N Co</h1></div>
       <div id="hud"></div>
       <div class="hbtns">
-        <button id="helpBtn" class="ghost">Guide</button>
+        <button id="helpBtn" class="ghost">Guide</button><button id="schemaBtn" class="ghost">Schémas</button>
         <button id="glossBtn" class="ghost">Glossaire</button>
       </div>
     </header>
@@ -88,7 +88,7 @@
             <h2>Ce monde</h2>
             <div id="envInfo" class="hint"></div>
             <div id="history" class="hint"></div>
-            <div class="row"><button id="formBtn">Voir la formation du gisement</button></div>
+            <div class="row"><button id="formBtn">Voir la formation du gisement et les schémas</button></div>
           </div>
           <div class="card">
             <h2>Sauvegarde</h2>
@@ -166,7 +166,7 @@
   </div>
 
   <div id="formModal" class="modal" style="display:none">
-    <div class="dbox"><div class="dhead"><h2 class="title">Formation du gisement</h2><button id="formClose" class="x" title="Fermer">×</button></div>
+    <div class="dbox"><div class="dhead"><h2 class="title">Schémas</h2><select id="formSel"></select><button id="formClose" class="x" title="Fermer">×</button></div>
       <canvas id="formCv" width="720" height="360" style="width:100%;border-radius:8px"></canvas>
       <div id="formCap" class="hint" style="min-height:4.5em"></div>
       <div class="row"><button id="formPrev">← Précédent</button><span id="formStep" class="hint"></span><button id="formReplay">Rejouer</button><button id="formNext" class="primary">Suivant →</button></div></div>

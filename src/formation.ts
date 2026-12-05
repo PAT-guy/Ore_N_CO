@@ -147,8 +147,142 @@ const QUARRY: Step[] = [
   { title: '4. La vallée', text: 'Une rivière entaille le plateau et dépose sables et graviers au fond de sa vallée. En surface, la roche s\'altère sur quelques mètres : il faudra la décaper.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.granite; g.fillRect(0, H * 0.7, W, H); layers(g, W, H * 0.7, [[C.sand, 0.15], [C.lime, 0.25], [C.shale, 0.08], [C.lime, 0.35]], 1); fault(g, W, H, 1); g.fillStyle = C.sky; g.beginPath(); g.moveTo(W * 0.3, H * 0.13); g.lineTo(W * 0.4, H * (0.13 + 0.25 * ease(t))); g.lineTo(W * 0.55, H * (0.13 + 0.25 * ease(t))); g.lineTo(W * 0.65, H * 0.13); g.fill(); g.fillStyle = '#d6c896'; g.fillRect(W * 0.4, H * (0.13 + 0.25 * ease(t)) - 8, W * 0.15, 8); } },
 ];
 
+
+// ---------- Autres types de gisements ----------
+
+function sea(g: CanvasRenderingContext2D, W: number, H: number, level: number) { g.fillStyle = '#20476e'; g.fillRect(0, H * 0.08, W, H * (level - 0.08)); }
+function dots(g: CanvasRenderingContext2D, col: string, n: number, x0: number, x1: number, y0: number, y1: number, r = 2, seed = 1) {
+  g.fillStyle = col;
+  for (let k = 0; k < n; k++) { const a = Math.sin(k * 12.9898 + seed) * 43758.5453, b = Math.sin(k * 78.233 + seed) * 12543.13; g.beginPath(); g.arc(x0 + (a - Math.floor(a)) * (x1 - x0), y0 + (b - Math.floor(b)) * (y1 - y0), r, 0, Math.PI * 2); g.fill(); }
+}
+
+const BIF: Step[] = [
+  { title: '1. Un océan sans oxygène', text: 'Il y a plus de 2 milliards d\'années, l\'atmosphère contient très peu d\'oxygène. Le fer dissous (Fe2+) s\'accumule dans l\'océan, rejeté par les dorsales.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.75); g.fillStyle = C.basement; g.fillRect(0, H * 0.75, W, H); dots(g, '#9be3a0', Math.round(40 * ease(t)), 0, W, H * 0.12, H * 0.72, 2); } },
+  { title: '2. Les premières algues', text: 'Des cyanobactéries produisent de l\'oxygène. Le fer s\'oxyde, devient insoluble et précipite sur le fond en boue rouge.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.75); g.fillStyle = C.basement; g.fillRect(0, H * 0.75, W, H); dots(g, '#9be3a0', 40, 0, W, H * 0.12, H * 0.3, 2); dots(g, '#c8641e', Math.round(60 * ease(t)), 0, W, H * 0.3 + t * H * 0.3, H * 0.74, 2, 7); } },
+  { title: '3. Des bandes alternées', text: 'Selon les saisons et les apports, couches riches en fer (hématite, magnétite) et couches de silice (chert) alternent : c\'est le fer rubané, sur des centaines de mètres.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.4); g.fillStyle = C.basement; g.fillRect(0, H * 0.75, W, H); const n = Math.round(14 * ease(t)); for (let k = 0; k < n; k++) { g.fillStyle = k % 2 ? '#b8474a' : '#c9c3b6'; g.fillRect(0, H * 0.75 - (k + 1) * H * 0.025, W, H * 0.025); } } },
+  { title: '4. Plissement et enrichissement', text: 'Les bandes sont plissées. Plus tard, l\'eau de pluie dissout la silice et laisse un minerai à plus de 60 % de fer : c\'est lui qu\'on exploite en priorité.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.fillRect(0, H * 0.3, W, H); for (let k = 0; k < 14; k++) { g.strokeStyle = k % 2 ? '#b8474a' : '#c9c3b6'; g.lineWidth = H * 0.025; g.beginPath(); for (let x = 0; x <= W; x += 6) { const y = H * (0.42 + k * 0.025) + Math.sin(x / W * Math.PI * 2) * H * 0.12 * ease(t); x ? g.lineTo(x, y) : g.moveTo(x, y); } g.stroke(); } g.lineWidth = 1; if (t > 0.5) { g.globalAlpha = (t - 0.5) * 1.6; g.fillStyle = '#5a1e1e'; g.beginPath(); g.ellipse(W * 0.75, H * 0.38, W * 0.09, H * 0.1, 0, 0, Math.PI * 2); g.fill(); g.globalAlpha = 1; g.fillStyle = '#fff'; g.font = `${Math.round(H * 0.04)}px system-ui`; g.fillText('minerai > 60 % Fe', W * 0.68, H * 0.26); } } },
+];
+
+const PLACER: Step[] = [
+  { title: '1. Des veines d\'or dans la montagne', text: 'Des filons de quartz aurifère recoupent les roches d\'un relief.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.4); g.lineTo(W * 0.35, H * 0.15); g.lineTo(W * 0.6, H * 0.7); g.lineTo(W, H * 0.75); g.lineTo(W, H); g.fill(); g.strokeStyle = '#ffeb3c'; g.lineWidth = 3; g.beginPath(); g.moveTo(W * 0.2, H); g.lineTo(W * 0.2 + W * 0.1 * ease(t), H - H * 0.7 * ease(t)); g.stroke(); g.lineWidth = 1; } },
+  { title: '2. L\'érosion libère l\'or', text: 'Le quartz se casse, les roches s\'altèrent. L\'or, inaltérable et très dense (19 fois l\'eau), est libéré en paillettes et pépites.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.beginPath(); g.moveTo(0, H); g.lineTo(0, H * 0.45); g.lineTo(W * 0.35, H * (0.15 + 0.1 * t)); g.lineTo(W * 0.6, H * 0.7); g.lineTo(W, H * 0.75); g.lineTo(W, H); g.fill(); dots(g, '#ffeb3c', 20, W * 0.25, W * 0.25 + W * 0.35 * ease(t), H * 0.3, H * 0.3 + H * 0.4 * ease(t), 3); } },
+  { title: '3. La rivière trie', text: 'Dans la rivière, sables et galets roulent, l\'or reste au fond : au pied des cascades, à l\'intérieur des méandres, sur le socle. C\'est un placer.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.fillRect(0, H * 0.75, W, H); g.fillStyle = '#d6c896'; g.fillRect(0, H * 0.6, W, H * 0.15); g.fillStyle = C.water; g.fillRect(0, H * 0.52, W, H * 0.08); dots(g, '#8a7a5a', 30, 0, W, H * 0.6, H * 0.73, 3, 3); dots(g, '#ffeb3c', 18, 0, W * ease(t), H * 0.72, H * 0.75, 3, 5); } },
+  { title: '4. Le placer fossile', text: 'Les graviers peuvent être enfouis et devenir des conglomérats : le Witwatersrand, en Afrique du Sud, a fourni environ 40 % de tout l\'or extrait dans l\'histoire.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.fillRect(0, H * 0.75, W, H); g.fillStyle = '#b09a70'; g.fillRect(0, H * 0.65, W, H * 0.1); dots(g, '#ffeb3c', 18, 0, W, H * 0.72, H * 0.75, 3, 5); layers(g, W, H * 0.65, [[C.sand, 0.2], [C.shale, 0.2], [C.sand, 0.2]], t); } },
+];
+
+const VMS: Step[] = [
+  { title: '1. Une dorsale ou un arc sous la mer', text: 'Sous la mer, la croûte s\'étire et du magma monte près du fond. L\'eau de mer s\'infiltre dans les fractures.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); g.fillStyle = C.volc; g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, t * 0.6, C.magma); } },
+  { title: '2. La circulation hydrothermale', text: 'Chauffée à 350 °C, l\'eau lessive le cuivre, le zinc et le plomb des laves puis remonte par une cheminée.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); g.fillStyle = C.volc; g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, 0.6, C.magma); g.strokeStyle = '#ffffffaa'; g.setLineDash([5, 5]); g.lineDashOffset = -t * 60; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(W * (0.5 + s * 0.35), H * 0.47); g.quadraticCurveTo(W * (0.5 + s * 0.3), H * 0.85, W * 0.5, H * 0.75); g.lineTo(W * 0.5, H * 0.45); g.stroke(); } g.setLineDash([]); } },
+  { title: '3. Les fumeurs noirs', text: 'Au contact de l\'eau froide, les sulfures précipitent en fumée noire et s\'empilent en amas : un amas sulfuré volcanogène, riche en cuivre au cœur et en zinc en bordure.', draw: (g, W, H, t) => { sky(g, W, H); sea(g, W, H, 0.45); g.fillStyle = C.volc; g.fillRect(0, H * 0.45, W, H); pluton(g, W, H, 0.6, C.magma); g.fillStyle = '#c8b432'; g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12 * ease(t), H * 0.08 * ease(t), 0, Math.PI, 0); g.fill(); g.fillStyle = '#d2783c'; g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05 * ease(t), H * 0.05 * ease(t), 0, Math.PI, 0); g.fill(); dots(g, '#111', 25, W * 0.46, W * 0.54, H * 0.1, H * 0.4, 4, Math.floor(t * 10)); } },
+  { title: '4. Enfoui et conservé', text: 'De nouvelles laves et des sédiments recouvrent l\'amas et le protègent de l\'eau de mer. Le gisement de Neves-Corvo, au Portugal, est de ce type.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = '#5a7a4a'; g.fillRect(0, H * 0.45, W, H); layers(g, W, H * 0.45, [[C.volc, 0.4], [C.shale, 0.3], [C.sand, 0.2]], t); g.fillStyle = '#c8b432'; g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.12, H * 0.08, 0, Math.PI, 0); g.fill(); g.fillStyle = '#d2783c'; g.beginPath(); g.ellipse(W * 0.5, H * 0.45, W * 0.05, H * 0.05, 0, Math.PI, 0); g.fill(); } },
+];
+
+// ---------- Schémas pédagogiques : l'exploitation ----------
+
+function box(g: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, col: string, label: string, on: number) {
+  g.globalAlpha = 0.25 + 0.75 * clamp(on); g.fillStyle = col; g.fillRect(x, y, w, h);
+  g.fillStyle = '#101216'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  const lines = label.split('\n');
+  let fs = Math.round(h * 0.26);
+  g.font = `bold ${fs}px system-ui`;
+  const wide = Math.max(...lines.map((l) => g.measureText(l).width));
+  if (wide > w * 0.9) { fs = Math.floor(fs * w * 0.9 / wide); g.font = `bold ${fs}px system-ui`; }
+  lines.forEach((l, i, a) => g.fillText(l, x + w / 2, y + h / 2 + (i - (a.length - 1) / 2) * fs * 1.15));
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic'; g.globalAlpha = 1;
+}
+const LIFE = [['Exploration', '#8ab4f8', '2-10 ans'], ['Études', '#c58af9', '2-4 ans'], ['Autorisation', '#fdd663', '2-5 ans'], ['Construction', '#f28b82', '1-3 ans'], ['Exploitation', '#81c995', '10-40 ans'], ['Fermeture', '#a8865a', '2-10 ans']];
+function lifeDraw(k: number): Draw {
+  return (g, W, H, t) => {
+    g.fillStyle = C.sky; g.fillRect(0, 0, W, H);
+    const bw = W / LIFE.length;
+    LIFE.forEach(([n, c, d], i) => {
+      box(g, i * bw + 4, H * 0.18, bw - 8, H * 0.22, c, n, i < k ? 1 : i === k ? ease(t) : 0);
+      g.fillStyle = '#8a93a3'; g.font = `${Math.round(H * 0.045)}px system-ui`; g.fillText(d, i * bw + 8, H * 0.48);
+    });
+    // courbe de trésorerie cumulée : creux jusqu'à la construction, remontée en exploitation
+    const pts = [0, -0.05, -0.12, -0.18, -0.6, 0.7, 0.62];
+    const upto = k + ease(t);
+    g.strokeStyle = '#e8eaed'; g.lineWidth = 3; g.beginPath();
+    for (let x = 0; x <= upto && x <= LIFE.length; x += 0.05) { const i = Math.floor(x), f = x - i; const v = pts[i] + (pts[Math.min(i + 1, pts.length - 1)] - pts[i]) * f; const px = x * bw, py = H * 0.76 - v * H * 0.2; x ? g.lineTo(px, py) : g.moveTo(px, py); }
+    g.stroke(); g.lineWidth = 1;
+    g.strokeStyle = '#555'; g.beginPath(); g.moveTo(0, H * 0.76); g.lineTo(W, H * 0.76); g.stroke();
+    g.fillStyle = '#8a93a3'; g.font = `${Math.round(H * 0.045)}px system-ui`; g.fillText('Trésorerie cumulée', 6, H * 0.6);
+  };
+}
+const LIFE_STEPS: Step[] = [
+  { title: '1. Exploration', text: 'Cartographie, géophysique, forages : c\'est ce que tu fais dans le jeu. Sur cent prospects, un ou deux deviennent une mine.', draw: lifeDraw(0) },
+  { title: '2. Études', text: 'Estimation des ressources, essais de traitement, étude de faisabilité. On calcule la VAN pour convaincre les banques.', draw: lifeDraw(1) },
+  { title: '3. Autorisation', text: 'Étude d\'impact, enquête publique, titre minier ou autorisation préfectorale. Rien ne rapporte pendant ces années : la VAN baisse par l\'actualisation.', draw: lifeDraw(2) },
+  { title: '4. Construction', text: 'Usine, routes, digues à résidus : c\'est le capex, la dépense la plus lourde, avant la première tonne vendue.', draw: lifeDraw(3) },
+  { title: '5. Exploitation', text: 'La mine produit et rembourse l\'investissement. Les cours et les coûts décident chaque année si elle reste rentable.', draw: lifeDraw(4) },
+  { title: '6. Fermeture', text: 'Démantèlement, mise en sécurité, traitement des eaux, revégétalisation. La loi impose de provisionner ce coût dès le départ.', draw: lifeDraw(5) },
+];
+
+const ICPE = [['Dossier\nde demande', '#8ab4f8'], ['Étude\nd\'impact', '#c58af9'], ['Avis des\nservices', '#fdd663'], ['Enquête\npublique', '#f28b82'], ['Arrêté\npréfectoral', '#81c995'], ['Garanties\nfinancières', '#a8865a']];
+function icpeDraw(k: number): Draw {
+  return (g, W, H, t) => {
+    g.fillStyle = C.sky; g.fillRect(0, 0, W, H);
+    const bw = W * 0.27, bh = H * 0.26;
+    ICPE.forEach(([n, c], i) => {
+      const x = (i % 3) * (bw + W * 0.07) + W * 0.04, y = i < 3 ? H * 0.12 : H * 0.55;
+      box(g, x, y, bw, bh, c, n, i < k ? 1 : i === k ? ease(t) : 0);
+      if (i < ICPE.length - 1 && i !== 2) { g.fillStyle = '#8a93a3'; g.fillText('→', x + bw + 4, y + bh / 2); }
+    });
+    g.strokeStyle = '#8a93a3'; g.beginPath(); g.moveTo(W * 0.9, H * 0.38); g.lineTo(W * 0.9, H * 0.47); g.lineTo(W * 0.15, H * 0.47); g.lineTo(W * 0.15, H * 0.55); g.stroke();
+  };
+}
+const ICPE_STEPS: Step[] = [
+  { title: '1. La demande', text: 'L\'exploitant dépose en préfecture un dossier : périmètre, durée (souvent 30 ans), volumes, plan de phasage et de remise en état.', draw: icpeDraw(0) },
+  { title: '2. L\'étude d\'impact', text: 'Bruit, poussières, vibrations des tirs, eaux, faune, flore, paysage, trafic des camions. Chaque impact doit être évité, réduit ou compensé.', draw: icpeDraw(1) },
+  { title: '3. L\'instruction', text: 'Les services de l\'État (DREAL), l\'autorité environnementale et les communes donnent leur avis. Le dossier est souvent complété.', draw: icpeDraw(2) },
+  { title: '4. L\'enquête publique', text: 'Pendant un mois, les habitants consultent le dossier et donnent leur avis à un commissaire enquêteur. Un village proche pèse lourd.', draw: icpeDraw(3) },
+  { title: '5. L\'arrêté', text: 'Le préfet autorise ou refuse. L\'arrêté fixe les règles : horaires, distances, niveaux de bruit, cote du fond de fouille. Il faut compter 1 à 3 ans au total.', draw: icpeDraw(4) },
+  { title: '6. Les garanties', text: 'Avant d\'extraire, l\'exploitant constitue des garanties financières : si l\'entreprise disparaît, l\'État a de quoi remettre le site en état.', draw: icpeDraw(5) },
+];
+
+function quarryCut(g: CanvasRenderingContext2D, W: number, H: number, depth: number, rehab: number) {
+  sky(g, W, H);
+  g.fillStyle = '#6b5a3a'; g.fillRect(0, H * 0.3, W, H * 0.05); // terre végétale et découverte
+  g.fillStyle = C.lime; g.fillRect(0, H * 0.35, W, H);
+  g.fillStyle = '#3a5a2a'; g.fillRect(0, H * 0.28, W, H * 0.02);
+  const steps = 4, x0 = W * 0.15, x1 = W * 0.85, sw = W * 0.06;
+  g.fillStyle = C.sky; g.beginPath(); g.moveTo(x0, H * 0.3);
+  for (let s = 0; s < steps; s++) { const y = H * (0.3 + 0.12 * (s + 1) * depth); g.lineTo(x0 + s * sw, y); g.lineTo(x0 + (s + 1) * sw, y); }
+  for (let s = steps - 1; s >= 0; s--) { const y = H * (0.3 + 0.12 * (s + 1) * depth); g.lineTo(x1 - (s + 1) * sw, y); g.lineTo(x1 - s * sw, y); }
+  g.lineTo(x1, H * 0.3); g.closePath(); g.fill();
+  if (rehab > 0) {
+    const wy = H * (0.3 + 0.48 * depth) - H * 0.3 * depth * ease(rehab);
+    g.fillStyle = C.water; g.globalAlpha = 0.85; g.fillRect(x0 + sw * 2, wy, x1 - x0 - sw * 4, H * (0.3 + 0.48 * depth) - wy); g.globalAlpha = 1;
+    dots(g, '#4caf50', Math.round(30 * rehab), x0, x1, H * 0.27, H * 0.31, 4, 2);
+  }
+}
+const CUT_STEPS: Step[] = [
+  { title: '1. Le décapage', text: 'On retire la terre végétale, stockée à part pour la remise en état, puis la découverte : roche altérée ou argile, sans valeur.', draw: (g, W, H, t) => { quarryCut(g, W, H, 0, 0); g.fillStyle = C.sky; g.fillRect(W * 0.15, H * 0.28, W * 0.7 * ease(t), H * 0.07); } },
+  { title: '2. Les gradins', text: 'On exploite par gradins de 10 à 15 m de haut. Les banquettes assurent la stabilité et le passage des engins.', draw: (g, W, H, t) => quarryCut(g, W, H, ease(t), 0) },
+  { title: '3. Tir et chargement', text: 'Des explosifs abattent un front de roche. Pelles et tombereaux portent les blocs au concasseur primaire, souvent sur place.', draw: (g, W, H, t) => { quarryCut(g, W, H, 1, 0); dots(g, '#ffcc66', Math.round(30 * (1 - t)), W * 0.62, W * 0.75, H * 0.42, H * 0.6, 3 + 4 * t, 4); } },
+  { title: '4. Concassage et criblage', text: 'La roche est broyée puis triée par taille : sables 0/4, gravillons 4/10, 10/20, ballast. Chaque coupure a son prix et son client.', draw: (g, W, H, t) => { quarryCut(g, W, H, 1, 0); [[0.05, 6], [0.12, 4], [0.19, 2.5], [0.26, 1.2]].forEach(([x, r], i) => { g.fillStyle = '#c9c3b6'; g.beginPath(); g.moveTo(W * x, H * 0.27); g.lineTo(W * x + 20 * clamp(t * 4 - i), H * 0.27); g.lineTo(W * x + 10, H * 0.27 - 24 * clamp(t * 4 - i)); g.fill(); dots(g, '#888', 4, W * x, W * x + 20, H * 0.2, H * 0.26, r, i); }); } },
+  { title: '5. La remise en état', text: 'Elle se fait au fur et à mesure (phasage). Les fronts sont talutés, la terre végétale remise en place. Sous la nappe, la fosse devient souvent un plan d\'eau.', draw: (g, W, H, t) => quarryCut(g, W, H, 1, t) },
+];
+
+export interface SchemaEntry { id: string; label: string; group: string; steps: Step[] }
+/** Catalogue de toutes les séquences, pour le sélecteur. */
+export const SCHEMAS: SchemaEntry[] = [
+  { id: 'arc', label: 'Porphyre, skarn et or épithermal', group: 'Formation des gisements', steps: ARC },
+  { id: 'layered', label: 'Intrusion litée : chrome, platinoïdes, nickel', group: 'Formation des gisements', steps: LAYERED },
+  { id: 'mixte', label: 'Province mixte', group: 'Formation des gisements', steps: [] },
+  { id: 'gemmes', label: 'Gemmes : diamant, corindon, émeraude', group: 'Formation des gisements', steps: GEMS },
+  { id: 'carriere', label: 'Roches de carrière', group: 'Formation des gisements', steps: QUARRY },
+  { id: 'bif', label: 'Fer rubané', group: 'Formation des gisements', steps: BIF },
+  { id: 'placer', label: 'Placer aurifère', group: 'Formation des gisements', steps: PLACER },
+  { id: 'vms', label: 'Amas sulfuré volcanogène', group: 'Formation des gisements', steps: VMS },
+  { id: 'vie', label: 'Cycle de vie d\'une mine', group: 'Exploiter', steps: LIFE_STEPS },
+  { id: 'icpe', label: 'Autoriser une carrière (ICPE)', group: 'Exploiter', steps: ICPE_STEPS },
+  { id: 'coupe', label: 'Coupe d\'une carrière', group: 'Exploiter', steps: CUT_STEPS },
+];
+
 export const FORMATION: Record<string, Step[]> = {
   gemmes: GEMS, carriere: QUARRY, arc: ARC, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
+SCHEMAS.find((e) => e.id === 'mixte')!.steps = FORMATION.mixte;
 
 /** Lance la séquence dans un canvas, étape par étape. Renvoie une fonction d'arrêt. */
 export function playFormation(cv: HTMLCanvasElement, caption: HTMLElement, steps: Step[], onStep: (i: number) => void): { stop: () => void; goto: (i: number) => void } {
@@ -162,7 +296,7 @@ export function playFormation(cv: HTMLCanvasElement, caption: HTMLElement, steps
   };
   const goto = (k: number) => {
     i = Math.max(0, Math.min(steps.length - 1, k));
-    caption.innerHTML = `<b>${steps[i].title}</b><br>${steps[i].text}<br><span class="hint">Schéma de principe, pas la coupe exacte de ce monde.</span>`;
+    caption.innerHTML = `<b>${steps[i].title}</b><br>${steps[i].text}<br><span class="hint">Schéma de principe${steps === LIFE_STEPS || steps === ICPE_STEPS ? '' : ', pas la coupe exacte de ce monde'}.</span>`;
     onStep(i);
     cancelAnimationFrame(raf); t0 = performance.now(); raf = requestAnimationFrame(frame);
   };
