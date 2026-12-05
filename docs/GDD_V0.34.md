@@ -186,3 +186,6 @@ Gravimétrie et magnétisme calculés par modélisation directe en vraies unité
 - V0.31 : province carrière (granulats, sables et graviers, pierre de taille, calcaire à ciment), contexte français en euros, transport vers la ville, marché local plafonné, une tonne vers un seul débouché.
 - V0.32 : province pierres précieuses (diamant de kimberlite, rubis et saphir des marbres, émeraude des schistes noirs, tourmaline et béryl des pegmatites), effet pépite sur les carottes, échantillon en vrac.
 - V0.33 : consolidation (roche marbre, formation des gemmes et de la carrière, devises, glossaire).
+
+## V0.36
+Autorisation (délai d instruction et dossier), fermeture ou remise en état provisionnée à la surface touchée, pour mines et carrières avec des montants distincts. Carrière : nuisances près du village (surcoût de 15 % et un an d instruction en plus).

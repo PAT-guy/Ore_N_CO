@@ -80,3 +80,18 @@ Décision : en carrière, une tonne n'est vendue que vers son meilleur débouch�
 | Taille des cheminées | 260 à 400 m de diamètre en surface | Kimberlites : quelques dizaines de mètres à plus d'un kilomètre | aligné |
 
 Mesure sur 10 mondes : 4 rentables en connaissance parfaite, presque toujours grâce à la kimberlite. Les gemmes de couleur ne suffisent pas seules à une mine industrielle, ce qui correspond à la réalité (exploitation surtout artisanale).
+
+## Autorisation, fermeture, nuisances (V0.36)
+
+Tronc commun à toutes les exploitations, montants différents (src/mine.ts, PERMIT).
+
+| Constante | Mine | Carrière | Justification |
+|---|---|---|---|
+| Instruction avant production | 3 ans | 2 ans | titre minier + autorisation de travaux ; autorisation ICPE carrière |
+| Coût du dossier (études, enquête publique) | 8 M$ | 0,6 M€ | ordre de grandeur des études d'impact |
+| Fermeture, à ciel ouvert | 200 000 $/ha | 20 000 €/ha | résidus et drainage acide côté mine ; remise en état coordonnée côté carrière |
+| Fermeture, souterrain | 15 M$ | 1,5 M€ | forfait |
+
+Le capex est dépensé pendant la dernière année d'instruction, la production démarre ensuite : l'attente pèse par l'actualisation à 10 %. Surface touchée = colonnes de blocs exploitées × 0,16 ha.
+
+Carrière seulement : un bloc à moins de 200 m (NUISANCE_CELLS = 20) de la zone interdite du village coûte 15 % de plus à exploiter (tirs limités, arrosage, merlons) et ajoute un an d'instruction.

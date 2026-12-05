@@ -65,7 +65,24 @@ export interface Outcome {
   capex: number;
   npv: number;
   rows: YearRow[];
+  /** autorisation : années d'instruction avant la production, coût du dossier ; fermeture et remise en état */
+  permitYears: number;
+  permitCost: number;
+  closure: number;
+  /** surface touchée (ha) et part des blocs exploités près des habitations (carrière) */
+  areaHa: number;
+  nearVillage: number;
 }
+
+/** Autorisation et fermeture : tronc commun mines et carrières, montants différents.
+ * Mine : titre minier, autorisation d'ouverture de travaux, étude d'impact ; fermeture chère (résidus, drainage acide).
+ * Carrière : autorisation ICPE au titre des carrières ; remise en état coordonnée, moins chère à l'hectare. */
+export const PERMIT = {
+  mine: { years: 3, cost: 8e6, closurePerHa: 200_000, closureUg: 15e6 },
+  quarry: { years: 2, cost: 0.6e6, closurePerHa: 20_000, closureUg: 1.5e6 },
+};
+/** Carrière : au-delà de la zone interdite et jusqu'à 200 m de plus, nuisances (tirs, poussières, bruit) : surcoût et instruction plus longue. */
+export const NUISANCE_CELLS = 20, NUISANCE_OPEX = 0.15;
 
 /** Revenu par tonne d'un bloc : le fer exige le chemin de fer et n'est valorisé que seul, les autres blocs ignorent le fer. */
 const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Plan, path?: number[]) => {
@@ -217,7 +234,20 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   // carrière : le marché local (rayon de livraison en camion) absorbe au plus QUARRY_MARKET_MT par an
   const capT = (est.econ.quarry ? Math.min(plan.capacity, QUARRY_MARKET_MT) : plan.capacity) * 1e6;
   const rows: YearRow[] = [];
-  let year = 1, oreT = 0, wasteT = 0, rev = 0, cost = 0;
+  const P = est.econ.quarry ? PERMIT.quarry : PERMIT.mine;
+  const v = est.econ.quarry?.village;
+  const nearV = (b: number) => {
+    if (!v) return false;
+    const c = b % (NBX * NBY), i = c % NBX, j = Math.floor(c / NBX);
+    const dd = Math.hypot(i * 4 + 2 - v.x, j * 4 + 2 - v.y) - v.r - 20;
+    return dd < NUISANCE_CELLS;
+  };
+  let nNear = 0, nSeq = 0;
+  const cols = new Set<number>();
+  for (const b of d.sequence) { cols.add(b % (NBX * NBY)); nSeq++; if (nearV(b)) nNear++; }
+  const nearVillage = nSeq ? nNear / nSeq : 0;
+  const permitYears = d.sequence.length ? P.years + (nearVillage > 0 ? 1 : 0) : 0;
+  let year = 1 + permitYears, oreT = 0, wasteT = 0, rev = 0, cost = 0;
   let totalOre = 0, totalWaste = 0;
   const close = () => {
     const royalty = ROYALTY * rev;
@@ -227,19 +257,23 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   for (const b of d.sequence) {
     const t = est.tonnes[b];
     if (oreSet.has(b)) {
-      const p = path ? path.map((s) => s[Math.min(year, MAX_YEARS)]) : undefined;
+      const p = path ? path.map((s) => s[Math.min(year - permitYears, MAX_YEARS)]) : undefined;
       rev += t * blockRevenue(est, b, source.grade, plan, p) * risk.recovery;
-      cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult;
+      cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
       oreT += t; totalOre += t;
     } else {
       cost += t * meth(est, plan.method).mine * est.econ.envOpex * risk.opexMult;
       wasteT += t; totalWaste += t;
     }
-    if (oreT >= capT && year < MAX_YEARS) close();
+    if (oreT >= capT && year - permitYears < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
   const capex = (meth(est, plan.method).fixed + (est.econ.quarry?.perMt ?? est.econ.costs?.perMt ?? CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
-  let npv = -capex;
+  const permitCost = d.sequence.length ? P.cost : 0;
+  // l'usine se construit pendant la dernière année d'instruction : le capex est actualisé d'autant
+  let npv = -permitCost - capex / (1 + DISCOUNT) ** Math.max(0, permitYears - 1);
+  const areaHa = plan.method === 'pit' ? cols.size * 0.16 : 0;
+  const closure = d.sequence.length ? (plan.method === 'pit' ? areaHa * P.closurePerHa : P.closureUg) : 0;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
   let neg = 0, wasPositive = false;
   for (let n = 0; n < rows.length; n++) {
@@ -253,7 +287,10 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     neg = row.cashflow < 0 && wasPositive ? neg + 1 : 0; // le découvrement initial d'une fosse n'est pas un arrêt
     if (neg >= 2) { rows.length = n + 1; break; }
   }
-  return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows };
+  // fermeture et remise en état, dues à la fin de l'exploitation (garanties financières constituées dès le départ)
+  const endYear = rows.length ? rows[rows.length - 1].year + 1 : 1;
+  npv -= closure / (1 + DISCOUNT) ** endYear;
+  return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows, permitYears, permitCost, closure, areaHa, nearVillage };
 }
 
 /** Prévision sur le modèle estimé, cours constants, aléas nominaux. */

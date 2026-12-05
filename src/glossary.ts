@@ -22,6 +22,7 @@ export const GLOSSARY: Record<string, string> = {
   'Anisotropie': "Différence de continuité selon la direction. Une couche minéralisée est très continue à l'horizontale et très peu à la verticale : son anisotropie est forte.",
   'Azimut': "Direction horizontale d'un forage ou d'une structure, en degrés depuis le nord, dans le sens horaire (N90° = est).",
   'Capex': "Dépenses d'investissement : construire la mine, l'usine, les infrastructures, avant de produire.",
+  'Remise en état': "Obligation de réaménager le site après exploitation (talus, sols, plantations, plan d'eau). Provisionnée par des garanties financières dès l'autorisation.",
   'Contre-pendage': "Forer dans la direction opposée à celle où plonge une faille ou un filon, pour le recouper à angle fort.",
   'Découverture': "Rapport entre la masse de stérile à retirer et la masse de minerai extrait dans une fosse. Plus il est élevé, plus la fosse coûte.",
   'Dilution du capital': "L'exploration est financée en émettant des actions : chaque dollar dépensé réduit ta part de la future mine (jusqu'à 50 % si tu vides le budget).",

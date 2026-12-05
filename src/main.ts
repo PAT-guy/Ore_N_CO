@@ -222,7 +222,7 @@ function updateProduction() {
   const pr = prudent(currentEstimate(), plan);
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   $('forecast').innerHTML = f.oreT
-    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
+    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
     : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.';
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
 }
@@ -287,7 +287,7 @@ function outcomeHtml(r: Outcome): string {
   }
   const f = forecast(currentEstimate(), plan);
   const k = r.risk;
-  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>${permitLine(r)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
 }
 
 /** Temps de jeu : chaque forage ou levé acheté dure un mois. */
@@ -1161,8 +1161,14 @@ $('launch').onclick = () => {
 $('abandon').onclick = () => {
   if (closed) return;
   abandoned = true;
-  finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [] });
+  finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [], permitYears: 0, permitCost: 0, closure: 0, areaHa: 0, nearVillage: 0 });
 };
+
+function permitLine(o: Outcome): string {
+  if (!o.permitYears) return '';
+  const q = !!currentEstimate().econ.quarry;
+  return `${q ? 'Autorisation préfectorale (ICPE)' : 'Titre minier et autorisation de travaux'} : ${o.permitYears} an${o.permitYears > 1 ? 's' : ''} d'instruction sans revenu, dossier ${fmtM(o.permitCost)}<br>${q ? 'Remise en état' : 'Fermeture et réhabilitation'} en fin d'exploitation : ${fmtM(o.closure)}${o.areaHa ? ` (${o.areaHa.toFixed(0)} ha touchés)` : ''}${o.nearVillage > 0 ? `<br>Nuisances : ${pct(o.nearVillage)} des blocs à moins de 200 m de la zone protégée du village, coûts +15 % sur ces blocs et un an d'instruction en plus` : ''}`;
+}
 
 const SCORE_KEY = 'orenco-scores';
 function readScores(): Record<string, { best: number; eff: number; runs: number; note?: number }> {
