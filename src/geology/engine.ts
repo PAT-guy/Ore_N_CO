@@ -111,7 +111,7 @@ function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noi
 }
 
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
-const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9]; // kimberlite tendre : petite dépression
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5]; // kimberlite tendre : petite dépression
 
 function surfaceHardness(w: World): Float32Array {
   const raw = new Float32Array(NX * NY);
@@ -415,7 +415,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
         const host = r;
         if (best && sdMin < 0) {
-          r = sdMin > -5 && z > best.top - 22 ? Rock.Porphyry : Rock.Granite;
+          r = sdMin > -5 && z > best.top - 22 && prov.id !== 'gemmes' ? Rock.Porphyry : Rock.Granite;
         } else if (inDike) {
           r = prov.id === 'gemmes' ? Rock.Pegmatite : Rock.Porphyry;
         } else if (best && sdMin < aureole && host !== Rock.Iron) {
@@ -429,10 +429,12 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
         rock[i] = r;
         if (pipe && Math.hypot(x - pipe.x, y - pipe.y) < pipe.r * (0.35 + 0.65 * z / NZ) && r !== Rock.Alluvium) { r = Rock.Kimberlite; rock[i] = r; }
         if (prov.id === 'gemmes') {
+          // socle métamorphique : les calcaires sont devenus des marbres
+          if (r === Rock.Limestone) { r = Rock.Marble; rock[i] = r; }
           // gemmes : vraies teneurs (moyennes locales) ; la carotte d'un forage ne les mesure presque pas (voir drill.ts)
           const n = nMin.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
           if (r === Rock.Kimberlite) grade[0][i] = Math.round(255 * Math.min(1, pipe!.rich * (0.6 + 0.8 * n)));
-          if (r === Rock.Limestone && best && sdMin < aureole * 1.6) grade[1][i] = Math.round(255 * 0.5 * smoothstep(0.45, 0.75, n));
+          if (r === Rock.Marble && best && sdMin < aureole * 1.6) grade[1][i] = Math.round(255 * 0.5 * smoothstep(0.45, 0.75, n));
           if (r === Rock.CarbShale && minFaultDist < 4) grade[2][i] = Math.round(255 * 0.7 * (1 - minFaultDist / 4) * smoothstep(0.35, 0.7, n));
           if (r === Rock.Pegmatite) grade[3][i] = Math.round(255 * (0.15 + 0.5 * smoothstep(0.4, 0.8, n)));
           alt[i] = Alt.None;
@@ -552,6 +554,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
     return S0 - (zz - fold(x, y) + 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5));
   };
   const layered = new Set(prov.strat.map((u) => u.rock));
+  if (prov.id === 'gemmes') layered.add(Rock.Marble);
   const bedding = (x: number, y: number, z: number) => {
     const r = rock[idx(x, y, Math.max(0, Math.min(NZ - 1, z)))];
     if (!layered.has(r)) return null;

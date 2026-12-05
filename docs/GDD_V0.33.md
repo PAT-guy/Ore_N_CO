@@ -177,3 +177,12 @@ Plus tard : bauxite et autres substances (cinquième grille de teneurs), phasage
 
 ## V0.25
 Gravimétrie et magnétisme calculés par modélisation directe en vraies unités (mGal, nT) à partir des densités et susceptibilités de chaque cellule, altération comprise. Registre des constantes sourcées : docs/CONSTANTES.md.
+
+## V0.26 à V0.33
+- V0.26-V0.27 : cours réels affichés face aux prix du jeu ; cours évolutifs pendant l'exploration (un forage ou un levé = un mois), score aux cours de référence.
+- V0.28 : niveaux Découverte (interface allégée, mine réglée automatiquement à partir de l'estimation du joueur, lecture des forages simplifiée) et Étudiant.
+- V0.29 : recalibration prix (marché moins 10 %) et coûts.
+- V0.30 : animations (foreuse, balayage des levés, fosse qui se creuse, formation du gisement par province).
+- V0.31 : province carrière (granulats, sables et graviers, pierre de taille, calcaire à ciment), contexte français en euros, transport vers la ville, marché local plafonné, une tonne vers un seul débouché.
+- V0.32 : province pierres précieuses (diamant de kimberlite, rubis et saphir des marbres, émeraude des schistes noirs, tourmaline et béryl des pegmatites), effet pépite sur les carottes, échantillon en vrac.
+- V0.33 : consolidation (roche marbre, formation des gemmes et de la carrière, devises, glossaire).

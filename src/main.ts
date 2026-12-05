@@ -111,9 +111,9 @@ function fillSelects() {
   const sv = $<HTMLSelectElement>('survey');
   sv.innerHTML = '';
   sv.add(new Option('Choisir un levé...', ''));
-  visibleSurveys().forEach((d) => sv.add(new Option(`${d.label} (${d.rate} $/station)`, d.kind)));
+  visibleSurveys().forEach((d) => sv.add(new Option(`${d.label} (${d.rate} ${cur()}/station)`, d.kind)));
   sv.value = survey;
-  $('svPills').innerHTML = visibleSurveys().map((d) => `<button class="pill${d.kind === survey ? ' on' : ''}" data-sv="${d.kind}" title="${d.rate} $ par station">${d.label.replace('Polarisation provoquée', 'PP').replace('Géochimie des sols', 'Géochimie').replace('Magnétisme aéroporté', 'Magnétisme').replace('Gravimétrie au sol', 'Gravimétrie')}</button>`).join('');
+  $('svPills').innerHTML = visibleSurveys().map((d) => `<button class="pill${d.kind === survey ? ' on' : ''}" data-sv="${d.kind}" title="${d.rate} ${cur()} par station">${d.label.replace('Polarisation provoquée', 'PP').replace('Géochimie des sols', 'Géochimie').replace('Magnétisme aéroporté', 'Magnétisme').replace('Gravimétrie au sol', 'Gravimétrie')}</button>`).join('');
   document.querySelectorAll<HTMLButtonElement>('#svPills .pill').forEach((b) => (b.onclick = () => { sv.value = b.dataset.sv!; sv.dispatchEvent(new Event('change')); }));
   syncPills();
   const ov = $<HTMLSelectElement>('overlay');
@@ -329,7 +329,7 @@ const SURVEY_TERM: Record<string, string> = { mag: 'Magnétisme', grav: 'Gravim�
 function updateSurveyUi() {
   const def = SURVEYS.find((d) => d.kind === survey);
   $('surveyHelp').innerHTML = def
-    ? `<b>${def.label}</b> : ${GLOSSARY[SURVEY_TERM[def.kind]]}<br>${def.rate} $ par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
+    ? `<b>${def.label}</b> : ${GLOSSARY[SURVEY_TERM[def.kind]]}<br>${def.rate} ${cur()} par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
     : 'Choisis l\'outil « Lever », puis un levé dans la barre console en bas. Les levés sont des indices, jamais des preuves.';
   const bought = [...surveyData.keys()].map((k) => SURVEYS.find((d) => d.kind === k)!.label);
   $('surveyInfo').innerHTML = bought.length ? `Levés achetés : ${bought.join(', ')}.` : '';
@@ -618,6 +618,7 @@ function systemHtml(h: Hole): string {
   const r = readHole(world, h);
   const icon = (st: string) => (st === 'prouvé' ? '<span class="ok">●</span>' : st === 'probable' ? '<span class="mid">◐</span>' : st === 'absent ici' ? '<span class="ko">✕</span>' : '<span class="hint">○</span>');
   const row = (label: string, o: { state: string; text: string }) => `<div class="sysrow">${icon(o.state)}<b>${label}</b><span><em>${o.state}</em> : ${o.text}</span></div>`;
+  if (getLevel() === 'decouverte') return `<h3>Ce que dit ce forage</h3><p>${r.trap.state === 'prouvé' ? 'Trouvé' : 'Rien de suffisant ici'} : ${r.trap.text}.</p><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
   if (world.province.quarry) return `<h3>Ce que ce forage prouve (qualité de carrière)</h3><div class="sys">${row('Roche saine', r.source)}${row('Alluvions', r.transport)}${row('Produits', r.trap)}${row('Découverture', r.preservation)}</div><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
   return `<h3>Ce que ce forage prouve (${T('Système minéral', 'système minéral')})</h3><div class="sys">${row('Source', r.source)}${row('Transport', r.transport)}${row('Piège', r.trap)}${row('Préservation', r.preservation)}</div><p class="vector"><b>Où chercher ensuite :</b> ${r.vector}</p>`;
 }

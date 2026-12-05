@@ -1,5 +1,14 @@
 /** Glossaire : chaque terme technique affiché dans l'interface renvoie ici. */
 export const GLOSSARY: Record<string, string> = {
+  'Effet pépite': "Variabilité extrême de la teneur à très courte distance. Pour l'or grossier et les gemmes, une carotte peut ne contenir aucune pierre ou une seule très grosse : sa teneur ne représente pas la roche. Il faut des échantillons beaucoup plus gros.",
+  'Échantillon en vrac': "Prélèvement de plusieurs centaines à milliers de tonnes (tranchée, puits, gros diamètre), traité dans une petite usine pilote. Seul moyen fiable d'estimer une teneur en diamants ou en gemmes.",
+  'Kimberlite': "Roche volcanique venue de plus de 150 km de profondeur, remontée très vite par une cheminée en forme de carotte. Principale roche hôte des diamants. Tendre, elle forme souvent une dépression.",
+  'Minéraux indicateurs': "Minéraux lourds et résistants (grenat pyrope, ilménite, chromite) arrachés à une kimberlite et dispersés par les rivières. En les suivant vers l'amont, on remonte à la cheminée.",
+  'Pegmatite': "Filon granitique à cristaux géants, formé par les derniers liquides riches en eau d'un granite. Source de tourmaline, béryl, lithium et tantale.",
+  'Marbre': "Calcaire recristallisé par la chaleur (métamorphisme), par exemple au contact d'un granite. Roche hôte du rubis et du saphir.",
+  'Carat': "Unité de masse des pierres précieuses : 0,2 gramme. La teneur d'un gisement de diamants s'exprime en carats par 100 tonnes.",
+  'Granulat': "Petits morceaux de roche (sable, gravillon) pour le béton et les routes. Ressource minérale la plus exploitée en France, de faible valeur à la tonne : la distance de transport décide de la rentabilité.",
+  'ICPE': "Installation classée pour la protection de l'environnement. Une carrière en relève : autorisation préfectorale, étude d'impact et remise en état du site obligatoires.",
   'Système minéral': "Les quatre maillons d'un gisement : une source (magma, eaux chaudes), un transport (fluides, failles), un piège (chute de température, contact réactif, mélange) et une préservation (pas trop d'érosion ni de lessivage). Un forage stérile dit lequel manque.",
   'Potassique': "Altération du cœur chaud d'un système porphyrique : feldspath potassique, biotite et magnétite. Le cuivre se concentre souvent à sa bordure.",
   'Phyllique': "Altération à séricite, quartz et pyrite autour du cœur d'un porphyre. La roche est blanchie, la magnétite détruite : creux magnétique et forte polarisation provoquée.",

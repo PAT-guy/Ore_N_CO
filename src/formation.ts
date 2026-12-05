@@ -111,7 +111,44 @@ const LAYERED: Step[] = [
   { title: '5. Basculement et érosion', text: 'Les mouvements tectoniques basculent l\'intrusion, puis l\'érosion la recoupe : chaque couche affleure en bande. En suivant le pendage, la même couche s\'enfonce.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.basement; g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, 1, 0.35 * ease(t)); erosion(g, W, H, t, 0.3); } },
 ];
 
-export const FORMATION: Record<string, Step[]> = { arc: ARC, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
+const GEM_STACK: [string, number][] = [[C.basement, 0.2], ['#e1ebf5', 0.15], ['#283028', 0.12], ['#e1ebf5', 0.12], [C.basement, 0.15]];
+
+function kimberlite(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  const top = H - ease(t) * H;
+  g.fillStyle = '#466e5a';
+  g.beginPath(); g.moveTo(W * 0.74, H); g.lineTo(W * 0.66, Math.max(top, H * 0.27)); g.lineTo(W * 0.9, Math.max(top, H * 0.27)); g.lineTo(W * 0.78, H); g.closePath(); g.fill();
+  g.fillStyle = '#d2f0ff';
+  for (let k = 0; k < 12; k++) { const y = H - ((t * 2 + k / 12) % 1) * (H - Math.max(top, H * 0.27)); g.fillRect(W * (0.72 + 0.08 * Math.sin(k * 3.1)), y, 3, 3); }
+}
+
+function pegmatites(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  g.strokeStyle = '#ffe1f0'; g.lineWidth = 4;
+  [[-0.2, -0.28], [0.18, -0.3], [-0.04, -0.33]].forEach(([dx, dy]) => { g.beginPath(); g.moveTo(W * 0.4, H * 0.62); g.lineTo(W * (0.4 + dx * ease(t)), H * (0.62 + dy * ease(t))); g.stroke(); });
+  g.lineWidth = 1;
+}
+
+function gravels(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
+  g.fillStyle = '#d6c896'; g.fillRect(0, H * 0.24, W * 0.35 * ease(t), H * 0.04);
+  g.fillStyle = '#e62850'; for (let k = 0; k < 8; k++) g.fillRect(W * 0.03 * k * ease(t) + 6, H * 0.25, 3, 3);
+}
+
+const GEMS: Step[] = [
+  { title: '1. Une pile sédimentaire', text: 'Argiles, calcaires et vases riches en matière organique se déposent sur un socle ancien.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, [[C.basement, 0.2], [C.lime, 0.15], ['#283028', 0.12], [C.lime, 0.12], [C.shale, 0.15]], t); } },
+  { title: '2. Métamorphisme et granite', text: 'La collision de deux plaques enfouit et chauffe la pile : les argiles deviennent des schistes, les calcaires des marbres, les vases des schistes noirs. Un granite s\'y met en place. Au contact du granite, dans un marbre pauvre en silice, le corindon (rubis, saphir) cristallise.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, t); } },
+  { title: '3. Pegmatites et émeraudes', text: 'Les derniers liquides du granite, très riches en eau, en bore et en béryllium, forment des pegmatites à cristaux géants : tourmaline, béryl. Là où des fluides à béryllium croisent les schistes noirs riches en chrome le long d\'une faille, l\'émeraude se forme.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, t); fault(g, W * 0.75, H, t); } },
+  { title: '4. La kimberlite', text: 'Bien plus tard, un magma venu de plus de 150 km de profondeur remonte en quelques heures par une cheminée étroite. Il arrache au manteau des diamants formés des milliards d\'années plus tôt.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, t); } },
+  { title: '5. Érosion et graviers', text: 'L\'érosion décape le relief. Les gemmes, dures et denses, résistent : les rivières les transportent et les concentrent dans les graviers. La kimberlite, tendre, laisse une petite dépression.', draw: (g, W, H, t) => { sky(g, W, H); layers(g, W, H, GEM_STACK, 1); pluton(g, W * 0.8, H, 1); pegmatites(g, W, H, 1); kimberlite(g, W, H, 1); erosion(g, W, H, t, 0.15); gravels(g, W, H, t); } },
+];
+
+const QUARRY: Step[] = [
+  { title: '1. Un socle granitique', text: 'Un vieux granite, arasé par l\'érosion, forme une surface plane.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.granite; g.fillRect(0, H * (1 - 0.3 * ease(t)), W, H); } },
+  { title: '2. Une mer peu profonde', text: 'La mer recouvre le socle. Sables, vases, puis coquilles et boues carbonatées s\'accumulent : grès, argilite, puis calcaire épais.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.granite; g.fillRect(0, H * 0.7, W, H); layers(g, W, H * 0.7, [[C.sand, 0.15], [C.lime, 0.25], [C.shale, 0.08], [C.lime, 0.35]], t); } },
+  { title: '3. Failles', text: 'Des failles cassent le plateau. Près d\'elles, la roche est broyée et fracturée : elle fera un mauvais granulat et aucune pierre de taille.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.granite; g.fillRect(0, H * 0.7, W, H); layers(g, W, H * 0.7, [[C.sand, 0.15], [C.lime, 0.25], [C.shale, 0.08], [C.lime, 0.35]], 1); fault(g, W, H, t); } },
+  { title: '4. La vallée', text: 'Une rivière entaille le plateau et dépose sables et graviers au fond de sa vallée. En surface, la roche s\'altère sur quelques mètres : il faudra la décaper.', draw: (g, W, H, t) => { sky(g, W, H); g.fillStyle = C.granite; g.fillRect(0, H * 0.7, W, H); layers(g, W, H * 0.7, [[C.sand, 0.15], [C.lime, 0.25], [C.shale, 0.08], [C.lime, 0.35]], 1); fault(g, W, H, 1); g.fillStyle = C.sky; g.beginPath(); g.moveTo(W * 0.3, H * 0.13); g.lineTo(W * 0.4, H * (0.13 + 0.25 * ease(t))); g.lineTo(W * 0.55, H * (0.13 + 0.25 * ease(t))); g.lineTo(W * 0.65, H * 0.13); g.fill(); g.fillStyle = '#d6c896'; g.fillRect(W * 0.4, H * (0.13 + 0.25 * ease(t)) - 8, W * 0.15, 8); } },
+];
+
+export const FORMATION: Record<string, Step[]> = {
+  gemmes: GEMS, carriere: QUARRY, arc: ARC, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
 
 /** Lance la séquence dans un canvas, étape par étape. Renvoie une fonction d'arrêt. */
 export function playFormation(cv: HTMLCanvasElement, caption: HTMLElement, steps: Step[], onStep: (i: number) => void): { stop: () => void; goto: (i: number) => void } {

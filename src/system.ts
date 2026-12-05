@@ -34,7 +34,7 @@ export function readHole(w: World, h: Hole): SystemReading {
   if (w.province.id === 'gemmes') {
     const kKim = first(h, (k) => h.rock[k] === Rock.Kimberlite);
     const kPeg = first(h, (k) => h.rock[k] === Rock.Pegmatite);
-    const kMar = first(h, (k) => h.rock[k] === Rock.Limestone);
+    const kMar = first(h, (k) => h.rock[k] === Rock.Marble);
     const kBlk = first(h, (k) => h.rock[k] === Rock.CarbShale);
     const kGr = first(h, (k) => h.rock[k] === Rock.Granite);
     const hosts = [kKim >= 0 ? `kimberlite à ${at(kKim)}` : '', kPeg >= 0 ? `pegmatite à ${at(kPeg)}` : '', kMar >= 0 ? `marbre à ${at(kMar)}` : '', kBlk >= 0 ? `schistes noirs à ${at(kBlk)}` : ''].filter(Boolean);
