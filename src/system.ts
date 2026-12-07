@@ -1,4 +1,4 @@
-import { Alt, ALT_INFO, CELL_M, NX, type World } from './geology/engine';
+import { Alt, ALT_INFO, CELL_M, NX, faultWiggle, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
 import { bestIntercept, type Hole } from './drill';
 
@@ -19,6 +19,11 @@ export interface SystemReading {
 const at = (k: number) => `${k * CELL_M} m`;
 const first = (h: Hole, pred: (k: number) => boolean) => { for (let k = 0; k < h.cells; k++) if (pred(k)) return k; return -1; };
 const dirName = (az: number) => ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'][Math.round(az / 45) % 8];
+/** distance perpendiculaire (signée) d'un point du forage au plan de faille, ondulé le long de la strike */
+const faultSigned = (px: number, py: number, pz: number, f: World['faultPlanes'][number]) => {
+  const along = (px - f.cx) * f.sx + (py - f.cy) * f.sy;
+  return { s: (px - f.cx) * f.nx + (py - f.cy) * f.ny + (pz - f.cz) * f.nz - faultWiggle(f.seed, along), along };
+};
 
 /** Lecture du forage selon le système minéral : source, transport, piège, préservation, et vecteur vers la cible. */
 export function readHole(w: World, h: Hole): SystemReading {
@@ -52,7 +57,7 @@ export function readHole(w: World, h: Hole): SystemReading {
     const kHard = first(h, (k) => h.grade[0][k] >= 0.6);
     const kAllu = first(h, (k) => h.rock[k] === Rock.Alluvium);
     const kShale = first(h, (k) => h.rock[k] === Rock.Shale);
-    const kFault = first(h, (k) => w.faultPlanes.some((f) => Math.abs((h.px[k] - f.cx) * f.nx + (h.py[k] - f.cy) * f.ny + (h.pz[k] - f.cz) * f.nz) < 3 && Math.abs((h.px[k] - f.cx) * f.sx + (h.py[k] - f.cy) * f.sy) < f.halfLen));
+    const kFault = first(h, (k) => w.faultPlanes.some((f) => { const { s, along } = faultSigned(h.px[k], h.py[k], h.pz[k], f); return Math.abs(s) < 3 && Math.abs(along) < f.halfLen; }));
     const over = kHard < 0 ? h.cells : kHard;
     return {
       source: { state: kHard >= 0 ? 'prouvé' : 'non observé', text: kHard >= 0 ? `roche saine et dure atteinte à ${at(kHard)} (${ROCK_INFO[h.rock[kHard]].name.toLowerCase()})` : 'aucune roche assez dure et saine dans ce forage' },
@@ -61,6 +66,23 @@ export function readHole(w: World, h: Hole): SystemReading {
       preservation: { state: kFault >= 0 ? 'probable' : 'prouvé', text: `${over * CELL_M} m de terrain à décaper avant la roche conforme${kShale >= 0 ? ` ; argilite à ${at(kShale)} (stérile, et calcaire marneux autour)` : ''}${kFault >= 0 ? ` ; zone de faille à ${at(kFault)} : roche fracturée, mauvaise résistance` : ''}` },
       vector: kFault >= 0 ? 'Tu es près d\'une faille : la roche y est broyée. Écarte-toi de la faille pour trouver une roche saine, surtout pour la pierre de taille.' : over > 2 ? 'Beaucoup de découverture : cherche un endroit où la roche saine affleure, sur un relief ou un versant.' : 'Roche saine près de la surface : bon site. Vérifie la distance à la ville dans l\'onglet Exploiter.',
       barrenCause: trapped ? null : 'hors système',
+    };
+  }
+  if (w.province.id === 'granite') {
+    const kGr = first(h, (k) => h.rock[k] === Rock.Granite);
+    const kGrs = first(h, (k) => h.rock[k] === Rock.Greisen);
+    const kPeg = first(h, (k) => h.rock[k] === Rock.Pegmatite);
+    const kEpi = first(h, (k) => h.rock[k] === Rock.Episyenite);
+    const kSkarn = first(h, (k) => h.rock[k] === Rock.Skarn);
+    const kFault = first(h, (k) => w.faultPlanes.some((f) => { const { s, along } = faultSigned(h.px[k], h.py[k], h.pz[k], f); return Math.abs(s) < 4 && Math.abs(along) < f.halfLen; }));
+    const hosts = [kGrs >= 0 ? `greisen à ${at(kGrs)}` : '', kPeg >= 0 ? `pegmatite à ${at(kPeg)}` : '', kEpi >= 0 ? `épisyénite à ${at(kEpi)}` : '', kSkarn >= 0 ? `skarn à ${at(kSkarn)}` : ''].filter(Boolean);
+    return {
+      source: { state: kGr >= 0 ? 'prouvé' : 'non observé', text: kGr >= 0 ? `granite traversé à ${at(kGr)} : source des pegmatites, du greisen et des fluides uranifères` : 'aucun granite dans ce forage' },
+      transport: { state: kFault >= 0 || hosts.length ? 'probable' : 'non observé', text: [kFault >= 0 ? `faille recoupée à ${at(kFault)}` : '', hosts.length ? `roches hôtes traversées : ${hosts.join(', ')}` : ''].filter(Boolean).join(' ; ') || 'ni faille ni roche hôte traversée' },
+      trap: { state: trapped ? 'prouvé' : hosts.length ? 'absent ici' : 'non observé', text: trapped ? trapText : hosts.length ? 'roches hôtes traversées, mais sans teneur suffisante ici' : 'pas de roche hôte, pas de piège' },
+      preservation: { state: 'prouvé', text: kEpi >= 0 ? 'épisyénite : granite décalcifié et poreux, souvent rougi par l\'hématite' : 'pas de particularité notable' },
+      vector: kEpi >= 0 ? 'Tu es dans une épisyénite. L\'uranium suit les failles tardives dans le granite : vérifie la radiométrie le long de cette faille.' : kGrs >= 0 ? 'Tu es dans le greisen, au toit de la coupole. L\'étain-tungstène y est le plus riche près des filons de quartz.' : kPeg >= 0 ? 'Tu es dans une pegmatite. Le lithium et le tantale sont zonés : un forage voisin peut être bien plus pauvre ou plus riche.' : kGr >= 0 ? 'Granite sain, sans greisen ni pegmatite ni faille proche : cherche le sommet de la coupole ou une faille tardive.' : 'Cherche une anomalie radiométrique, ou le contact du granite en géophysique et à l\'affleurement.',
+      barrenCause: trapped ? null : hosts.length ? 'système sans piège' : 'hors système',
     };
   }
   if (w.province.id === 'layered') {
@@ -88,7 +110,7 @@ export function readHole(w: World, h: Hole): SystemReading {
   const kInt = first(h, (k) => h.rock[k] === Rock.Granite || h.rock[k] === Rock.Porphyry);
   const zones = [Alt.Potassic, Alt.Phyllic, Alt.Propylitic, Alt.AdvArgillic].map((a) => ({ a, k: first(h, (k) => h.alt[k] === a) })).filter((z) => z.k >= 0);
   const has = (a: number) => zones.some((z) => z.a === a);
-  const kFault = first(h, (k) => w.faultPlanes.some((f) => Math.abs((h.px[k] - f.cx) * f.nx + (h.py[k] - f.cy) * f.ny + (h.pz[k] - f.cz) * f.nz) < 1.5 && Math.abs((h.px[k] - f.cx) * f.sx + (h.py[k] - f.cy) * f.sy) < f.halfLen));
+  const kFault = first(h, (k) => w.faultPlanes.some((f) => { const { s, along } = faultSigned(h.px[k], h.py[k], h.pz[k], f); return Math.abs(s) < 1.5 && Math.abs(along) < f.halfLen; }));
   const kSkarn = first(h, (k) => h.rock[k] === Rock.Skarn);
   const zoneTxt = zones.map((z) => `${ALT_INFO[z.a].name.toLowerCase()} à ${at(z.k)}`).join(', ');
   const source: SystemReading['source'] = kInt >= 0 ? { state: 'prouvé', text: `intrusion traversée à ${at(kInt)} (${ROCK_INFO[h.rock[kInt]].name.toLowerCase()})` }

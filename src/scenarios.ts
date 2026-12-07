@@ -186,7 +186,7 @@ export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[
 
 // ------------------------------------------------------------------ codes de classe
 
-const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
 const DL = ['F', 'N', 'D'];
 
 /** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */

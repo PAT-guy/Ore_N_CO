@@ -55,12 +55,16 @@ export interface World {
   /** failles du monde : direction, pendage, sens du pendage (vérité, montrée au débriefing) */
   structures: Structure[];
   /** plans de faille (vérité), pour noter les tracés du joueur */
-  faultPlanes: { cx: number; cy: number; cz: number; nx: number; ny: number; nz: number; sx: number; sy: number; halfLen: number }[];
+  faultPlanes: { cx: number; cy: number; cz: number; nx: number; ny: number; nz: number; sx: number; sy: number; halfLen: number; seed: number }[];
   /** orientation du litage en un point : direction, pendage et sens du pendage (degrés), ou null hors des roches litées */
   bedding: (x: number, y: number, z: number) => { strike: number; dip: number; dipDir: number } | null;
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
+
+/** Légère sinuosité d'une faille le long de sa strike (jogs), pour éviter une trace parfaitement rectiligne : à combiner avec la distance signée au plan. */
+export const faultWiggle = (seed: number, along: number) =>
+  2.2 * Math.sin(along / 50 + seed * 0.618) + 1.1 * Math.sin(along / 18 + seed * 1.303 + 2);
 
 /** Zones d'altération et d'oxydation, une par cellule. */
 export const Alt = { None: 0, Potassic: 1, Phyllic: 2, Propylitic: 3, AdvArgillic: 4, Oxidized: 5, Contaminated: 6 } as const;
@@ -111,7 +115,7 @@ function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noi
 }
 
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
-const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5]; // kimberlite tendre : petite dépression
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5, 0.95, 0.35]; // kimberlite tendre : petite dépression ; épisyénite poreuse : s'érode plus vite que le granite sain
 
 function surfaceHardness(w: World): Float32Array {
   const raw = new Float32Array(NX * NY);
@@ -205,7 +209,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
       cx: range(rng, 30, NX - 30), cy: range(rng, 30, NY - 30), cz: 40,
       nx: hx * Math.sin(dip), ny: hy * Math.sin(dip), nz: Math.cos(dip),
       sx, sy,
-      halfLen: range(rng, 45, 85),
+      halfLen: range(rng, 30, 60),
       throw: range(rng, prov.faults.throw[0], prov.faults.throw[1]) * (rng() < 0.85 ? 1 : -1),
       seed: Math.floor(rng() * 1e6),
     };
@@ -250,7 +254,9 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   // ---- 5. Hydrothermalisme et altération (grades) ----------------------
   history.push(
-    'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
+    prov.id === 'granite'
+      ? 'Minéralisation granitique : pegmatites à lithium et tantale, greisen et skarn à étain-tungstène au toit de la coupole, filons et épisyénites uranifères sur les failles tardives.'
+      : 'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
   );
 
   // ---- 6. Érosion : topographie ----------------------------------------
@@ -376,8 +382,8 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
         let minFaultDist = Infinity;
         let faultAu = 0;
         for (const f of faults) {
-          const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
           const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+          const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz - faultWiggle(f.seed, along);
           const taper = Math.max(0, 1 - (along / f.halfLen) ** 2);
           if (s > 0) zz += f.throw * taper;
           const ad = Math.abs(s);
@@ -415,9 +421,11 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
         const host = r;
         if (best && sdMin < 0) {
-          r = sdMin > -5 && z > best.top - 22 && prov.id !== 'gemmes' ? Rock.Porphyry : Rock.Granite;
+          r = sdMin > -5 && z > best.top - 22 && prov.id !== 'gemmes' && prov.id !== 'granite' ? Rock.Porphyry : Rock.Granite;
+          // greisen : auréole apicale de la coupole, quartz et muscovite, porteuse d'étain-tungstène
+          if (prov.id === 'granite' && sdMin > -6 && z > best.top - 10) r = Rock.Greisen;
         } else if (inDike) {
-          r = prov.id === 'gemmes' ? Rock.Pegmatite : Rock.Porphyry;
+          r = prov.id === 'gemmes' || prov.id === 'granite' ? Rock.Pegmatite : Rock.Porphyry;
         } else if (best && sdMin < aureole && host !== Rock.Iron) {
           if (host === Rock.Limestone) r = prov.id === 'gemmes' ? Rock.Limestone : Rock.Skarn;
           else if (sdMin < aureole * 0.7) r = Rock.Hornfels;
@@ -456,6 +464,29 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
               grade[3][i] = Math.round(255 * Math.min(0.98, 0.84 + 0.14 * n - 0.15 * marl));
             }
           }
+          alt[i] = Alt.None;
+          continue;
+        }
+        if (prov.id === 'granite') {
+          // lithium : pegmatites zonées, étain-tungstène : greisen apical et skarn à scheelite, uranium : filons et épisyénites le long des failles
+          const n = nMin.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
+          let li = 0, sn = 0, ta = 0;
+          if (r === Rock.Pegmatite) {
+            li = 0.35 + 0.55 * n;
+            ta = li * (0.45 + 0.4 * nMin.value(x * 0.2, y * 0.2, z * 0.2 + 70));
+          }
+          if (r === Rock.Greisen) sn = 0.55 + 0.4 * n;
+          if (best && sdMin > -14 && sdMin < 10) sn = Math.max(sn, 0.5 * Math.exp(-(((sdMin + 2) / 7) ** 2)) * n);
+          if (r === Rock.Skarn) sn = Math.max(sn, 0.5 * smoothstep(0.4, 0.7, n));
+          let u = 0;
+          if (faultAu > 0 && (r === Rock.Granite || r === Rock.Greisen)) {
+            r = Rock.Episyenite; rock[i] = r;
+            u = faultAu * (0.55 + 0.5 * nMin.value(x * 0.2, y * 0.2, z * 0.2 + 140));
+          }
+          grade[0][i] = Math.min(255, Math.round(li * 255));
+          grade[1][i] = Math.min(255, Math.round(sn * 255));
+          grade[2][i] = Math.min(255, Math.round(u * 255));
+          grade[3][i] = Math.min(255, Math.round(ta * 255));
           alt[i] = Alt.None;
           continue;
         }
@@ -547,8 +578,8 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
   const stratDepth = (x: number, y: number, z: number) => {
     let zz = z;
     for (const f of faults) {
-      const sd = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
       const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+      const sd = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz - faultWiggle(f.seed, along);
       if (sd > 0) zz += f.throw * Math.max(0, 1 - (along / f.halfLen) ** 2);
     }
     return S0 - (zz - fold(x, y) + 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5));
@@ -567,7 +598,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
     const dipDir = Math.round(azimuthOf(-gx, -gy));
     return { strike: (dipDir + 270) % 180, dip, dipDir };
   };
-  const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen }));
+  const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen, seed: f.seed }));
   return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, alt, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
 }
 

@@ -37,6 +37,8 @@ export interface Econ {
   forbidden: Uint8Array | null;
   /** coûts propres à la province (gemmes), sinon null */
   costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
+  /** province à minerai radioactif (uranium) : voir mine.ts, PERMIT.uranium */
+  uranium: boolean;
 }
 
 /** Distance minimale d'exclusion autour des habitations (cellules de 10 m) et le long de la rivière. */
@@ -71,6 +73,7 @@ export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
   const townKm = q ? Math.round(4 + 28 * mulberry32(seed * 53 + 11)()) : 0;
   return {
     costs: prov.costs ?? null,
+    uranium: prov.radioactive ?? false,
     quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm, village: villageFor(seed) } : null,
     forbidden: null,
     mult,

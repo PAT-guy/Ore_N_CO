@@ -20,6 +20,9 @@ export const MARKET: Record<string, MarketQuote> = {
   ni: { label: 'Nickel', real: '15 745 $/t', realPerUnit: 157.5, source: 'LME, cash (Westmetall)' },
   pge: { label: 'Platine / palladium', real: '1 307 / 878 $/oz', realPerUnit: 35.1, source: 'Daily Metal Price, moyenne des deux' },
   cr: { label: 'Chromite', real: 'non relevé', realPerUnit: null, source: 'pas de cours public fiable' },
+  li: { label: 'Lithium (carbonate Li2CO3)', real: 'environ 10 000 $/t', realPerUnit: null, source: 'ordre de grandeur, cours très volatil ; conversion en teneur minerai non établie ici' },
+  sn: { label: 'Étain + tungstène', real: 'étain environ 31 000 $/t, tungstène (APT) environ 310 $/mtu', realPerUnit: null, source: 'LME (étain) et Metal Bulletin (APT), ordre de grandeur' },
+  u: { label: 'Uranium (U3O8)', real: 'environ 85 $/lb', realPerUnit: null, source: 'indice spot UxC, ordre de grandeur' },
 };
 
 /** Prix du métal retenu par le jeu ($ par unité de teneur et par tonne), avant part payable et variation de cours. */

@@ -80,6 +80,8 @@ export interface Outcome {
 export const PERMIT = {
   mine: { years: 3, cost: 8e6, closurePerHa: 200_000, closureUg: 15e6 },
   quarry: { years: 2, cost: 0.6e6, closurePerHa: 20_000, closureUg: 1.5e6 },
+  /** mine d'uranium : sûreté radiologique, gestion et surveillance des résidus sur le très long terme. */
+  uranium: { years: 5, cost: 15e6, closurePerHa: 1_200_000, closureUg: 60e6 },
 };
 /** Carrière : au-delà de la zone interdite et jusqu'à 200 m de plus, nuisances (tirs, poussières, bruit) : surcoût et instruction plus longue. */
 export const NUISANCE_CELLS = 20, NUISANCE_OPEX = 0.15;
@@ -234,7 +236,7 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   // carrière : le marché local (rayon de livraison en camion) absorbe au plus QUARRY_MARKET_MT par an
   const capT = (est.econ.quarry ? Math.min(plan.capacity, QUARRY_MARKET_MT) : plan.capacity) * 1e6;
   const rows: YearRow[] = [];
-  const P = est.econ.quarry ? PERMIT.quarry : PERMIT.mine;
+  const P = est.econ.quarry ? PERMIT.quarry : est.econ.uranium ? PERMIT.uranium : PERMIT.mine;
   const v = est.econ.quarry?.village;
   const nearV = (b: number) => {
     if (!v) return false;
