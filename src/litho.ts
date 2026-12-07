@@ -19,7 +19,7 @@ export const M: Record<string, Motif> = {
 };
 
 /** Figuré de chaque roche du jeu, dans l'ordre de l'énumération Rock. */
-export const ROCK_MOTIF = ['aucun', 'galets', 'points', 'tirets', 'brique', 'v', 'ondes', 'croix', 'croix', 'xx', 'aucun', 'tirets', 'tirets', 'ronds', 'hachures', 'xx', 'points', 'aucun', 'breche', 'croix', 'brique'];
+export const ROCK_MOTIF = ['aucun', 'galets', 'points', 'tirets', 'brique', 'v', 'ondes', 'croix', 'croix', 'xx', 'aucun', 'tirets', 'tirets', 'ronds', 'hachures', 'xx', 'points', 'aucun', 'breche', 'croix', 'brique', 'ronds', 'breche'];
 
 const cache = new Map<string, HTMLCanvasElement>();
 /** Tuile 24 px : couleur de la roche + motif (withColor), ou motif seul sur fond transparent. */

@@ -111,7 +111,7 @@ function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noi
 }
 
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
-const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5]; // kimberlite tendre : petite dépression
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5, 0.95, 0.35]; // kimberlite tendre : petite dépression ; épisyénite poreuse : s'érode plus vite que le granite sain
 
 function surfaceHardness(w: World): Float32Array {
   const raw = new Float32Array(NX * NY);
@@ -250,7 +250,9 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
   // ---- 5. Hydrothermalisme et altération (grades) ----------------------
   history.push(
-    'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
+    prov.id === 'granite'
+      ? 'Minéralisation granitique : pegmatites à lithium et tantale, greisen et skarn à étain-tungstène au toit de la coupole, filons et épisyénites uranifères sur les failles tardives.'
+      : 'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
   );
 
   // ---- 6. Érosion : topographie ----------------------------------------
@@ -415,9 +417,11 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
 
         const host = r;
         if (best && sdMin < 0) {
-          r = sdMin > -5 && z > best.top - 22 && prov.id !== 'gemmes' ? Rock.Porphyry : Rock.Granite;
+          r = sdMin > -5 && z > best.top - 22 && prov.id !== 'gemmes' && prov.id !== 'granite' ? Rock.Porphyry : Rock.Granite;
+          // greisen : auréole apicale de la coupole, quartz et muscovite, porteuse d'étain-tungstène
+          if (prov.id === 'granite' && sdMin > -6 && z > best.top - 10) r = Rock.Greisen;
         } else if (inDike) {
-          r = prov.id === 'gemmes' ? Rock.Pegmatite : Rock.Porphyry;
+          r = prov.id === 'gemmes' || prov.id === 'granite' ? Rock.Pegmatite : Rock.Porphyry;
         } else if (best && sdMin < aureole && host !== Rock.Iron) {
           if (host === Rock.Limestone) r = prov.id === 'gemmes' ? Rock.Limestone : Rock.Skarn;
           else if (sdMin < aureole * 0.7) r = Rock.Hornfels;
@@ -456,6 +460,29 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
               grade[3][i] = Math.round(255 * Math.min(0.98, 0.84 + 0.14 * n - 0.15 * marl));
             }
           }
+          alt[i] = Alt.None;
+          continue;
+        }
+        if (prov.id === 'granite') {
+          // lithium : pegmatites zonées, étain-tungstène : greisen apical et skarn à scheelite, uranium : filons et épisyénites le long des failles
+          const n = nMin.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
+          let li = 0, sn = 0, ta = 0;
+          if (r === Rock.Pegmatite) {
+            li = 0.35 + 0.55 * n;
+            ta = li * (0.45 + 0.4 * nMin.value(x * 0.2, y * 0.2, z * 0.2 + 70));
+          }
+          if (r === Rock.Greisen) sn = 0.55 + 0.4 * n;
+          if (best && sdMin > -14 && sdMin < 10) sn = Math.max(sn, 0.5 * Math.exp(-(((sdMin + 2) / 7) ** 2)) * n);
+          if (r === Rock.Skarn) sn = Math.max(sn, 0.5 * smoothstep(0.4, 0.7, n));
+          let u = 0;
+          if (faultAu > 0 && (r === Rock.Granite || r === Rock.Greisen)) {
+            r = Rock.Episyenite; rock[i] = r;
+            u = faultAu * (0.55 + 0.5 * nMin.value(x * 0.2, y * 0.2, z * 0.2 + 140));
+          }
+          grade[0][i] = Math.min(255, Math.round(li * 255));
+          grade[1][i] = Math.min(255, Math.round(sn * 255));
+          grade[2][i] = Math.min(255, Math.round(u * 255));
+          grade[3][i] = Math.min(255, Math.round(ta * 255));
           alt[i] = Alt.None;
           continue;
         }

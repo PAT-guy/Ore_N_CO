@@ -25,6 +25,8 @@ const PROPS: [number, number, number][] = [
   [2.7, 0.35, 0.04], // kimberlite : magnétite et ilménite
   [2.6, 0, 0.01], // pegmatite
   [2.71, 0, 0.01], // marbre
+  [2.58, 0.01, 0.02], // greisen : quartz et muscovite, un peu de pyrite
+  [2.45, 0, 0.02], // épisyénite : granite décalcifié et poreux, albitisé
 ];
 void Rock;
 
@@ -109,7 +111,7 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
  * sédiments 1e-4 à 1e-3, andésite ~0,02, granite à magnétite ~0,005, skarn à magnétite ~0,05, formation ferrifère ~0,5,
  * péridotite serpentinisée ~0,05. Voir docs/CONSTANTES.md.
  */
-export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001];
+export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001, 0.0002, 0.0001];
 const G = 6.674e-11;
 const F_NT = 50000; // intensité du champ terrestre (nT)
 const INC = (60 * Math.PI) / 180; // inclinaison du champ (latitudes moyennes)
@@ -225,8 +227,25 @@ function compute(w: World, kind: SurveyKind): Float32Array {
     return b.map((v, i) => 3 + v * 38 + 1.2 * (noise.fbm((i % NX) / 2, Math.floor(i / NX) / 2, 4, 2) - 0.5));
   }
 
-  // géochimie des sols : le signal décroît vite avec la profondeur et s'affaiblit sous couverture alluviale
   const e = Number(kind[2]);
+  // radiométrie (province granitique, uranium) : contrairement à la géochimie des sols, le rayonnement gamma
+  // ne vient que de la roche exposée, sur quelques dizaines de centimètres ; tout recouvrement l'arrête presque totalement.
+  if (w.province.radioactive && e === 2) {
+    const col = new Float32Array(NX * NY);
+    for (let y = 0; y < NY; y++)
+      for (let x = 0; x < NX; x++) {
+        const c = y * NX + x;
+        const top = w.topZ[c];
+        const i = idx(x, y, top);
+        let s = w.grade[2][i] / 255;
+        if (w.rock[i] === Rock.Alluvium) s *= 0.08;
+        s *= 1 - 0.85 * (w.veg[c] / 255);
+        col[c] = s;
+      }
+    const b = gaussBlur(col, 1.2);
+    return b.map((v, i) => (12 + v * 900) * (0.85 + 0.3 * noise.value((i % NX) / 1.5, Math.floor(i / NX) / 1.5, 20 + e)));
+  }
+  // géochimie des sols : le signal décroît vite avec la profondeur et s'affaiblit sous couverture alluviale
   const col = new Float32Array(NX * NY);
   for (let y = 0; y < NY; y++)
     for (let x = 0; x < NX; x++) {
@@ -248,7 +267,8 @@ export function relabelSurveys(w: World) {
   [0, 1, 2].forEach((e) => {
     const d = SURVEYS.find((x) => x.kind === (`gc${e}` as SurveyKind));
     if (!d) return;
-    d.label = w.province.nugget ? `Minéraux indicateurs, ${w.province.commodities[e].name.toLowerCase()}` : `Géochimie des sols, ${w.province.commodities[e].name.toLowerCase()}`;
+    d.label = w.province.radioactive && e === 2 ? `Radiométrie (rayonnement gamma), ${w.province.commodities[e].name.toLowerCase()}`
+      : w.province.nugget ? `Minéraux indicateurs, ${w.province.commodities[e].name.toLowerCase()}` : `Géochimie des sols, ${w.province.commodities[e].name.toLowerCase()}`;
     d.unit = w.province.geochem.units[e];
   });
 }

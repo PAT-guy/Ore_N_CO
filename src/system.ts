@@ -63,6 +63,23 @@ export function readHole(w: World, h: Hole): SystemReading {
       barrenCause: trapped ? null : 'hors système',
     };
   }
+  if (w.province.id === 'granite') {
+    const kGr = first(h, (k) => h.rock[k] === Rock.Granite);
+    const kGrs = first(h, (k) => h.rock[k] === Rock.Greisen);
+    const kPeg = first(h, (k) => h.rock[k] === Rock.Pegmatite);
+    const kEpi = first(h, (k) => h.rock[k] === Rock.Episyenite);
+    const kSkarn = first(h, (k) => h.rock[k] === Rock.Skarn);
+    const kFault = first(h, (k) => w.faultPlanes.some((f) => Math.abs((h.px[k] - f.cx) * f.nx + (h.py[k] - f.cy) * f.ny + (h.pz[k] - f.cz) * f.nz) < 4 && Math.abs((h.px[k] - f.cx) * f.sx + (h.py[k] - f.cy) * f.sy) < f.halfLen));
+    const hosts = [kGrs >= 0 ? `greisen à ${at(kGrs)}` : '', kPeg >= 0 ? `pegmatite à ${at(kPeg)}` : '', kEpi >= 0 ? `épisyénite à ${at(kEpi)}` : '', kSkarn >= 0 ? `skarn à ${at(kSkarn)}` : ''].filter(Boolean);
+    return {
+      source: { state: kGr >= 0 ? 'prouvé' : 'non observé', text: kGr >= 0 ? `granite traversé à ${at(kGr)} : source des pegmatites, du greisen et des fluides uranifères` : 'aucun granite dans ce forage' },
+      transport: { state: kFault >= 0 || hosts.length ? 'probable' : 'non observé', text: [kFault >= 0 ? `faille recoupée à ${at(kFault)}` : '', hosts.length ? `roches hôtes traversées : ${hosts.join(', ')}` : ''].filter(Boolean).join(' ; ') || 'ni faille ni roche hôte traversée' },
+      trap: { state: trapped ? 'prouvé' : hosts.length ? 'absent ici' : 'non observé', text: trapped ? trapText : hosts.length ? 'roches hôtes traversées, mais sans teneur suffisante ici' : 'pas de roche hôte, pas de piège' },
+      preservation: { state: 'prouvé', text: kEpi >= 0 ? 'épisyénite : granite décalcifié et poreux, souvent rougi par l\'hématite' : 'pas de particularité notable' },
+      vector: kEpi >= 0 ? 'Tu es dans une épisyénite. L\'uranium suit les failles tardives dans le granite : vérifie la radiométrie le long de cette faille.' : kGrs >= 0 ? 'Tu es dans le greisen, au toit de la coupole. L\'étain-tungstène y est le plus riche près des filons de quartz.' : kPeg >= 0 ? 'Tu es dans une pegmatite. Le lithium et le tantale sont zonés : un forage voisin peut être bien plus pauvre ou plus riche.' : kGr >= 0 ? 'Granite sain, sans greisen ni pegmatite ni faille proche : cherche le sommet de la coupole ou une faille tardive.' : 'Cherche une anomalie radiométrique, ou le contact du granite en géophysique et à l\'affleurement.',
+      barrenCause: trapped ? null : hosts.length ? 'système sans piège' : 'hors système',
+    };
+  }
   if (w.province.id === 'layered') {
     const layered = new Set(w.province.strat.map((u) => u.rock));
     const kLay = first(h, (k) => layered.has(h.rock[k]));

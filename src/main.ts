@@ -338,11 +338,12 @@ function updateResources() {
 }
 
 const SURVEY_TERM: Record<string, string> = { mag: 'Magnétisme', grav: 'Gravimétrie', ip0: 'Polarisation provoquée', ip1: 'Polarisation provoquée', ip2: 'Polarisation provoquée', gc0: 'Géochimie des sols', gc1: 'Géochimie des sols', gc2: 'Géochimie des sols' };
+const termFor = (kind: string) => kind === 'gc2' && world.province.radioactive ? 'Radiométrie' : SURVEY_TERM[kind];
 
 function updateSurveyUi() {
   const def = SURVEYS.find((d) => d.kind === survey);
   $('surveyHelp').innerHTML = def
-    ? `<b>${def.label}</b> : ${GLOSSARY[SURVEY_TERM[def.kind]]}<br>${def.rate} ${cur()} par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
+    ? `<b>${def.label}</b> : ${GLOSSARY[termFor(def.kind)]}<br>${def.rate} ${cur()} par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
     : 'Choisis l\'outil « Lever », puis un levé dans la barre console en bas. Les levés sont des indices, jamais des preuves.';
   const bought = [...surveyData.keys()].map((k) => SURVEYS.find((d) => d.kind === k)!.label);
   $('surveyInfo').innerHTML = bought.length ? `Levés achetés : ${bought.join(', ')}.` : '';
