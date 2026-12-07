@@ -1,4 +1,4 @@
-import { NX, NY, NZ, idx, type World } from './geology/engine';
+import { NX, NY, NZ, idx, faultWiggle, type World } from './geology/engine';
 import { Rock } from './geology/rocks';
 
 export interface Pt { x: number; y: number }
@@ -50,8 +50,8 @@ export function trueFaultCells(w: World, which?: number): (x: number, y: number)
   return (x, y) => w.faultPlanes.some((f, i) => {
     if (which !== undefined && i !== which) return false;
     const z = w.topZ[y * NX + x];
-    const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
     const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+    const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz - faultWiggle(f.seed, along);
     return Math.abs(s) <= 0.8 && Math.abs(along) < f.halfLen;
   });
 }

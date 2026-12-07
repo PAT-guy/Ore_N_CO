@@ -395,9 +395,10 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     hist.className = 'hint';
     hist.innerHTML = '<b>Histoire géologique de ce monde</b><br>' + inp.world.history.join('<br>');
     body.appendChild(hist);
+    const present = new Set(inp.world.rock);
     const leg = document.createElement('div');
     leg.className = 'hint';
-    leg.innerHTML = ROCK_INFO.slice(1).map((r) => `<span style="margin-right:10px"><i style="display:inline-block;width:10px;height:10px;background:rgb(${r.color.join(',')})"></i> ${r.name}</span>`).join('');
+    leg.innerHTML = ROCK_INFO.slice(1).map((r, i) => [r, i + 1] as const).filter(([, i]) => present.has(i)).map(([r]) => `<span style="margin-right:10px;white-space:nowrap"><i style="display:inline-block;width:10px;height:10px;background:rgb(${r.color.join(',')})"></i> ${r.name}</span>`).join('');
     body.appendChild(leg);
   }
 

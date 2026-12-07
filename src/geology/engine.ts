@@ -55,12 +55,16 @@ export interface World {
   /** failles du monde : direction, pendage, sens du pendage (vérité, montrée au débriefing) */
   structures: Structure[];
   /** plans de faille (vérité), pour noter les tracés du joueur */
-  faultPlanes: { cx: number; cy: number; cz: number; nx: number; ny: number; nz: number; sx: number; sy: number; halfLen: number }[];
+  faultPlanes: { cx: number; cy: number; cz: number; nx: number; ny: number; nz: number; sx: number; sy: number; halfLen: number; seed: number }[];
   /** orientation du litage en un point : direction, pendage et sens du pendage (degrés), ou null hors des roches litées */
   bedding: (x: number, y: number, z: number) => { strike: number; dip: number; dipDir: number } | null;
 }
 
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
+
+/** Légère sinuosité d'une faille le long de sa strike (jogs), pour éviter une trace parfaitement rectiligne : à combiner avec la distance signée au plan. */
+export const faultWiggle = (seed: number, along: number) =>
+  2.2 * Math.sin(along / 50 + seed * 0.618) + 1.1 * Math.sin(along / 18 + seed * 1.303 + 2);
 
 /** Zones d'altération et d'oxydation, une par cellule. */
 export const Alt = { None: 0, Potassic: 1, Phyllic: 2, Propylitic: 3, AdvArgillic: 4, Oxidized: 5, Contaminated: 6 } as const;
@@ -205,7 +209,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
       cx: range(rng, 30, NX - 30), cy: range(rng, 30, NY - 30), cz: 40,
       nx: hx * Math.sin(dip), ny: hy * Math.sin(dip), nz: Math.cos(dip),
       sx, sy,
-      halfLen: range(rng, 45, 85),
+      halfLen: range(rng, 30, 60),
       throw: range(rng, prov.faults.throw[0], prov.faults.throw[1]) * (rng() < 0.85 ? 1 : -1),
       seed: Math.floor(rng() * 1e6),
     };
@@ -378,8 +382,8 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
         let minFaultDist = Infinity;
         let faultAu = 0;
         for (const f of faults) {
-          const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
           const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+          const s = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz - faultWiggle(f.seed, along);
           const taper = Math.max(0, 1 - (along / f.halfLen) ** 2);
           if (s > 0) zz += f.throw * taper;
           const ad = Math.abs(s);
@@ -574,8 +578,8 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
   const stratDepth = (x: number, y: number, z: number) => {
     let zz = z;
     for (const f of faults) {
-      const sd = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz;
       const along = (x - f.cx) * f.sx + (y - f.cy) * f.sy;
+      const sd = (x - f.cx) * f.nx + (y - f.cy) * f.ny + (z - f.cz) * f.nz - faultWiggle(f.seed, along);
       if (sd > 0) zz += f.throw * Math.max(0, 1 - (along / f.halfLen) ** 2);
     }
     return S0 - (zz - fold(x, y) + 2 * (nWarp.value(x / 30, y / 30, 5) - 0.5));
@@ -594,7 +598,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
     const dipDir = Math.round(azimuthOf(-gx, -gy));
     return { strike: (dipDir + 270) % 180, dip, dipDir };
   };
-  const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen }));
+  const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen, seed: f.seed }));
   return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, alt, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
 }
 
