@@ -1288,6 +1288,7 @@ function renderScores() {
 
 // ------------------------------------------------------------------ nouvelle partie, glossaire, options
 
+$<HTMLInputElement>('seed').value = String(randomSeed());
 $('newGameBtn').onclick = () => { $('newGame').style.display = ''; };
 $('ngClose').onclick = () => { $('newGame').style.display = 'none'; };
 $('regen').onclick = () => {
