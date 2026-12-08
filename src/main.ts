@@ -538,19 +538,51 @@ function drawTraces(view: 'map' | 'sec') {
   ctx.lineWidth = 1;
 }
 
-/** Symbole de carte géologique : trait de direction, tiret vers le pendage, valeur du pendage. */
+/** Halo lisible pour un texte sur fond quelconque : contour blanc épais puis remplissage noir. */
+function haloText(text: string, x: number, y: number) {
+  ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(text, x, y);
+  ctx.fillStyle = '#111'; ctx.fillText(text, x, y);
+}
+
+/**
+ * Symbole de carte géologique, convention standard (Compton, FGDC) :
+ * - pendage nul (< 2°) : cercle avec point central, aucune direction n'a de sens.
+ * - pendage fort (> 85°) : trait de direction avec un tiret de part et d'autre (vertical).
+ * - cas général : trait de direction, un seul tiret plus court vers le pendage, valeur à son extrémité.
+ * Un point plein marque l'endroit exact de la mesure dans tous les cas.
+ */
 function drawMeasures() {
+  const L = 3.2 * S;
+  ctx.font = 'bold 11px Inter, system-ui'; ctx.textBaseline = 'middle';
   for (const m of measures) {
     const cx = (m.x + 0.5) * S, cy = (m.y + 0.5) * S;
+    if (m.dip < 2) {
+      ctx.strokeStyle = '#111'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(cx, cy, L * 0.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, L * 0.3, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(cx, cy, 1.6, 0, Math.PI * 2); ctx.fill();
+      continue;
+    }
     const a = (m.strike * Math.PI) / 180, d = (m.dipDir * Math.PI) / 180;
-    const L = 3.2 * S;
-    ctx.strokeStyle = '#111'; ctx.lineWidth = 4;
-    const line = () => { ctx.beginPath(); ctx.moveTo(cx - Math.sin(a) * L, cy + Math.cos(a) * L); ctx.lineTo(cx + Math.sin(a) * L, cy - Math.cos(a) * L); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(d) * L * 0.5, cy - Math.cos(d) * L * 0.5); ctx.stroke(); };
-    line(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; line();
-    ctx.font = 'bold 11px Inter, system-ui'; ctx.fillStyle = '#111'; ctx.fillText(String(m.dip), cx + Math.sin(d) * L * 0.9 - 6 + 1, cy - Math.cos(d) * L * 0.9 + 4 + 1);
-    ctx.fillStyle = '#fff'; ctx.fillText(String(m.dip), cx + Math.sin(d) * L * 0.9 - 6, cy - Math.cos(d) * L * 0.9 + 4);
+    const vertical = m.dip > 85;
+    const tick = vertical ? L * 0.4 : L * 0.42;
+    const line = () => {
+      ctx.beginPath();
+      ctx.moveTo(cx - Math.sin(a) * L, cy + Math.cos(a) * L);
+      ctx.lineTo(cx + Math.sin(a) * L, cy - Math.cos(a) * L);
+      ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(d) * tick, cy - Math.cos(d) * tick);
+      if (vertical) { ctx.moveTo(cx, cy); ctx.lineTo(cx - Math.sin(d) * tick, cy + Math.cos(d) * tick); }
+      ctx.stroke();
+    };
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.4; line();
+    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6; line();
+    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(cx, cy, 1.6, 0, Math.PI * 2); ctx.fill();
+    const label = vertical ? '90' : String(m.dip);
+    const lx = cx + Math.sin(d) * (tick + 9), ly = cy - Math.cos(d) * (tick + 9);
+    ctx.textAlign = Math.sin(d) >= 0 ? 'left' : 'right';
+    haloText(label, lx, ly);
   }
-  ctx.lineWidth = 1;
+  ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
 }
 
 function finishTrace() {
