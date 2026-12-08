@@ -17,6 +17,9 @@ export interface ScenarioState {
   closed: boolean;
   note: number | null;
   interp: () => InterpScore;
+  /** outils et onglets déjà utilisés dans la partie en cours */
+  toolsUsed: number;
+  tabsUsed: number;
 }
 
 export interface Scenario {
@@ -164,6 +167,33 @@ export const ATELIERS: Scenario[] = [
     goal: 'Lancer une mine avec une VAN réelle positive.',
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : concevoir, puis lancer' }),
     endOnSuccess: false,
+  },
+  {
+    id: 'a6', kind: 'atelier', title: 'Repérer les commandes', skill: 'Se servir de l\'interface sans aide',
+    intro: "Une carte déjà explorée, sans enjeu de budget. Avant de jouer une vraie partie seul, utilise au moins une fois chacun des 5 outils de la barre du bas (Inspecter, Forer, Lever, Mesurer, Tracer) et chacun des 4 onglets de droite (Explorer, Estimer, Exploiter, Monde). Regarde où chaque commande se trouve et ce qu'elle affiche : c'est tout ce qu'il faut pour être autonome sur n'importe quelle autre partie ensuite.",
+    seed: 9, province: 'arc', ctx: 'plaine', diff: 0, freeDrill: true,
+    goal: 'Utiliser les 5 outils et les 4 onglets au moins une fois chacun.',
+    progress: (s) => ({
+      value: Math.min(1, s.toolsUsed / 5) * 0.5 + Math.min(1, s.tabsUsed / 4) * 0.5,
+      label: `${Math.min(5, s.toolsUsed)} / 5 outils · ${Math.min(4, s.tabsUsed)} / 4 onglets`,
+    }),
+    endOnSuccess: true,
+  },
+  {
+    id: 'a7', kind: 'atelier', title: 'Roche et ressource', skill: 'Associer chaque roche au type de ressource qu\'elle porte',
+    intro: "Ici, 4 ressources différentes sont portées par 4 roches bien distinctes : le cuivre dans le porphyre, l'or sur les failles, le zinc et le plomb dans le skarn, le fer dans la formation ferrifère. Avant chaque forage gratuit, prédis la roche ET la minéralisation : le but n'est pas de deviner juste une fois, mais de reconnaître la règle (quelle roche porte quelle ressource) pour t'en servir seul sur une autre carte.",
+    seed: 15, province: 'mixte', diff: 0, freeDrill: true,
+    goal: 'Faire 6 prédictions avec au moins 60 % de roches justes et 50 % de minéralisations justes.',
+    progress: (s) => {
+      const n = Math.min(1, s.preds.n / 6);
+      const acc = (s.preds.rockRate ?? 0) >= 0.6 && (s.preds.mineralRate ?? 0) >= 0.5 ? 1 : 0.5;
+      return {
+        value: s.preds.n >= 6 ? acc : n * 0.5,
+        label: `${s.preds.n} / 6 prédictions · roches justes ${Math.round(100 * (s.preds.rockRate ?? 0))} % · minéralisations justes ${Math.round(100 * (s.preds.mineralRate ?? 0))} %`,
+      };
+    },
+    endOnSuccess: true,
+    failed: (s) => s.preds.n >= 6 && !((s.preds.rockRate ?? 0) >= 0.6 && (s.preds.mineralRate ?? 0) >= 0.5),
   },
 ];
 

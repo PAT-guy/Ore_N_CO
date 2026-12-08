@@ -87,6 +87,9 @@ let purchases: SavedSurvey[] = [];
 let restoring = false;
 let preds = new Map<number, Prediction>();
 const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
+/** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
+const usedTools = new Set<Tool>();
+const usedTabs = new Set<Tab>();
 const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
 
 const cur = () => (typeof world !== 'undefined' && world?.province.currency) || '$';
@@ -147,6 +150,7 @@ function updateSlider() {
 // ------------------------------------------------------------------ outils et onglets
 
 function setTool(t: Tool) {
+  usedTools.add(t);
   tool = t;
   pendingDrill = null;
   $('plan').style.display = 'none';
@@ -169,6 +173,7 @@ function setTool(t: Tool) {
 const TAB_TITLES: Record<Tab, string> = { explore: 'Explorer', estimate: 'Estimer', exploit: 'Exploiter', world: 'Monde' };
 let curTab: Tab = 'explore';
 function setTab(t: Tab, open = true) {
+  usedTabs.add(t);
   curTab = t;
   $('flyTitle').textContent = TAB_TITLES[t];
   if (open) $('side').classList.remove('closed');
@@ -843,6 +848,7 @@ function scenarioState() {
     preds: predictionStats(holes, preds), indicatedTonnes: () => summarize(currentEstimate()).indicated.tonnes,
     closed, note: closed ? finalScore().note : null,
     interp: () => scoreInterp(world, traces, measures),
+    toolsUsed: usedTools.size, tabsUsed: usedTabs.size,
   };
 }
 
@@ -991,6 +997,8 @@ function newWorld(seed: number) {
   measures = [];
   curTrace = null;
   preds = new Map();
+  usedTools.clear();
+  usedTabs.clear();
   $('plan').style.display = 'none';
   selected = -1;
   budget = START_BUDGET;
@@ -1157,6 +1165,7 @@ document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => (b.o
   const t = b.dataset.tab as Tab;
   if (t === curTab && !$('side').classList.contains('closed')) $('flyClose').click();
   else setTab(t);
+  renderGuide();
 }));
 for (const id of ['holeLen', 'plunge', 'azimuth']) $<HTMLSelectElement>(id).onchange = () => { syncPills(); if (pendingDrill) showPendingDrill(pendingDrill); drawOverlays(); };
 const pickSelect = (id: string, v: string) => { const el = $<HTMLSelectElement>(id); el.value = v; el.dispatchEvent(new Event('change')); };
