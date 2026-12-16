@@ -25,13 +25,13 @@
     <div id="stage">
       <section id="mapArea">
         <div id="mapWrap">
-          <canvas id="map" width="640" height="640"></canvas>
+          <canvas id="map" width="640" height="640" tabindex="0" aria-label="Carte géologique. Flèches pour déplacer le curseur, Entrée pour utiliser l’outil actif."></canvas>
           <div id="pending" class="pop" style="display:none"></div>
           <div id="mapGrip" title="Glisser pour agrandir ou réduire la carte (double-clic : taille par défaut)" aria-label="Redimensionner la carte"></div>
         </div>
         <div id="coords" class="chip"></div>
         <div id="viewCtl" class="chip">
-          <label>Vue <select id="view"></select></label>
+          <button id="mapMinus" aria-label="Réduire la carte">−</button><button id="mapPlus" aria-label="Agrandir la carte">+</button><label>Vue <select id="view"></select></label>
           <label id="posWrap"><input id="pos" type="range" min="0" max="71" value="40" /><span id="posLabel"></span></label>
           <label id="ovWrap">Teneurs <select id="overlay"></select></label>
         </div>
@@ -44,12 +44,12 @@
           <div id="plan" class="card" style="display:none"></div>
           <div id="core" class="card" style="display:none">
             <div class="pophead"><h2 id="coreTitle" style="margin:0"></h2><button id="coreClose" title="Fermer">×</button></div>
-            <div class="hint" id="coreSub"></div><div id="coreStrip"></div><div id="coreText"></div>
+            <div class="hint" id="coreSub"></div><div id="coreStrip"></div><div id="coreText"></div><div id="fieldAdvice"></div>
           </div>
           <div class="card">
             <h2>Levés</h2>
             <div id="surveyHelp" class="hint"></div>
-            <div id="surveyInfo" class="hint"></div>
+            <div id="surveyInfo" class="hint"></div><label id="surveyCompareRow" class="row" hidden>Comparer un levé <select id="surveyCompare"></select></label>
           </div>
           <div class="card">
             <h2>Interprétation</h2>
@@ -59,11 +59,23 @@
             <h2>Forages</h2>
             <div id="holes"></div>
           </div>
+          <details class="card" id="fieldNotebook">
+            <summary>Carnet de terrain</summary>
+            <p class="hint" id="fieldPosition">Inspecte un point sur la carte ou sélectionne un forage.</p>
+            <form id="fieldForm">
+              <label>Nom de la cible <input id="fieldTitle" maxlength="60" required /></label>
+              <label>Hypothèse <textarea id="fieldNote" rows="2" maxlength="500"></textarea></label>
+              <div class="row"><button id="fieldSave" disabled>Enregistrer la note</button><button type="button" id="fieldRemove" hidden>Supprimer cette note</button></div>
+            </form>
+            <p class="hint" id="fieldStatus" role="status"></p><div id="fieldList"></div>
+          </details>
         </div>
         <div class="tab" id="tab-estimate">
           <div class="card">
             <h2>Ressources</h2>
             <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button><button id="showVolume">Volume 3D</button></div><label class="row"><input id="showUncertainty" type="checkbox" /> Afficher l’incertitude</label><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
+            <label class="row">Forage repère <select id="referenceHole"></select></label>
+            <div id="uncertaintyHelp" class="hint" hidden>La variance de krigeage indique à quel point les échantillons contraignent l’estimation. Les blocs gris sont sans estimation. Les blocs orange restent très incertains.</div>
             <div id="estimateStatus" class="hint" role="status"></div>
             <div id="resources"></div>
           </div>
@@ -80,6 +92,17 @@
             <div class="row adv"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
             <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
             <div id="forecast" class="hint"></div>
+            <p id="decisionHelp" class="hint"></p>
+            <details id="planComparison" class="card">
+              <summary>Comparer deux plans</summary>
+              <div class="row"><button id="pinPlan">Mémoriser ce plan</button><button id="clearPlan" hidden>Effacer la comparaison</button></div>
+              <div id="planTable" class="hint">Mémorise le plan actuel puis change un réglage.</div>
+            </details>
+            <details id="productionReview" class="card">
+              <summary>Calendrier et sensibilité aux cours</summary>
+              <label>Écart de cours <input id="priceStress" type="range" min="-30" max="30" step="5" value="0" /></label>
+              <div id="productionReviewText" class="hint"></div>
+            </details>
             <p id="careerOffer" class="hint" hidden></p><div class="row"><button id="sellProject" hidden>Vendre la concession</button><button id="launch" class="primary">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
             <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
             <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
@@ -197,7 +220,7 @@
       <div class="sheetwrap"><nav id="sheetList"></nav><div id="sheetBody"></div></div></div>
   </dialog>
 
-  <dialog id="debrief" class="native-modal" aria-labelledby="debriefTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="debriefTitle">Débriefing</h2><button id="dclose" autofocus>Fermer</button></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></dialog>
+  <dialog id="debrief" class="native-modal" aria-labelledby="debriefTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="debriefTitle">Débriefing</h2><div class="row"><button id="exportDebrief">Exporter le bilan</button><button id="dclose" autofocus>Fermer</button></div></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

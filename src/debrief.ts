@@ -258,6 +258,19 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
   const hero = document.createElement('div');
   hero.className = 'dhero';
   hero.innerHTML = `<div class="dsub">Graine ${inp.world.seed.toLocaleString('fr-FR')} · ${inp.world.province.label} · ${inp.world.env.label}</div>${inp.note !== undefined ? `<div class="dnote">Note finale : <b>${inp.note.toFixed(1)} / 20</b></div>` : ''}`;
+  const decision = inp.sold ? 'Vente de la concession' : inp.played ? 'Exploitation du gisement' : 'Abandon du projet';
+  const changes = a.waterfall?.slice(1).map((entry, i) => ({ label: entry.label, delta: entry.npv - a.waterfall![i].npv })) ?? [];
+  const mainChange = changes.reduce<(typeof changes)[number] | null>((largest, item) =>
+    !largest || Math.abs(item.delta) > Math.abs(largest.delta) ? item : largest, null);
+  const takeaway = !inp.holes.length
+    ? 'Lors d’une prochaine partie, vérifie au moins une cible par forage avant de décider.'
+    : a.tonnes[3] > a.tonnes[2]
+      ? 'Lors d’une prochaine partie, compare les indices autour des zones peu forées pour vérifier si la minéralisation se prolonge.'
+      : 'Lors d’une prochaine partie, vérifie les limites du minerai avec un forage ciblé avant d’engager l’investissement.';
+  const tested = inp.preds?.accuracy != null
+    ? `${Math.round(100 * inp.preds.accuracy)} % de justesse sur les prédictions faites avant forage.`
+    : `${inp.holes.length} forage(s) pour vérifier tes hypothèses de terrain.`;
+  hero.innerHTML += `<div class="dsec"><h2>L’essentiel</h2><p><b>${decision}</b> · ${tested}</p>${mainChange ? `<p>Plus grand écart dans la simulation · ${mainChange.label} (${mainChange.delta >= 0 ? '+' : ''}${mm(mainChange.delta)}).</p>` : ''}<p>${takeaway}</p></div>`;
   root.appendChild(hero);
 
   // prévision contre réalité : modèle estimé et modèle vrai côte à côte

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CAREER_CAPITAL, careerConcession, careerProceeds, settleConcession, type Career } from '../src/career';
+import { CAREER_CAPITAL, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, settleConcession, type Career } from '../src/career';
 
 const newCareer = (): Career => ({ seed: 42, cash: CAREER_CAPITAL, results: [], active: null });
 
@@ -20,4 +20,18 @@ describe('carrière', () => {
     expect(settleConcession(newCareer(), 'mine', 1_000_000, -10_000_000).cash).toBe(1_000_000);
     expect(settleConcession(newCareer(), 'abandon', 1_000_000, 700_000_000).cash).toBe(1_000_000);
   });
+
+  it('conserve les anciennes carrières et facture une offre payante une seule fois', () => {
+    const initial = newCareer();
+    expect(parseCareer(JSON.stringify(initial))).toEqual(initial);
+    const offer = careerOffers(initial)[1];
+    const accepted = acceptConcession(initial, offer.option)!;
+    expect(accepted.cash).toBe(CAREER_CAPITAL - offer.fee);
+    expect(careerConcession(accepted)).toEqual(offer);
+    const result = settleConcession(accepted, 'abandon', accepted.cash - 50_000, 0);
+    expect(result.results[0]).toEqual({ decision: 'abandon', spent: 50_000, proceeds: 0, fee: offer.fee });
+    expect(result.cash).toBe(CAREER_CAPITAL - offer.fee - 50_000);
+    expect(acceptConcession({ ...initial, cash: 300_000 }, offer.option)).toBeNull();
+  });
+
 });

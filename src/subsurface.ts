@@ -6,7 +6,7 @@ import { blockColor } from './render';
 type Point = [number, number, number];
 
 /** Projection orthographique des blocs estimés et des trajectoires connues. */
-export function drawSubsurface(canvas: HTMLCanvasElement, world: World, model: BlockModel, holes: Hole[], azimuth: number, elevation: number, ceiling: number) {
+export function drawSubsurface(canvas: HTMLCanvasElement, world: World, model: BlockModel, holes: Hole[], azimuth: number, elevation: number, ceiling: number, selectedHole = -1) {
   const ctx = canvas.getContext('2d')!;
   const scale = Math.min(canvas.width / 245, canvas.height / 220);
   const a = azimuth * Math.PI / 180, e = elevation * Math.PI / 180;
@@ -71,14 +71,19 @@ export function drawSubsurface(canvas: HTMLCanvasElement, world: World, model: B
     ctx.fill();
     ctx.stroke();
   }
-  ctx.strokeStyle = '#f6d575';
-  ctx.fillStyle = '#f6d575';
   for (const h of holes) {
+    ctx.strokeStyle = ctx.fillStyle = h.id === selectedHole ? '#fff' : '#f6d575';
+    ctx.lineWidth = h.id === selectedHole ? 2 : 1;
     if (!h.px.length) continue;
     path(h.px.map((x, i): Point => [x, h.py[i], h.pz[i]]));
     ctx.stroke();
     const [x, y] = project([h.px[0], h.py[0], h.pz[0]]);
     ctx.fillRect(x - 2, y - 2, 4, 4);
+    if (h.id === selectedHole) {
+      ctx.font = 'bold 14px system-ui';
+      ctx.fillText(`F${h.id}`, x + 7, y - 5);
+    }
   }
+  ctx.lineWidth = 1;
   return count;
 }

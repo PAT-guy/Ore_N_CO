@@ -123,7 +123,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
       const p = row * NX + x;
       if (z > w.topZ[y * NX + x]) { put(p, [24, 31, 44]); continue; }
       const b = bidx(Math.floor(x / BX), Math.floor(y / BY), Math.floor(z / BZ));
-      const color = model.relVar[b] >= 1 ? [83, 91, 107] as [number, number, number] : uncertaintyColor(model.relVar[b]);
+      const color: [number, number, number] = model.hasEstimate[b] ? uncertaintyColor(model.relVar[b]) : [83, 91, 107];
       put(p, color, x % BX === 0 || (section ? z % BZ === 0 : y % BY === 0) ? 0.82 : 1);
     }
   } else if (o.mode === 'blocks' && o.blocks) {

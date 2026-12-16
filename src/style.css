@@ -346,7 +346,7 @@ body.lvl-decouverte .adv { display: none !important; }
 #sideGrip::after { content: ''; position: absolute; left: 3px; top: 50%; width: 4px; height: 44px; margin-top: -22px; border-radius: 2px; background: repeating-linear-gradient(0deg, #8a93a3 0 3px, transparent 3px 6px); }
 #sideGrip:hover, #sideGrip.on { background: #232a36; }
 #sideGrip:has(+ #side.closed) { display: none; }
-@media (max-width: 900px) { #sideGrip, #mapGrip { display: none; } #map { max-width: 100%; width: 100% !important; } #mapWrap { width: 100%; } }
+@media (max-width: 900px) { #sideGrip, #mapGrip { display: none; } #map { max-width: none; } }
 
 #volume {
   width: min(840px, calc(100% - 24px));
@@ -360,3 +360,17 @@ body.lvl-decouverte .adv { display: none !important; }
 #volumeCanvas { display: block; width: 100%; height: auto; background: #101621; border-radius: 8px; }
 .volume-controls { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
 .volume-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+
+[hidden] { display: none !important; }
+#fieldForm label { display: grid; gap: 4px; margin: 8px 0; }
+#fieldNote { width: 100%; color: var(--text); background: var(--bg); border: 1px solid var(--line2); border-radius: 6px; padding: 6px; font: inherit; }
+#fieldList { display: grid; gap: 4px; }
+#fieldList button { text-align: left; }
+#viewCtl > button { padding: 3px 8px; }
+.compare-scroll { overflow: auto; }
+.plan-compare { width: 100%; border-collapse: collapse; }
+.plan-compare th, .plan-compare td { border-bottom: 1px solid var(--line2); padding: 5px 4px; text-align: start; }
+@media (max-width: 900px) {
+  #mapWrap { max-width: none; width: fit-content; align-self: safe center; }
+}
+#map:focus-visible { outline: 2px solid #ffcf78; outline-offset: 3px; }

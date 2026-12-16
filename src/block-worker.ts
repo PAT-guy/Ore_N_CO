@@ -9,7 +9,7 @@ export interface EstimateRequest {
 self.addEventListener('message', (event: MessageEvent<EstimateRequest>) => {
   const { terrain, holes } = event.data;
   const model = estimateModel(terrain, holes);
-  const arrays = [...model.grade, model.tonnes, model.depthM, model.cat, model.relVar];
+  const arrays = [...model.grade, model.tonnes, model.depthM, model.cat, model.relVar, model.hasEstimate];
   if (model.econ.forbidden) arrays.push(model.econ.forbidden);
   self.postMessage(model, { transfer: arrays.map((array) => array.buffer) });
 });

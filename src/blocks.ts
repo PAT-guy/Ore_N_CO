@@ -104,6 +104,8 @@ export interface BlockModel {
   cat: Uint8Array;
   /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
   relVar: Float32Array;
+  /** 1 si le krigeage a calculé une variance pour ce bloc. */
+  hasEstimate: Uint8Array;
   /** variogramme de la teneur composite, utilisé pour la classification */
   variogram?: Variogram;
   /** variogrammes par substance (cuivre, or, plomb + zinc, fer) */
@@ -130,6 +132,7 @@ const emptyModel = (w: EstimateTerrain): BlockModel => ({
   depthM: new Float32Array(NBX * NBY * NBZ),
   cat: new Uint8Array(NBX * NBY * NBZ),
   relVar: new Float32Array(NBX * NBY * NBZ).fill(1),
+  hasEstimate: new Uint8Array(NBX * NBY * NBZ),
 });
 
 function geometry(w: Pick<World, 'topZ'>, m: BlockModel) {
@@ -511,6 +514,7 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
         const variance = comp.variance;
         const rel = Math.max(0, Math.min(1, variance / (sill || 1)));
         m.relVar[b] = rel;
+        m.hasEstimate[b] = 1;
         m.cat[b] = perHole.size >= 2 && rel < 0.5 ? CAT_INDICATED : rel < 0.9 ? CAT_INFERRED : CAT_NONE;
       }
   return m;

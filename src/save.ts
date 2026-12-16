@@ -1,3 +1,4 @@
+import type { FieldNote } from './field-notes';
 import type { ContextId } from './geology/environment';
 import type { ProvinceId } from './geology/province';
 import type { World } from './geology/engine';
@@ -34,6 +35,8 @@ export interface SaveData {
   measures: Measure[];
   plan: Plan;
   designing: boolean;
+  notes?: FieldNote[];
+  comparison?: Plan;
 }
 
 /** Empreinte courte du monde (relief et roches de surface), stable pour une même version du moteur. */

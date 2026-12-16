@@ -300,6 +300,12 @@ export function forecast(est: BlockModel, plan: Plan): Outcome {
   return simulate(est, est, plan, design(est, plan), undefined, nominalRisk(plan.method));
 }
 
+/** Sensibilité des flux à un autre niveau de cours, avec les mêmes blocs et le même plan. */
+export function forecastAtPrices(est: BlockModel, plan: Plan, factor: number): Outcome {
+  const path = COMMODITIES.map(() => Array<number>(MAX_YEARS + 1).fill(factor));
+  return simulate(est, est, plan, design(est, plan), path, nominalRisk(plan.method));
+}
+
 /** Scénario prudent : dilution x1,5, récupération -3 points, coûts +10 %, capex +25 %, cours constants. */
 export function prudent(est: BlockModel, plan: Plan): Outcome {
   const n = nominalRisk(plan.method);

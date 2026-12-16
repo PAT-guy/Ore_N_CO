@@ -1,5 +1,6 @@
+import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
-import { CAREER_CAPITAL, CAREER_MINIMUM, careerConcession, careerProceeds, readCareer, settleConcession, writeCareer, type Decision } from './career';
+import { CAREER_CAPITAL, CAREER_MINIMUM, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, readCareer, settleConcession, writeCareer, type Decision } from './career';
 import { drawSubsurface } from './subsurface';
 import { mulberry32 } from './rng';
 import { marketHtml } from './market';
@@ -14,8 +15,8 @@ import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLaye
 import { BZ, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
-import { forecast, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
-import type { ProvinceId } from './geology/province';
+import { design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
+import { PROVINCES, type ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, BULK_COST, bulkSample, drillHole, holeCost, previewTrace, type Hole } from './drill';
 import { GLOSSARY, T, glossaryHtml } from './glossary';
@@ -42,6 +43,9 @@ let world: World;
 let shade: Float32Array;
 let holes: Hole[] = [];
 let selected = -1;
+let fieldCursor: Cell | null = null;
+let notes: FieldNote[] = [];
+let comparison: Plan | null = null;
 let budget = START_BUDGET;
 let mode: ViewMode = 'surface';
 let overlay = -1;
@@ -299,8 +303,23 @@ function updateProduction() {
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('abandon').disabled = closed;
   for (const id of ['method', 'cutoff', 'capacity', 'rail']) $<HTMLInputElement>(id).disabled = closed;
-  const f = forecast(currentEstimate(), plan);
-  const pr = prudent(currentEstimate(), plan);
+  const model = currentEstimate();
+  const f = forecast(model, plan);
+  const pr = prudent(model, plan);
+  if ($<HTMLDetailsElement>('productionReview').open) updateProductionReview(f);
+
+  const indicated = summarize(model).indicated.tonnes;
+  $('decisionHelp').textContent = f.oreT === 0
+    ? 'Le plan ne retient aucun minerai. Compare un autre plan ou préserve le budget en abandonnant.'
+    : pr.npv <= 0
+      ? 'Le scénario prudent est déficitaire. Compare le coût et le tonnage des deux plans avant de décider.'
+      : 'Le scénario prudent reste positif. La teneur réelle et les cours futurs peuvent encore changer le résultat.';
+  $('clearPlan').hidden = !comparison;
+  $<HTMLButtonElement>('pinPlan').disabled = closed;
+  $('planTable').innerHTML = comparison
+    ? comparePlans(comparison, forecast(model, comparison), prudent(model, comparison), f, pr)
+    : 'Mémorise le plan actuel puis change un réglage.';
+  const mineable = `Ressource indiquée valorisée ${fmtT(indicated)} · Réserve simulée (minerai retenu) ${fmtT(f.oreT)}. Seul le tonnage retenu entre dans la prévision du projet.`;
   const offer = careerProceeds(pr.npv, 'sale');
   $('careerOffer').hidden = !inCareer || closed;
   $('careerOffer').textContent = offer > 0
@@ -310,10 +329,40 @@ function updateProduction() {
   sell.hidden = !inCareer;
   sell.disabled = closed || offer <= 0;
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
-  $('forecast').innerHTML = f.oreT
+  $('forecast').innerHTML = `<p>${mineable}</p>` + (f.oreT
     ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
-    : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.';
+    : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.');
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
+}
+
+function updateProductionReview(base?: Outcome) {
+  const model = currentEstimate();
+  const nominal = base ?? forecast(model, plan);
+  const change = Number($<HTMLInputElement>('priceStress').value);
+  const sensitivity = change ? forecastAtPrices(model, plan, 1 + change / 100) : nominal;
+  const wetOre = design(model, plan).ore.reduce((tonnes, b) =>
+    tonnes + (model.depthM[b] > model.econ.wtDepthM ? model.tonnes[b] : 0), 0);
+  const lines = nominal.rows.slice(0, 3).map((row) =>
+    `<li>Année ${row.year} · Minerai ${fmtT(row.oreT)} · Stérile ${fmtT(row.wasteT)} · Flux ${fmtM(row.cashflow)}</li>`);
+  $('productionReviewText').innerHTML = nominal.oreT
+    ? `<p>Cours ${change > 0 ? '+' : ''}${change} % · VAN ${fmtM(sensitivity.npv)} contre ${fmtM(nominal.npv)} aux cours de référence. Les blocs prévus restent identiques.</p>
+       <p>Instruction ${nominal.permitYears} an(s) · Emprise modélisée ${nominal.areaHa.toFixed(1)} ha · Fermeture ${fmtM(nominal.closure)}.</p>
+       <p>Minerai retenu sous la nappe · ${fmtT(wetOre)}. Le coût de pompage est inclus dans la prévision.</p>
+       <h3>Premières années du plan nominal</h3><ul>${lines.join('')}</ul>`
+    : 'Ce plan ne retient aucun minerai. Aucun calendrier de production à comparer.';
+}
+
+function comparePlans(reference: Plan, base: Outcome, cautious: Outcome, current: Outcome, currentCautious: Outcome): string {
+  const title = (p: Plan) => `${METHODS_NAME[p.method]}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}`;
+  const rows = [
+    ['Minerai retenu', fmtT(base.oreT), fmtT(current.oreT)],
+    ['Stérile', fmtT(base.wasteT), fmtT(current.wasteT)],
+    ['Investissement', fmtM(base.capex), fmtM(current.capex)],
+    ['Dossier et fermeture', fmtM(base.permitCost + base.closure), fmtM(current.permitCost + current.closure)],
+    ['VAN prévue', fmtM(base.npv), fmtM(current.npv)],
+    ['VAN prudente', fmtM(cautious.npv), fmtM(currentCautious.npv)],
+  ];
+  return `<p>Mêmes teneurs estimées et mêmes hypothèses de cours.</p><div class="compare-scroll"><table class="plan-compare"><thead><tr><th scope="col">Indicateur</th><th scope="col">Mémorisé<br>${title(reference)}</th><th scope="col">Actuel<br>${title(plan)}</th></tr></thead><tbody>${rows.map(([label, a, b]) => `<tr><th scope="row">${label}</th><td>${a}</td><td>${b}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 function drawCash(o: Outcome, upto = o.rows.length, rehab = 0) {
@@ -409,6 +458,10 @@ function updateResources() {
   for (const id of ['showBlocks', 'showBlocksSec', 'showVolume']) $<HTMLButtonElement>(id).disabled = !model;
   $<HTMLInputElement>('showUncertainty').disabled = !model;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
+  const ref = $<HTMLSelectElement>('referenceHole');
+  ref.replaceChildren(new Option('Aucun', '-1'), ...holes.map((h) => new Option(`F${h.id} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`, String(h.id))));
+  ref.value = String(selected);
+  $('uncertaintyHelp').hidden = !showUncertainty;
   $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
   $('estimateStatus').textContent = pending ? 'Calcul de l’estimation…' : '';
   let html = pending ? '' : '<div class="hint">Aucun forage : pas d\'estimation.</div>';
@@ -436,13 +489,18 @@ function updateSurveyUi() {
   $('surveyHelp').innerHTML = def
     ? `<b>${def.label}</b> : ${GLOSSARY[termFor(def.kind)]}<br>${def.rate} ${cur()} par station, une station tous les ${def.step * CELL_M} m. ${tool === 'survey' ? 'Trace la zone sur la carte : glisse, ou touche deux coins opposés.' : 'Choisis l\'outil « Lever » pour en acheter.'}`
     : 'Choisis l\'outil « Lever », puis un levé dans la barre console en bas. Les levés sont des indices, jamais des preuves.';
+  const purchasedSurveys = SURVEYS.filter((d) => surveyData.has(d.kind));
+  $('surveyCompareRow').hidden = purchasedSurveys.length < 2;
+  const compare = $<HTMLSelectElement>('surveyCompare');
+  compare.replaceChildren(new Option('Choisir une couche…', ''), ...purchasedSurveys.map((d) => new Option(d.label, d.kind)));
+  compare.value = mode === 'survey' ? survey : '';
   const bought = [...surveyData.keys()].map((k) => SURVEYS.find((d) => d.kind === k)!.label);
   $('surveyInfo').innerHTML = bought.length ? `Levés achetés : ${bought.join(', ')}.` : '';
   const layer = surveyLayer();
   const box = $('scale');
   if (!def || !layer || mode !== 'survey') { box.replaceChildren(); return; }
   const grad = Array.from({ length: 8 }, (_, i) => `rgb(${colormap(i / 7).map(Math.round).join(',')})`).join(',');
-  box.innerHTML = `<div style="height:10px;background:linear-gradient(90deg,${grad});border-radius:3px;margin-top:4px"></div><div class="hint">${def.label} : ${layer.lo.toFixed(1)} à ${layer.hi.toFixed(1)} ${def.unit}</div>`;
+  box.innerHTML = `<div style="height:10px;background:linear-gradient(90deg,${grad});border-radius:3px;margin-top:4px"></div><div class="hint">${def.label} : ${layer.lo.toFixed(1)} à ${layer.hi.toFixed(1)} ${def.unit}. L’intensité d’une anomalie dépend aussi du terrain et de la méthode.</div>`;
 }
 
 // ------------------------------------------------------------------ carte
@@ -523,6 +581,15 @@ function drawOverlays() {
   drawSectionMotifs();
   drawFrameInfo(W, H);
   if (mode === 'interpSec') { drawTraces('sec'); return; }
+  if (mode === 'blocksSec') {
+    const h = holes.find((entry) => entry.id === selected);
+    if (h && Math.abs(h.y - pos) <= 1) {
+      ctx.strokeStyle = '#fff';
+      ctx.setLineDash([5, 3]);
+      ctx.beginPath(); ctx.moveTo((h.x + .5) * S, 0); ctx.lineTo((h.x + .5) * S, H * S); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }
   if (!isPlan()) return;
   drawTraces('map');
   drawMeasures();
@@ -579,6 +646,18 @@ function drawOverlays() {
     ctx.fill();
     ctx.stroke();
   });
+  ctx.save();
+  ctx.strokeStyle = '#ffcf78';
+  for (const target of notes) {
+    const x = (target.x + .5) * S, y = (target.y + .5) * S;
+    ctx.strokeRect(x - 7, y - 7, 14, 14);
+  }
+  if (fieldCursor && document.activeElement === mapCv) {
+    const x = (fieldCursor.x + .5) * S, y = (fieldCursor.y + .5) * S;
+    ctx.strokeStyle = '#fff';
+    ctx.strokeRect(x - 8, y - 8, 16, 16);
+  }
+  ctx.restore();
   const ghost = tool === 'drill' ? pendingDrill ?? hover : null;
   if (ghost && !closed) {
     const p = previewTrace(world, ghost.x, ghost.y, Number($<HTMLSelectElement>('holeLen').value), Number($<HTMLSelectElement>('azimuth').value), Number($<HTMLSelectElement>('plunge').value));
@@ -711,7 +790,7 @@ function draw() {
   const rocks = mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1);
   $('legend').innerHTML = mode === 'blocks' || mode === 'blocksSec'
     ? showUncertainty
-      ? '<span>Variance de krigeage / palier</span><span><i style="background:#31a3bc"></i>Faible</span><span><i style="background:#ab9272"></i>Intermédiaire</span><span><i style="background:#eb893a"></i>Élevée</span><span><i style="background:#535b6b"></i>Au palier ou sans estimation</span>'
+      ? '<span>Variance de krigeage / palier</span><span><i style="background:#31a3bc"></i>Faible</span><span><i style="background:#ab9272"></i>Intermédiaire</span><span><i style="background:#eb893a"></i>Élevée</span><span><i style="background:#535b6b"></i>Sans estimation</span>'
       : '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
     : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}</span>`).join('') +
       (mode === 'surface' ? [...altSeen].map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${ALT_INFO[a].name}</span>`).join('') + '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
@@ -747,7 +826,12 @@ function showPendingDrill(c: Cell) {
   setTab('explore');
   el.style.display = '';
   if (!p.cells) { el.innerHTML = '<h2>Préparer le forage</h2>Impossible de forer ici.'; return; }
-  const afford = p.estCost <= budget;
+  const expected = scenario?.freeDrill ? 0 : p.estCost;
+  const afford = expected <= budget;
+  const drillPrice = scenario?.freeDrill ? 'Coût facturé : gratuit' : `Coût estimé : ${money(p.estCost * 0.8)} à ${money(p.estCost * 1.5)} selon la dureté des roches`;
+  const budgetLine = expected === 0
+    ? 'Forage gratuit pour cette mission.'
+    : `Solde estimé après le forage · ${money(Math.max(0, budget - expected))} · Environ ${pct(Math.min(1, expected / Math.max(1, budget)))} du budget restant.`;
   const maxD = (p.cells - 1) * CELL_M;
   if (predForm.depth > maxD) predForm.depth = Math.floor(maxD / 50) * 50;
   const k = Math.min(p.cells - 1, Math.floor(predForm.depth / CELL_M));
@@ -757,7 +841,8 @@ function showPendingDrill(c: Cell) {
   for (let d = 50; d <= maxD; d += 50) depths.push(d);
   if (!depths.length) depths.push(0);
   el.innerHTML = `<div class="pophead"><h2 style="margin:0">Préparer F${holes.length + 1}</h2><button id="pdNo2" title="Annuler (Échap)">×</button></div>
-    <div class="hint">E ${c.x * CELL_M} m, N ${c.y * CELL_M} m · ${p.cells * CELL_M} m le long du trou · ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>Coût : ${money(p.estCost * 0.8)} à ${money(p.estCost * 1.5)} selon la dureté des roches · ${T('Dilution du capital', 'ta part')} ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}</div>
+    <div class="hint">E ${c.x * CELL_M} m, N ${c.y * CELL_M} m · ${p.cells * CELL_M} m le long du trou · ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>${drillPrice} · ${T('Dilution du capital', 'ta part')} ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}</div>
+    <p class="hint">${budgetLine}</p>
     <div class="study"><b>Étude géologique</b> (ce que tu sais déjà)<br>${studyHtml(world, holes, surveyData, c.x, c.y, p.pz[k])}</div>
     <label class="row"><input type="checkbox" id="prOn" ${predForm.on ? 'checked' : ''}/> Je fais une prédiction (notée)</label>
     <div class="pred" style="${predForm.on ? '' : 'display:none'}">
@@ -785,7 +870,7 @@ function showPendingSurvey() {
   if (!def) { el.innerHTML = 'Choisis d\'abord un levé dans la barre console en bas.'; placePop(el, { x: sel.x1, y: sel.y0 }); return; }
   const n = stationCount(def, sel.x1 - sel.x0 + 1, sel.y1 - sel.y0 + 1);
   const cost = n * def.rate;
-  el.innerHTML = `<b>${def.label}</b><br>Zone ${(sel.x1 - sel.x0 + 1) * CELL_M} x ${(sel.y1 - sel.y0 + 1) * CELL_M} m, ${n} stations<br>Coût : ${money(cost)}<br>${T('Dilution du capital', 'Ta part')} : ${pct(share())} → ${pct(share(cost))}${cost > budget ? '<br><b>Budget insuffisant.</b>' : ''}<div class="row"><button id="psOk" class="primary" ${cost > budget ? 'disabled' : ''}>Acheter (Entrée)</button><button id="psNo">Annuler (Échap)</button></div>`;
+  el.innerHTML = `<b>${def.label}</b><br>Zone ${(sel.x1 - sel.x0 + 1) * CELL_M} x ${(sel.y1 - sel.y0 + 1) * CELL_M} m, ${n} stations<br>Coût : ${money(cost)}<br>Solde après achat : ${money(Math.max(0, budget - cost))} · ${pct(Math.min(1, cost / Math.max(1, budget)))} du budget<br>${T('Dilution du capital', 'Ta part')} : ${pct(share())} → ${pct(share(cost))}${cost > budget ? '<br><b>Budget insuffisant.</b>' : ''}<div class="row"><button id="psOk" class="primary" ${cost > budget ? 'disabled' : ''}>Acheter (Entrée)</button><button id="psNo">Annuler (Échap)</button></div>`;
   placePop(el, { x: sel.x1, y: sel.y0 });
   $('psOk').onclick = buySurvey;
   $('psNo').onclick = () => { sel = null; hidePending(); drawOverlays(); };
@@ -795,6 +880,8 @@ let coreAnim = 0;
 let drilling: { h: Hole; rows: number } | null = null;
 function openCore(h: Hole, animate: boolean) {
   selected = h.id;
+  selectFieldPoint(h);
+  $('fieldAdvice').replaceChildren();
   $('coreTitle').innerHTML = `Journal, F${h.id}`;
   $('coreSub').textContent = `${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`;
   $('core').style.display = '';
@@ -850,6 +937,7 @@ function coreText(h: Hole) {
       : `<div class="hint"><b>Attention, effet pépite.</b> Une carotte de forage pèse quelques dizaines de kilos par mètre : elle ne contient presque jamais de pierre, même dans un gisement riche. Ces teneurs sont surtout du hasard (souvent zéro, parfois énormes). Seul un échantillon en vrac de plusieurs centaines de tonnes donne une teneur fiable.</div><div class="row"><button id="bulkBtn" ${closed || budget < BULK_COST ? 'disabled' : ''}>Échantillon en vrac le long de ce forage (${money(BULK_COST)})</button></div>`
     : '';
   $('coreText').innerHTML = `${verdictHtml(h)}${systemHtml(h)}${nug}${coreTable(h)}<br><span class="hint">Coût : ${money(h.cost)}.${h.truncated ? ' Interrompu : budget épuisé.' : ''}</span>`;
+  updateFieldAdvice(h);
   const b = document.getElementById('bulkBtn');
   if (b) b.onclick = () => {
     if (closed || budget < BULK_COST || h.bulk) return;
@@ -862,6 +950,70 @@ function coreText(h: Hole) {
     openCore(holes[k], false);
   };
 }
+
+function updateFieldAdvice(h: Hole) {
+  const box = $('fieldAdvice');
+  if (closed) return;
+  const mineralised = COMMODITIES.some((c, i) => h.grade[i].some((value) => value * c.factor >= c.cutoff));
+  const isAffordable = budget >= holeCost(3);
+  const advice = mineralised
+    ? 'Cette carotte indique une minéralisation. Pour tester sa continuité, prépare un forage voisin le long de la structure observée.'
+    : 'Cette carotte ne montre aucune teneur au-dessus des seuils. Compare-la aux indices de surface et aux levés pour choisir une autre cible.';
+  box.innerHTML = `<div class="study"><b>Prochaine décision</b><p>${advice}</p><p class="hint">Budget disponible · ${money(budget)}</p><div class="row"><button id="adviceDrill" ${isAffordable ? '' : 'disabled'}>Préparer un autre forage</button><button id="adviceSurvey">Revoir les indices</button></div></div>`;
+  $('adviceDrill').onclick = () => { mode = 'surface'; setTool('drill'); };
+  $('adviceSurvey').onclick = () => {
+    const purchased = SURVEYS.find((d) => surveyData.has(d.kind));
+    if (purchased) { survey = purchased.kind; mode = 'survey'; }
+    else mode = 'surface';
+    setTool('inspect');
+  };
+}
+
+function selectFieldPoint(c: Cell) {
+  fieldCursor = { x: c.x, y: c.y };
+  const entry = notes.find((item) => item.x === c.x && item.y === c.y);
+  $('fieldPosition').textContent = `Cible · E ${c.x * CELL_M} m, N ${c.y * CELL_M} m`;
+  $<HTMLInputElement>('fieldTitle').value = entry?.title ?? '';
+  $<HTMLTextAreaElement>('fieldNote').value = entry?.note ?? '';
+  $<HTMLButtonElement>('fieldSave').disabled = closed;
+  $('fieldRemove').hidden = !entry || closed;
+}
+
+function renderFieldNotes() {
+  const box = $('fieldList');
+  box.replaceChildren();
+  for (const entry of notes) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = `${entry.title} · E ${entry.x * CELL_M} m, N ${entry.y * CELL_M} m`;
+    button.onclick = () => { selectFieldPoint(entry); mode = 'surface'; refresh(); mapCv.focus({ preventScroll: true }); drawOverlays(); };
+    box.append(button);
+  }
+}
+
+$<HTMLFormElement>('fieldForm').onsubmit = (e) => {
+  e.preventDefault();
+  if (!fieldCursor || closed) return;
+  const title = $<HTMLInputElement>('fieldTitle').value.trim();
+  if (!title) return;
+  const otherNotes = notes.filter((item) => item.x !== fieldCursor?.x || item.y !== fieldCursor?.y);
+  if (otherNotes.length >= 40) { $('fieldStatus').textContent = 'Le carnet contient déjà 40 cibles.'; return; }
+  const note = $<HTMLTextAreaElement>('fieldNote').value;
+  notes = readFieldNotes([{ ...fieldCursor, title, note }, ...otherNotes]);
+  selectFieldPoint(fieldCursor);
+  $('fieldStatus').textContent = 'Note enregistrée.';
+  renderFieldNotes();
+  refresh();
+};
+
+$('fieldRemove').onclick = () => {
+  if (!fieldCursor || closed) return;
+  notes = notes.filter((item) => item.x !== fieldCursor?.x || item.y !== fieldCursor?.y);
+  selectFieldPoint(fieldCursor);
+  $('fieldStatus').textContent = 'Note supprimée.';
+  renderFieldNotes();
+  refresh();
+};
 
 interface Run { from: number; to: number; rock: number; g: number[] }
 /** Regroupe les échantillons consécutifs de même roche en intervalles, avec leurs teneurs moyennes. */
@@ -1031,7 +1183,7 @@ function snapshot(): SaveData {
     format: SAVE_FORMAT, game: GAME_VERSION, savedAt: new Date().toISOString(), fingerprint: fingerprint(world),
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
-    preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing,
+    preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
   };
 }
 
@@ -1049,6 +1201,13 @@ function autosave() {
   }
   saveTimer = window.setTimeout(() => (closed ? clearSave() : writeSave(snapshot())), 400);
 }
+
+window.addEventListener('pagehide', () => {
+  if (restoring || !started || inCareer) return;
+  clearTimeout(saveTimer);
+  if (closed) clearSave();
+  else writeSave(snapshot());
+});
 
 /** Reprend une partie sauvegardée. Renvoie un message d'erreur, ou null si tout s'est bien passé. */
 function restore(d: SaveData, careerGame = false): string | null {
@@ -1071,6 +1230,9 @@ function restore(d: SaveData, careerGame = false): string | null {
     preds = new Map(d.preds);
     traces = d.traces ?? [];
     measures = d.measures ?? [];
+    notes = readFieldNotes(d.notes);
+    comparison = d.comparison ?? null;
+    renderFieldNotes();
     Object.assign(plan, d.plan);
     syncPlanControls();
     designing = d.designing;
@@ -1143,6 +1305,16 @@ function newWorld(seed: number) {
   usedTabs.clear();
   $('plan').style.display = 'none';
   selected = -1;
+  fieldCursor = null;
+  notes = [];
+  comparison = null;
+  $<HTMLInputElement>('priceStress').value = '0';
+  renderFieldNotes();
+  $('fieldStatus').textContent = '';
+  $('fieldPosition').textContent = 'Inspecte un point sur la carte ou sélectionne un forage.';
+  $<HTMLButtonElement>('fieldSave').disabled = true;
+  $('fieldRemove').hidden = true;
+  $<HTMLFormElement>('fieldForm').reset();
   budget = START_BUDGET;
   surveyData = new Map();
   sel = null;
@@ -1243,6 +1415,7 @@ function buySurvey() {
 }
 
 function inspectAt(c: Cell) {
+  selectFieldPoint(c);
   const near = holes.find((h) => Math.hypot(h.x - c.x, h.y - c.y) <= 2);
   if (near) { openCore(near, false); drawOverlays(); return; }
   const z = world.topZ[c.y * NX + c.x];
@@ -1266,12 +1439,11 @@ mapCv.addEventListener('pointermove', (e) => {
 });
 mapCv.addEventListener('dblclick', () => { if (tool === 'trace') { finishTrace(); $('trHint').textContent = ''; refresh(); } });
 mapCv.addEventListener('pointerleave', () => { hover = null; if (tool === 'drill') drawOverlays(); });
-mapCv.addEventListener('pointerup', (e) => {
-  if (!canAct() || !down) return;
-  const c = cellAt(e);
-  const moved = Math.abs(c.x - down.x) >= 2 || Math.abs(c.y - down.y) >= 2;
+function useMapTool(c: Cell, origin = c) {
+  if (!canAct() || (closed && tool !== 'trace' && tool !== 'measure')) return;
+  const moved = Math.abs(c.x - origin.x) >= 2 || Math.abs(c.y - origin.y) >= 2;
   if (tool === 'survey') {
-    if (moved) { sel = rectOf(down, c); corner = null; }
+    if (moved) { sel = rectOf(origin, c); corner = null; }
     else if (corner) { sel = rectOf(corner, c); corner = null; }
     else { corner = c; sel = null; hidePending(); }
     if (sel) showPendingSurvey();
@@ -1286,7 +1458,27 @@ mapCv.addEventListener('pointerup', (e) => {
     curTrace.pts.push(c);
     $('trHint').textContent = `${curTrace.pts.length} point${curTrace.pts.length > 1 ? 's' : ''}`;
   }
+  drawOverlays();
+}
+
+mapCv.addEventListener('pointerup', (e) => {
+  const origin = down;
   down = null;
+  if (origin) useMapTool(cellAt(e), origin);
+});
+
+mapCv.addEventListener('keydown', (e) => {
+  if (!isPlan() || e.isComposing || e.altKey || e.ctrlKey || e.metaKey) return;
+  const delta: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+  const move = delta[e.key];
+  if (!move && e.key !== 'Enter' && e.key !== ' ') return;
+  e.preventDefault();
+  e.stopPropagation();
+  const point = fieldCursor ?? { x: NX >> 1, y: NY >> 1 };
+  if (!move) { useMapTool(point); return; }
+  const step = e.shiftKey ? 10 : 1;
+  fieldCursor = { x: Math.max(0, Math.min(NX - 1, point.x + move[0] * step)), y: Math.max(0, Math.min(NY - 1, point.y + move[1] * step)) };
+  $('coords').textContent = `Curseur E ${fieldCursor.x * CELL_M} m, N ${fieldCursor.y * CELL_M} m · Entrée pour utiliser l’outil.`;
   drawOverlays();
 });
 
@@ -1326,7 +1518,7 @@ $('showBlocks').onclick = () => { mode = 'blocks'; refresh(); };
 $('showBlocksSec').onclick = () => {
   mode = 'blocksSec';
   // ligne de coupe par défaut : au milieu des forages
-  pos = holes.length ? Math.round(holes.reduce((a, h) => a + h.y, 0) / holes.length) : NY >> 1;
+  pos = holes.find((h) => h.id === selected)?.y ?? (holes.length ? Math.round(holes.reduce((a, h) => a + h.y, 0) / holes.length) : NY >> 1);
   refresh();
 };
 $<HTMLInputElement>('showUncertainty').onchange = (e) => {
@@ -1334,6 +1526,30 @@ $<HTMLInputElement>('showUncertainty').onchange = (e) => {
   if (showUncertainty && mode !== 'blocksSec') mode = 'blocks';
   refresh();
 };
+
+$<HTMLSelectElement>('referenceHole').onchange = (e) => {
+  selected = Number((e.target as HTMLSelectElement).value);
+  const h = holes.find((entry) => entry.id === selected);
+  if (h) {
+    selectFieldPoint(h);
+    if (mode === 'blocksSec') pos = h.y;
+  }
+  refresh();
+};
+$<HTMLSelectElement>('surveyCompare').onchange = (e) => {
+  const key = (e.target as HTMLSelectElement).value as SurveyKind;
+  if (!surveyData.has(key)) return;
+  survey = key;
+  mode = 'survey';
+  refresh();
+};
+$('pinPlan').onclick = () => { if (!closed) { comparison = { ...plan }; refresh(); } };
+$('clearPlan').onclick = () => { comparison = null; refresh(); };
+$('productionReview').addEventListener('toggle', () => {
+  if ($<HTMLDetailsElement>('productionReview').open && designing) updateProductionReview();
+});
+$('priceStress').oninput = () => updateProductionReview();
+
 
 const volume = $<HTMLDialogElement>('volume');
 const ceiling = $<HTMLInputElement>('volumeCeiling');
@@ -1345,10 +1561,10 @@ function updateVolume() {
     if (!volume.open) return;
     const k = Number(ceiling.value);
     const count = drawSubsurface($('volumeCanvas'), world, currentEstimate(), holes,
-      Number($<HTMLInputElement>('volumeAz').value), Number($<HTMLInputElement>('volumeTilt').value), k);
+      Number($<HTMLInputElement>('volumeAz').value), Number($<HTMLInputElement>('volumeTilt').value), k, selected);
     $('volumeAltitude').textContent = `${k * BZ * CELL_M} m`;
     $('volumeStatus').textContent = count
-      ? `${count.toLocaleString('fr-FR')} blocs estimés · ${holes.length} forage(s)`
+      ? `${count.toLocaleString('fr-FR')} blocs estimés · ${holes.length} forage(s)${selected > 0 ? ` · Repère F${selected}` : ''}`
       : 'Aucun bloc classé sous cette altitude. Remonte la coupe ou complète les forages.';
   });
 }
@@ -1415,6 +1631,14 @@ function showDebrief() {
     traces, measures,
   };
   lastLocs = depositLocations(analyse(dIn));
+  $('exportDebrief').onclick = () => downloadJson({
+    jeu: GAME_VERSION, graine: world.seed, province: world.province.id, contexte: world.env.id,
+    mission: scenario?.id ?? null, classe: classCode, difficulte: DIFFS[diffIdx].name,
+    decision: sold ? 'vente' : abandoned ? 'abandon' : 'exploitation',
+    note: dIn.note ?? null, previsions: dIn.preds ?? null, forages: holes.length, coutExploration: dIn.spent,
+    devise: cur(), plan: dIn.plan, vanReelle: abandoned ? null : mineOutcome?.npv ?? null,
+    ...(result ? { recettesCarriere: result.proceeds, tresorerie: career?.cash } : {}),
+  }, `ore-n-co-bilan-${world.seed}.json`);
   openDebrief($('dcontent'), dIn, {
     sheets: (locs) => { lastLocs = locs; openSheets(world, locs); },
     replay: () => { $<HTMLDialogElement>('debrief').close(); if (scenario) startScenario(scenario); else newWorld(world.seed); },
@@ -1628,10 +1852,13 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
   const card = (go: string, title: string, sub: string, meta: string, reco = false) => `<button class="hcard${reco ? ' reco' : ''}" data-go="${go}">${reco ? '<span class="tag">Commence ici</span>' : ''}<b>${title}</b><span>${sub}</span><small>${meta}</small></button>`;
   const doneM = MISSIONS.filter((m) => prog[m.id]?.done).length;
   const saved = readSave();
+  const linked = [...MISSIONS, ...ATELIERS].find((item) => item.id === new URLSearchParams(location.search).get('mission'));
   let body = '';
   if (view === 'main') {
     body = `<div class="hhero"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2 L22 8 L22 16 L12 22 L2 16 L2 8 Z" stroke="#c87f4a" stroke-width="1.4"></path></svg><h1>Ore N Co</h1><p>Un jeu d'exploration minière pour apprendre à lire le sous-sol : carte géologique, levés, forages, estimation, décision.</p></div>
 <div class="hlevel"><span>Niveau :</span>${(['decouverte', 'etudiant'] as Level[]).map((l) => `<button class="${getLevel() === l ? 'primary' : ''}" data-lvl="${l}" title="${LEVEL_INFO[l].text}">${LEVEL_INFO[l].name}</button>`).join('')}<small class="hint">${LEVEL_INFO[getLevel()].text}</small></div>
+      ${linked ? `<div class="hfoot"><button class="primary" data-go="linked">Mission partagée · ${linked.title}</button><p class="hint">${linked.goal}</p></div>`
+        : !started && !saved && doneM === 0 ? '<div class="hfoot"><button class="primary" data-go="first">Commencer la première mission</button></div>' : ''}
       <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
         ${card('campaign', 'Campagne', `${MISSIONS.length} missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.`, `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
@@ -1650,25 +1877,52 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
   } else if (view === 'career') {
     const history = career?.results ?? [];
     const exhausted = !!career && career.cash < CAREER_MINIMUM;
-    const label = career?.active ? 'Reprendre la concession' : career ? 'Explorer la prochaine concession' : 'Créer une société';
+    const offers = career && !career.active && !exhausted ? careerOffers(career) : [];
+    const label = career?.active ? 'Reprendre la concession' : career ? 'Choisir la concession proposée' : 'Créer une société';
     body = `${back}<h2 class="title big">Carrière</h2>
       <p>Trésorerie <b>${careerMoney(career?.cash ?? CAREER_CAPITAL)}</b> · ${history.length} concession(s) terminée(s)</p>
       <p class="hint">Les dépenses d’exploration sont imputées à ta trésorerie. L’exploitation rapporte 1 % de la VAN réelle positive (maximum 3 M$). La vente garantit 0,6 % de la VAN prudente positive (maximum 1,8 M$). L’abandon préserve la trésorerie restante.</p>
       ${exhausted ? '<p>La trésorerie est inférieure aux 300 000 $ nécessaires pour ouvrir une concession.</p><button data-go="career-reset">Repartir avec une nouvelle société</button>' : `<button class="primary" data-go="career-play">${label}</button>`}
-      <div class="hlist">${history.map((r, i) => `<div class="hpanel"><b>Concession ${i + 1} · ${careerLabels[r.decision]}</b><br>Exploration ${careerMoney(r.spent)} · Recettes ${careerMoney(r.proceeds)}</div>`).reverse().join('')}</div>
+      ${offers.length ? `<h3>Autres concessions</h3><div class="hlist">${offers.map((offer) => `<div class="hpanel"><b>${PROVINCES[offer.province].label}</b><p class="hint">${offer.brief}</p><p>Droits d’entrée ${careerMoney(offer.fee)} · Budget après ouverture ${careerMoney(Math.max(0, career!.cash - offer.fee))}</p><button data-go="career-offer-${offer.option}" ${career!.cash - offer.fee < CAREER_MINIMUM ? 'disabled' : ''}>Ouvrir cette concession</button></div>`).join('')}</div>` : ''}
+      <div class="row"><button id="careerExport" ${career ? '' : 'disabled'}>Exporter la carrière</button><label class="filebtn">Importer la carrière<input id="careerImport" type="file" accept=".json,application/json" hidden /></label></div>
+      <p class="hint" id="careerFileStatus" role="status"></p>
+      <div class="hlist">${history.map((r, i) => `<div class="hpanel"><b>Concession ${i + 1} · ${careerLabels[r.decision]}</b><br>${r.fee ? `Entrée ${careerMoney(r.fee)} · ` : ''}Exploration ${careerMoney(r.spent)} · Recettes ${careerMoney(r.proceeds)} · Solde net ${careerMoney(r.proceeds - r.spent - (r.fee ?? 0))}</div>`).reverse().join('')}</div>
       ${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder la carrière.</p>'}`;
   } else if (view === 'class') {
     body = `${back}<h2 class="title big">Défi du jour et classe</h2>
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
+      <div class="hpanel"><h3>Partager une mission ou un atelier</h3><div class="row"><select id="sharedMission" aria-label="Mission à partager">${[...MISSIONS, ...ATELIERS].map((s) => `<option value="${s.id}">${s.title}</option>`).join('')}</select><button data-go="share-mission">Préparer le lien</button></div><div id="missionShare" class="hint"></div><p class="hint">Les élèves jouent la même mission et peuvent exporter leur bilan en fin de partie.</p></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
-      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
     if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career') showHome(g);
-    else if (g === 'career-play' || g === 'career-reset') {
+    else if (g === 'first') startScenario(MISSIONS[0]);
+    else if (g === 'linked' && linked) {
+      if ((saved || (started && !closed)) && !window.confirm('Lancer cette mission à la place de la partie en cours ?')) return;
+      startScenario(linked);
+    } else if (g === 'share-mission') {
+      const id = $<HTMLSelectElement>('sharedMission').value;
+      const item = [...MISSIONS, ...ATELIERS].find((s) => s.id === id);
+      if (!item) return;
+      const url = new URL(location.href);
+      url.search = '';
+      url.hash = '';
+      url.searchParams.set('mission', id);
+      const input = document.createElement('input');
+      input.readOnly = true;
+      input.value = url.href;
+      input.setAttribute('aria-label', 'Lien à copier');
+      const instructions = document.createElement('p');
+      instructions.textContent = item.goal;
+      $('missionShare').replaceChildren(input, instructions);
+      input.focus();
+      input.select();
+    }
+    else if (g === 'career-play' || g === 'career-reset' || g.startsWith('career-offer-')) {
       if (started && !closed && !inCareer) writeSave(snapshot());
       if (g === 'career-reset' && !window.confirm('Créer une nouvelle société effacera l’historique de cette carrière. Continuer ?')) return;
       if (!career || g === 'career-reset') career = { seed: randomSeed(), cash: CAREER_CAPITAL, results: [], active: null };
@@ -1679,6 +1933,10 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
           if (err) alertMsg(err);
         }
       } else {
+        const option = g.startsWith('career-offer-') ? Number(g.slice('career-offer-'.length)) : 0;
+        const next = acceptConcession(career, option);
+        if (!next) return;
+        career = next;
         const { seed, province } = careerConcession(career);
         startFree(seed, province, undefined, 1, null, true);
       }
@@ -1698,18 +1956,42 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
       $('tcode').innerHTML = `Code à donner aux élèves : <b>${code}</b><br><span class="hint">Chaque élève le saisit dans « Rejoindre une classe ».</span>`;
     }
   }));
+  if (view === 'career') {
+    $('careerExport').onclick = () => {
+      if (career) downloadJson(career, 'ore-n-co-carriere.json');
+    };
+    $<HTMLInputElement>('careerImport').onchange = async (e) => {
+      const input = e.target as HTMLInputElement;
+      const file = input.files?.[0];
+      if (!file) return;
+      input.value = '';
+      const imported = parseCareer(await file.text());
+      if (!imported) { $('careerFileStatus').textContent = 'Ce fichier de carrière est illisible ou incompatible.'; return; }
+      if (career && !window.confirm('Remplacer la carrière enregistrée dans ce navigateur ?')) return;
+      if (!writeCareer(imported)) { $('careerFileStatus').textContent = 'Le navigateur n’a pas pu enregistrer ce fichier.'; return; }
+      career = imported;
+      careerSaved = true;
+      if (inCareer) { inCareer = false; started = false; }
+      showHome('career');
+      $('careerFileStatus').textContent = 'Carrière importée.';
+    };
+  }
   el.querySelectorAll<HTMLButtonElement>('[data-sc]').forEach((b) => (b.onclick = () => startScenario([...MISSIONS, ...ATELIERS].find((s) => s.id === b.dataset.sc)!)));
 }
 
 $('homeBtn').onclick = () => showHome();
-$('exportBtn').onclick = () => {
-  const blob = new Blob([JSON.stringify(snapshot(), null, 1)], { type: 'application/json' });
+function downloadJson(value: unknown, name: string) {
+  const blob = new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `ore-n-co-${world.seed}-${new Date().toISOString().slice(0, 10)}.json`;
+  a.download = name;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  $('saveMsg').textContent = 'Fichier exporté. Si rien n\'est téléchargé, utilise « Copier » et colle le texte dans un fichier.';
+}
+
+$('exportBtn').onclick = () => {
+  downloadJson(snapshot(), `ore-n-co-${world.seed}-${new Date().toISOString().slice(0, 10)}.json`);
+  $('saveMsg').textContent = 'Fichier exporté. Si rien n’est téléchargé, utilise « Copier » et colle le texte dans un fichier.';
 };
 $('copyBtn').onclick = async () => {
   try { await navigator.clipboard.writeText(JSON.stringify(snapshot())); $('saveMsg').textContent = 'Partie copiée dans le presse-papiers.'; }
@@ -1742,12 +2024,25 @@ showHome();
   const apply = () => {
     root.style.setProperty('--sidew', `${sidew}px`);
     // à 1, la carte remplit la zone disponible ; la poignée multiplie cette taille
-    const W = area.clientWidth - 32, H = window.innerHeight - 290, ar = mapCv.width / mapCv.height;
-    mapCv.style.width = `${Math.max(120, Math.round(Math.min(W, H * ar) * mapz))}px`;
+    const W = area.getBoundingClientRect().width - 32, H = window.innerHeight - 290, ar = mapCv.width / mapCv.height;
+    const width = `${Math.max(120, Math.round((narrow() ? Math.min(W + 16, window.innerHeight * 0.58) : Math.min(W, H * ar)) * mapz))}px`;
+    if (mapCv.style.width !== width) mapCv.style.width = width;
+  };
+  let resizeFrame = 0;
+  const scheduleResize = () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(apply);
   };
   apply();
-  new ResizeObserver(() => apply()).observe(area);
-  new MutationObserver(apply).observe(mapCv, { attributes: true, attributeFilter: ['width', 'height'] });
+  new ResizeObserver(scheduleResize).observe(area);
+  new MutationObserver(scheduleResize).observe(mapCv, { attributes: true, attributeFilter: ['width', 'height'] });
+  $('mapMinus').onclick = () => changeZoom(1 / 1.25);
+  $('mapPlus').onclick = () => changeZoom(1.25);
+  function changeZoom(factor: number) {
+    mapz = Math.max(0.6, Math.min(3, mapz * factor));
+    apply();
+    localStorage.setItem('orenco-mapz', String(mapz));
+  }
   const drag = (el: HTMLElement, onMove: (dx: number, dy: number) => void, onReset: () => void) => {
     el.addEventListener('pointerdown', (e) => {
       e.preventDefault(); e.stopPropagation();

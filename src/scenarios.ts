@@ -195,6 +195,33 @@ export const ATELIERS: Scenario[] = [
     endOnSuccess: true,
     failed: (s) => s.preds.n >= 6 && !((s.preds.rockRate ?? 0) >= 0.6 && (s.preds.mineralRate ?? 0) >= 0.5),
   },
+  {
+    id: 'a8', kind: 'atelier', title: 'Granite sous couverture', skill: 'Comparer radiométrie et géochimie',
+    intro: 'La radiométrie indique surtout les roches exposées. Compare la radiométrie et la géochimie du même secteur, puis réalise quatre forages. Observe ce que les couvertures masquent dans les deux levés.',
+    seed: 11, province: 'granite', ctx: 'plaine', diff: 0, freeDrill: true, freeSurveys: ['gc2', 'gc1'],
+    goal: 'Vérifier quatre points après avoir comparé les indices.',
+    progress: (s) => ({ value: Math.min(1, s.holes.length / 4), label: `${s.holes.length} / 4 forages` }),
+    endOnSuccess: true,
+  },
+  {
+    id: 'a9', kind: 'atelier', title: 'Gemmes et effet pépite', skill: 'Vérifier les teneurs par un échantillon en vrac',
+    intro: 'Une carotte de petite taille peut manquer les pierres. Fore dans deux zones, puis prélève un échantillon en vrac sur un forage pour comparer les résultats.',
+    seed: 5, province: 'gemmes', diff: 0, freeDrill: true,
+    goal: 'Réaliser deux forages et un prélèvement en vrac.',
+    progress: (s) => {
+      const bulk = s.holes.some((h) => h.bulk);
+      return { value: Math.min(1, s.holes.length / 2) * 0.5 + (bulk ? 0.5 : 0), label: `${s.holes.length} / 2 forages · Vrac ${bulk ? 'réalisé' : 'à faire'}` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'a10', kind: 'atelier', title: 'Budget serré en montagne', skill: 'Choisir les travaux qui réduisent le plus le risque',
+    intro: 'Le relief renchérit les forages. Tu disposes du budget Difficile. Inspecte gratuitement les affleurements, cible les leviers qui apportent de l’information et décide avant d’épuiser le budget.',
+    seed: 6, province: 'arc', ctx: 'montagne', diff: 2,
+    goal: 'Terminer le projet et obtenir au moins 10 / 20.',
+    progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Décision en attente' : `${s.note.toFixed(1)} / 20` }),
+    endOnSuccess: false,
+  },
 ];
 
 const KEY = 'orenco-campaign';
@@ -226,7 +253,7 @@ export function makeClassCode(province: ProvinceId | undefined, diff: number, se
 }
 
 export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
-  const m = code.trim().toUpperCase().match(/^([ALMCGX])([FND])-(\d{1,9})$/);
+  const m = code.trim().toUpperCase().match(/^([ALNMCGX])([FND])-(\d{1,9})$/);
   if (!m) return null;
   return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
 }
