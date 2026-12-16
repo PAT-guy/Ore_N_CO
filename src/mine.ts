@@ -11,6 +11,10 @@ export interface Plan {
   capacity: number;
   /** chemin de fer : seul moyen d'exporter le fer */
   rail?: boolean;
+  /** Phase initiale limitée aux blocs du minerai situés à moins de 100 m. */
+  shallowFirst?: boolean;
+  /** Traitement renforcé pour les minerais autres que le fer, les granulats et les gemmes. */
+  enhancedProcessing?: boolean;
 }
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
@@ -99,8 +103,11 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
 };
 
 /** Marge par tonne d'un bloc : `est` fournit l'identification (fer) et les coûts, `source` les teneurs. */
-export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan: Plan): number =>
-  blockRevenue(est, b, source.grade, plan) - blockCost(est, b, plan.method);
+export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan: Plan): number => {
+  const enhanced = canEnhance(est, b, plan);
+  return blockRevenue(est, b, source.grade, plan) * (enhanced ? 1.03 : 1)
+    - productionBlockCost(est, b, plan, enhanced);
+};
 
 /** Contribution de chaque substance au revenu par tonne d'un bloc (fer seul pour un bloc ferrifère). */
 export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[] =>
@@ -139,6 +146,14 @@ const blockCost = (m: BlockModel, b: number, method: Method) => {
   return (c + dewatering(m, b)) * m.econ.envOpex;
 };
 
+const canEnhance = (m: BlockModel, b: number, plan: Plan) =>
+  !!plan.enhancedProcessing && !m.econ.quarry && !m.econ.costs && !isIron(m, b);
+
+function productionBlockCost(m: BlockModel, b: number, plan: Plan, enhanced: boolean): number {
+  const extra = enhanced ? 0.1 * meth(m, plan.method).proc * m.econ.envOpex : 0;
+  return blockCost(m, b, plan.method) + extra;
+}
+
 interface Design { shell: Uint8Array | null; ore: number[]; sequence: number[] }
 
 /** Choix des blocs à exploiter, sur la base du modèle estimé. */
@@ -148,10 +163,10 @@ export function design(est: BlockModel, plan: Plan): Design {
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
     if (est.econ.forbidden?.[b % (NBX * NBY)]) continue; // carrière : habitations et rivière
-    if (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, plan.method) >= plan.cutoff) ore.push(b);
+    if (blockMargin(est, est, b, plan) >= plan.cutoff) ore.push(b);
   }
   if (plan.method === 'ug') {
-    const margin = (b: number) => blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'ug');
+    const margin = (b: number) => blockMargin(est, est, b, plan);
     ore.sort((a, b) => margin(b) - margin(a));
     return { shell: null, ore, sequence: ore };
   }
@@ -163,10 +178,18 @@ export function design(est: BlockModel, plan: Plan): Design {
     const oreSet = new Set(ore);
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
-      if (oreSet.has(b)) value += est.tonnes[b] * (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'pit'));
+      if (oreSet.has(b)) value += est.tonnes[b] * blockMargin(est, est, b, plan);
       else value -= est.tonnes[b] * meth(est, 'pit').mine * est.econ.envOpex;
     }
-    if (value >= 0) return { shell, ore, sequence: pitSequence(shell) };
+    if (value >= 0) {
+      const sequence = pitSequence(shell);
+      const shallow = plan.shallowFirst ? ore.filter((b) => est.depthM[b] <= 100) : [];
+      if (shallow.length > 0 && shallow.length < ore.length) {
+        const firstShell = pitShell(est, shallow);
+        return { shell, ore, sequence: [...pitSequence(firstShell), ...sequence.filter((b) => !firstShell[b])] };
+      }
+      return { shell, ore, sequence };
+    }
     const kOf = (b: number) => Math.floor(b / (NBX * NBY));
     const lowest = Math.min(...ore.map(kOf));
     ore = ore.filter((b) => kOf(b) !== lowest);
@@ -260,8 +283,10 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     const t = est.tonnes[b];
     if (oreSet.has(b)) {
       const p = path ? path.map((s) => s[Math.min(year - permitYears, MAX_YEARS)]) : undefined;
-      rev += t * blockRevenue(est, b, source.grade, plan, p) * risk.recovery;
-      cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
+      const enhanced = canEnhance(est, b, plan);
+      const recovery = Math.min(1, risk.recovery * (enhanced ? 1.03 : 1));
+      rev += t * blockRevenue(est, b, source.grade, plan, p) * recovery;
+      cost += t * productionBlockCost(est, b, plan, enhanced) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
       oreT += t; totalOre += t;
     } else {
       cost += t * meth(est, plan.method).mine * est.econ.envOpex * risk.opexMult;

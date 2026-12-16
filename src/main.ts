@@ -106,7 +106,7 @@ const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 /** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
 const usedTools = new Set<Tool>();
 const usedTabs = new Set<Tab>();
-const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
+const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false };
 const plan = { ...defaultPlan };
 
 function syncPlanControls() {
@@ -114,6 +114,8 @@ function syncPlanControls() {
   $<HTMLInputElement>('cutoff').value = String(plan.cutoff);
   $<HTMLInputElement>('capacity').value = String(plan.capacity);
   $<HTMLInputElement>('rail').checked = !!plan.rail;
+  $<HTMLInputElement>('shallowFirst').checked = !!plan.shallowFirst;
+  $<HTMLInputElement>('enhancedProcessing').checked = !!plan.enhancedProcessing;
 }
 
 const cur = () => (typeof world !== 'undefined' && world?.province.currency) || '$';
@@ -302,7 +304,9 @@ function updateProduction() {
   $('cutoffLabel').textContent = `${plan.cutoff} $/t`;
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('abandon').disabled = closed;
-  for (const id of ['method', 'cutoff', 'capacity', 'rail']) $<HTMLInputElement>(id).disabled = closed;
+  $('phaseRow').hidden = plan.method !== 'pit';
+  $('treatmentRow').hidden = !!world.province.costs || !!world.province.quarry;
+  for (const id of ['method', 'cutoff', 'capacity', 'rail', 'shallowFirst', 'enhancedProcessing']) $<HTMLInputElement>(id).disabled = closed;
   const model = currentEstimate();
   const f = forecast(model, plan);
   const pr = prudent(model, plan);
@@ -353,7 +357,7 @@ function updateProductionReview(base?: Outcome) {
 }
 
 function comparePlans(reference: Plan, base: Outcome, cautious: Outcome, current: Outcome, currentCautious: Outcome): string {
-  const title = (p: Plan) => `${METHODS_NAME[p.method]}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}`;
+  const title = (p: Plan) => `${METHODS_NAME[p.method]}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
   const rows = [
     ['Minerai retenu', fmtT(base.oreT), fmtT(current.oreT)],
     ['Stérile', fmtT(base.wasteT), fmtT(current.wasteT)],
@@ -1580,12 +1584,14 @@ $('openMine').onclick = () => {
   if (getLevel() === 'decouverte') {
     // niveau Découverte : marge minimale et capacité choisies par l'ingénieur, à partir de ta seule estimation
     const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
-    if (best) { Object.assign(plan, best); syncPlanControls(); }
+    if (best) { Object.assign(plan, defaultPlan, best); syncPlanControls(); }
   }
   designing = true; refresh();
 };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
+$<HTMLInputElement>('shallowFirst').onchange = (e) => { plan.shallowFirst = (e.target as HTMLInputElement).checked; refresh(); };
+$<HTMLInputElement>('enhancedProcessing').onchange = (e) => { plan.enhancedProcessing = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('rail').onchange = (e) => { plan.rail = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('capacity').oninput = (e) => { plan.capacity = Number((e.target as HTMLInputElement).value); refresh(); };
 

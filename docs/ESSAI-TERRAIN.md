@@ -12,7 +12,7 @@
 ## Décision de mine et carrière
 
 1. Mémoriser un plan, modifier la méthode, puis comparer le minerai retenu et la VAN.
-2. Faire varier les cours et vérifier comment change la prévision.
+2. En mode Étudiant, comparer une fosse en une ou deux phases, puis le traitement standard et renforcé. Faire varier les cours et comparer les prévisions. Le traitement renforcé et la phase à moins de 100 m sont des modèles pédagogiques simplifiés.
 3. Depuis Carrière, comparer les droits d’entrée et le budget disponible de deux offres.
 4. Exporter une carrière active et l’importer dans un autre profil. Vérifier la concession, le carnet et le solde.
 5. Après la vente, l’exploitation ou l’abandon, vérifier le solde avant et après rechargement.

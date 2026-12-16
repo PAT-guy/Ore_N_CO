@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
-import { estimateModel, trueModel } from '../src/blocks';
-import { forecast, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
+import { bidx, CAT_INDICATED, estimateModel, trueModel } from '../src/blocks';
+import { design, forecast, forecastAtPrices, nominalRisk, simulate, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
 
 const w = generateWorld(1, undefined, 'mixte');
 const holes = [];
@@ -70,4 +70,37 @@ describe('phase production', () => {
     expect(s.npv).not.toBeCloseTo(withMarket.npv, 0);
     expect(s.risk).toEqual(withMarket.risk);
   });
+
+  it('commence par la fosse peu profonde en conservant tous les blocs et leur découverture', () => {
+    const model = structuredClone(est);
+    model.tonnes.fill(0);
+    model.cat.fill(0);
+    model.grade.forEach((g) => g.fill(0));
+    const surfaceOre = bidx(10, 10, 10), deepOre = bidx(30, 30, 2), overburden = bidx(30, 30, 15);
+    for (const [b, depth] of [[surfaceOre, 80], [deepOre, 140]] as const) {
+      model.tonnes[b] = 50_000;
+      model.depthM[b] = depth;
+      model.cat[b] = CAT_INDICATED;
+      model.grade[0][b] = 1;
+    }
+    model.tonnes[overburden] = 10_000;
+    model.econ.rev[0] = 10_000;
+    const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2 };
+    const standard = design(model, plan);
+    const phased = design(model, { ...plan, shallowFirst: true });
+    expect(standard.sequence).toEqual([overburden, surfaceOre, deepOre]);
+    expect(phased.sequence).toEqual([surfaceOre, overburden, deepOre]);
+    expect(phased.ore).toEqual(standard.ore);
+  });
+
+  it('montre le compromis de traitement et simule un choc de cours sur la même séquence', () => {
+    const plan: Plan = { method: 'ug', cutoff: 10, capacity: 2 };
+    const standard = forecast(est, plan);
+    const higherRecovery = simulate(est, est, { ...plan, enhancedProcessing: true }, design(est, plan), undefined, nominalRisk('ug'));
+    expect(higherRecovery.rows[0].revenue).toBeGreaterThan(standard.rows[0].revenue);
+    expect(higherRecovery.rows[0].cost).toBeGreaterThan(standard.rows[0].cost);
+    expect(forecastAtPrices(est, plan, 1)).toEqual(standard);
+    expect(forecastAtPrices(est, plan, 0.8).npv).toBeLessThan(standard.npv);
+  });
+
 });
