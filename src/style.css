@@ -323,3 +323,16 @@ body.lvl-decouverte .adv { display: none !important; }
 #sideGrip:hover, #sideGrip.on { background: #232a36; }
 #sideGrip:has(+ #side.closed) { display: none; }
 @media (max-width: 900px) { #sideGrip, #mapGrip { display: none; } #map { max-width: 100%; width: 100% !important; } #mapWrap { width: 100%; } }
+
+#volume {
+  width: min(840px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+#volume::backdrop { background: #000b; }
+#volumeCanvas { display: block; width: 100%; height: auto; background: #101621; border-radius: 8px; }
+.volume-controls { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 12px; }
+.volume-controls label { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }

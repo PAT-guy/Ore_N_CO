@@ -17,6 +17,7 @@ export interface DebriefInput {
   plan: Plan;
   /** la mine a été exploitée (sinon abandon) */
   played: boolean;
+  sold?: boolean;
   outcome: Outcome | null;
   potentialNpv: number;
   potentialPlan: Plan | null;
@@ -341,7 +342,8 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     const parts: string[] = [];
     if (inp.note !== undefined) parts.push(`<p class="hint">Note : 10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
     if (inp.preds) parts.push(predHtml(inp.preds));
-    if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
+    if (inp.sold) parts.push('<p>Concession vendue à partir de la VAN prudente du plan étudié.</p>');
+    else if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {
       const max = Math.max(...a.waterfall.map((s) => Math.abs(s.npv)), 1);
       parts.push('<h3>Pourquoi le résultat diffère de la prévision</h3>' + a.waterfall.map((s, i) => {

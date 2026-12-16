@@ -63,7 +63,7 @@
         <div class="tab" id="tab-estimate">
           <div class="card">
             <h2>Ressources</h2>
-            <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button></div><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
+            <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button><button id="showVolume">Volume 3D</button></div><label class="row"><input id="showUncertainty" type="checkbox" /> Afficher l’incertitude</label><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
             <div id="resources"></div>
           </div>
         </div>
@@ -79,7 +79,7 @@
             <div class="row adv"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
             <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
             <div id="forecast" class="hint"></div>
-            <div class="row"><button id="launch" class="primary">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
+            <p id="careerOffer" class="hint" hidden></p><div class="row"><button id="sellProject" hidden>Vendre la concession</button><button id="launch" class="primary">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
             <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
             <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
             <div id="outcome"></div>
@@ -143,6 +143,17 @@
     </div>
   </div>
 
+  <dialog id="volume" aria-labelledby="volumeTitle">
+    <div class="dhead"><h2 id="volumeTitle">Modèle de blocs en 3D</h2><form method="dialog"><button>Fermer</button></form></div>
+    <canvas id="volumeCanvas" width="840" height="490" aria-label="Projection du modèle estimé et des trajectoires de forage"></canvas>
+    <div class="volume-controls">
+      <label>Rotation <input id="volumeAz" type="range" min="0" max="360" value="35" /></label>
+      <label>Inclinaison <input id="volumeTilt" type="range" min="10" max="80" value="38" /></label>
+      <label>Altitude maximale <input id="volumeCeiling" type="range" min="1" value="36" /> <output id="volumeAltitude"></output></label>
+    </div>
+    <p id="volumeStatus" class="hint"></p>
+    <p class="hint">Relief en gris, forages en jaune. Blocs verts si leur valeur nette est positive, rouges dans le cas inverse. Les couleurs pâles indiquent les blocs inférés.</p>
+  </dialog>
   <div id="home" class="home" style="display:none"></div>
 
   <div id="newGame" class="modal drawer" style="display:none">
@@ -185,7 +196,7 @@
       <div class="sheetwrap"><nav id="sheetList"></nav><div id="sheetBody"></div></div></div>
   </div>
 
-  <div id="debrief" class="modal" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="dcontent"></div></div></div>
+  <div id="debrief" class="modal" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

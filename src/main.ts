@@ -1,3 +1,5 @@
+import { CAREER_CAPITAL, CAREER_MINIMUM, careerConcession, careerProceeds, readCareer, settleConcession, writeCareer, type Decision } from './career';
+import { drawSubsurface } from './subsurface';
 import { mulberry32 } from './rng';
 import { marketHtml } from './market';
 import { SCHEMAS, playFormation } from './formation';
@@ -8,7 +10,7 @@ import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
-import { estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { BZ, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { forecast, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
@@ -58,6 +60,13 @@ const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice'
 let estCache: { n: number; model: BlockModel } | null = null;
 let truthCache: BlockModel | null = null;
 let showTruth = false;
+let showUncertainty = false;
+let career = readCareer();
+let inCareer = false;
+let careerSaved = true;
+let sold = false;
+const careerMoney = (value: number) => value.toLocaleString('fr-FR') + ' $';
+const careerLabels = { mine: 'Exploitation', sale: 'Vente', abandon: 'Abandon' };
 let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
@@ -90,7 +99,15 @@ const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 /** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
 const usedTools = new Set<Tool>();
 const usedTabs = new Set<Tab>();
-const plan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
+const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false };
+const plan = { ...defaultPlan };
+
+function syncPlanControls() {
+  $<HTMLSelectElement>('method').value = plan.method;
+  $<HTMLInputElement>('cutoff').value = String(plan.cutoff);
+  $<HTMLInputElement>('capacity').value = String(plan.capacity);
+  $<HTMLInputElement>('rail').checked = !!plan.rail;
+}
 
 const cur = () => (typeof world !== 'undefined' && world?.province.currency) || '$';
 /** En carrière, la géochimie des métaux n'a pas de sens : seuls magnétisme et gravimétrie restent. */
@@ -227,6 +244,14 @@ function updateProduction() {
   for (const id of ['method', 'cutoff', 'capacity', 'rail']) $<HTMLInputElement>(id).disabled = closed;
   const f = forecast(currentEstimate(), plan);
   const pr = prudent(currentEstimate(), plan);
+  const offer = careerProceeds(pr.npv);
+  $('careerOffer').hidden = !inCareer || closed;
+  $('careerOffer').textContent = offer > 0
+    ? `Offre de rachat pour ce plan · ${careerMoney(offer)} (1 % de la VAN prudente, plafonné à 3 M$).`
+    : 'Aucune offre de rachat pour ce plan. Les acheteurs exigent une VAN prudente positive.';
+  const sell = $<HTMLButtonElement>('sellProject');
+  sell.hidden = !inCareer;
+  sell.disabled = closed || offer <= 0;
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   $('forecast').innerHTML = f.oreT
     ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
@@ -298,6 +323,7 @@ function outcomeHtml(r: Outcome): string {
   const spent = START_BUDGET - budget;
   const { share: sh, score, eff } = finalScore();
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
+  if (sold) return '<div class="hint"><b>Concession vendue</b><br>Le produit de la vente a été versé à la trésorerie de la carrière.</div>';
   if (abandoned) {
     const wise = potentialNpv <= 0;
     return `<div class="hint"><b>Projet abandonné</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (justesse des prédictions ${pct(finalScore().acc)})<br>Score : 0 M$ (${money(spent)} d'exploration financés par les actionnaires).<br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Tu es passé à côté.`}</div>`;
@@ -320,6 +346,8 @@ function updateResources() {
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
   $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
+  $<HTMLButtonElement>('showVolume').disabled = !holes.length;
+  $<HTMLInputElement>('showUncertainty').disabled = !holes.length;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
@@ -367,7 +395,8 @@ function renderBase() {
   mapCv.height = H * S;
   off.width = W;
   off.height = H;
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: mode === 'blocks' || mode === 'blocksSec' ? currentModel() : undefined, hideVeg: god && hideVeg, samples: holes }), 0, 0);
+  const blockView = mode === 'blocks' || mode === 'blocksSec';
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: blockView ? (showUncertainty ? currentEstimate() : currentModel()) : undefined, uncertainty: blockView && showUncertainty, hideVeg: god && hideVeg, samples: holes }), 0, 0);
 }
 
 /** Coupe omnisciente : figurés lithologiques par-dessus les couleurs, et failles nommées. */
@@ -623,7 +652,9 @@ function draw() {
   }
   const rocks = mode === 'surface' ? [...used].sort((a, b) => a - b) : ROCK_INFO.map((_, i) => i).slice(1);
   $('legend').innerHTML = mode === 'blocks' || mode === 'blocksSec'
-    ? '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
+    ? showUncertainty
+      ? '<span>Variance de krigeage / palier</span><span><i style="background:#31a3bc"></i>Faible</span><span><i style="background:#ab9272"></i>Intermédiaire</span><span><i style="background:#eb893a"></i>Élevée</span><span><i style="background:#535b6b"></i>Au palier ou sans estimation</span>'
+      : '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
     : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}</span>`).join('') +
       (mode === 'surface' ? [...altSeen].map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${ALT_INFO[a].name}</span>`).join('') + '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
 }
@@ -841,7 +872,7 @@ function holeList() {
 }
 
 function hud() {
-  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span>${scenario ? `${scenario.kind === 'mission' ? 'Mission' : 'Atelier'} <b>${scenario.title}</b>` : classCode ? `Classe <b>${classCode}</b>` : `Graine <b>${world.seed.toLocaleString('fr-FR')}</b>`}</span>${scenario?.freeDrill ? '<span class="hint">forages gratuits</span>' : ''}`;
+  $('hud').innerHTML = `<span>Budget <b>${money(budget)}</b></span><span>${T('Dilution du capital', 'Part')} <b>${pct(share())}</b></span><span>Forages <b>${holes.length}</b></span><span>${scenario ? `${scenario.kind === 'mission' ? 'Mission' : 'Atelier'} <b>${scenario.title}</b>` : inCareer && career ? `Carrière <b>Concession ${career.results.length + (closed ? 0 : 1)}</b>` : classCode ? `Classe <b>${classCode}</b>` : `Graine <b>${world.seed.toLocaleString('fr-FR')}</b>`}</span>${scenario?.freeDrill ? '<span class="hint">forages gratuits</span>' : ''}`;
 }
 
 const narrow = () => window.matchMedia('(max-width: 900px)').matches;
@@ -951,18 +982,28 @@ let saveTimer = 0;
 function autosave() {
   if (restoring || !started) return;
   clearTimeout(saveTimer);
+  if (inCareer && career) {
+    if (!closed) {
+      career = { ...career, active: snapshot() };
+      careerSaved = writeCareer(career);
+    }
+    return;
+  }
   saveTimer = window.setTimeout(() => (closed ? clearSave() : writeSave(snapshot())), 400);
 }
 
 /** Reprend une partie sauvegardée. Renvoie un message d'erreur, ou null si tout s'est bien passé. */
-function restore(d: SaveData): string | null {
+function restore(d: SaveData, careerGame = false): string | null {
   const sc = d.scenario ? [...MISSIONS, ...ATELIERS].find((s) => s.id === d.scenario) : null;
   restoring = true;
   try {
     if (sc) startScenario(sc);
-    else startFree(d.seed, d.province, d.ctx, d.diff, d.classCode);
+    else startFree(d.seed, d.province, d.ctx, d.diff, d.classCode, careerGame);
     if (fingerprint(world) !== d.fingerprint) {
-      clearSave();
+      if (careerGame && career) {
+        career = { ...career, active: snapshot() };
+        careerSaved = writeCareer(career);
+      } else clearSave();
       return `Cette sauvegarde vient d'une autre version du jeu (${d.game}) : le monde a changé depuis et elle ne peut pas être reprise. Une nouvelle partie a été lancée sur la même graine.`;
     }
     const pre = holes.length; // forages déjà en place d'un atelier
@@ -973,7 +1014,7 @@ function restore(d: SaveData): string | null {
     traces = d.traces ?? [];
     measures = d.measures ?? [];
     Object.assign(plan, d.plan);
-    $<HTMLInputElement>('rail').checked = !!plan.rail;
+    syncPlanControls();
     designing = d.designing;
     budget = d.budget;
     estCache = null;
@@ -987,11 +1028,13 @@ function restore(d: SaveData): string | null {
 function alertMsg(m: string) { $('coords').textContent = m; }
 
 function updateSaveUi() {
-  $('saveInfo').textContent = closed
+  $('saveInfo').textContent = inCareer
+    ? careerSaved ? 'Ta carrière est sauvegardée séparément dans ce navigateur.' : 'Le navigateur n’a pas pu enregistrer ta carrière.'
+    : closed
     ? 'Partie terminée : rien à sauvegarder. La sauvegarde automatique reprend à la prochaine partie.'
     : 'Ta partie est sauvegardée automatiquement dans ce navigateur. Exporte-la pour la garder ou la continuer sur un autre appareil.';
-  $<HTMLButtonElement>('exportBtn').disabled = closed || !started;
-  $<HTMLButtonElement>('copyBtn').disabled = closed || !started;
+  $<HTMLButtonElement>('exportBtn').disabled = closed || !started || inCareer;
+  $<HTMLButtonElement>('copyBtn').disabled = closed || !started || inCareer;
 }
 
 function refresh() {
@@ -1013,7 +1056,9 @@ function refresh() {
 }
 
 function newWorld(seed: number) {
-  START_BUDGET = DIFFS[diffIdx].budget;
+  START_BUDGET = inCareer && career ? career.cash : DIFFS[diffIdx].budget;
+  showUncertainty = false;
+  $<HTMLInputElement>('showUncertainty').checked = false;
   world = generateWorld(seed, forcedCtx, forcedProv);
   relabelSurveys(world);
   survey = '';
@@ -1044,13 +1089,14 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   abandoned = false;
+  sold = false;
   lastLocs = null;
   $('debrief').style.display = 'none';
   $('core').style.display = 'none';
   $('cash').style.display = 'none';
   hidePending();
-  plan.rail = false;
-  $<HTMLInputElement>('rail').checked = false;
+  Object.assign(plan, defaultPlan);
+  syncPlanControls();
   viewedBlocks = false;
   ack0 = false;
   skipped = new Set();
@@ -1179,6 +1225,7 @@ mapCv.addEventListener('pointerup', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if ($<HTMLDialogElement>('volume').open) return;
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
   const inPlan = !!document.activeElement?.closest('#plan');
   if (e.key === 'Enter' && inPlan && pendingDrill) { e.preventDefault(); confirmDrill(); return; }
@@ -1216,13 +1263,42 @@ $('showBlocksSec').onclick = () => {
   pos = holes.length ? Math.round(holes.reduce((a, h) => a + h.y, 0) / holes.length) : NY >> 1;
   refresh();
 };
+$<HTMLInputElement>('showUncertainty').onchange = (e) => {
+  showUncertainty = (e.target as HTMLInputElement).checked;
+  if (showUncertainty && mode !== 'blocksSec') mode = 'blocks';
+  refresh();
+};
+
+const volume = $<HTMLDialogElement>('volume');
+const ceiling = $<HTMLInputElement>('volumeCeiling');
+ceiling.max = String(NBZ);
+let volumeFrame = 0;
+function updateVolume() {
+  cancelAnimationFrame(volumeFrame);
+  volumeFrame = requestAnimationFrame(() => {
+    if (!volume.open) return;
+    const k = Number(ceiling.value);
+    const count = drawSubsurface($('volumeCanvas'), world, currentEstimate(), holes,
+      Number($<HTMLInputElement>('volumeAz').value), Number($<HTMLInputElement>('volumeTilt').value), k);
+    $('volumeAltitude').textContent = `${k * BZ * CELL_M} m`;
+    $('volumeStatus').textContent = count
+      ? `${count.toLocaleString('fr-FR')} blocs estimés · ${holes.length} forage(s)`
+      : 'Aucun bloc classé sous cette altitude. Remonte la coupe ou complète les forages.';
+  });
+}
+$('showVolume').onclick = () => {
+  ceiling.value = String(NBZ);
+  volume.showModal();
+  updateVolume();
+};
+for (const id of ['volumeAz', 'volumeTilt', 'volumeCeiling']) $(id).oninput = updateVolume;
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
 $('openMine').onclick = () => {
   if (!holes.length) return;
   if (getLevel() === 'decouverte') {
     // niveau Découverte : marge minimale et capacité choisies par l'ingénieur, à partir de ta seule estimation
     const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
-    if (best) { plan.cutoff = best.cutoff; plan.capacity = best.capacity; plan.method = best.method; plan.rail = best.rail; $<HTMLInputElement>('rail').checked = !!best.rail; $<HTMLInputElement>('cutoff').value = String(best.cutoff); $<HTMLInputElement>('capacity').value = String(best.capacity); $<HTMLSelectElement>('method').value = best.method; }
+    if (best) { Object.assign(plan, best); syncPlanControls(); }
   }
   designing = true; setTab('exploit'); refresh();
 };
@@ -1231,7 +1307,11 @@ $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target 
 $<HTMLInputElement>('rail').onchange = (e) => { plan.rail = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('capacity').oninput = (e) => { plan.capacity = Number((e.target as HTMLInputElement).value); refresh(); };
 
-function finish(o: Outcome) {
+function finish(o: Outcome, decision: Decision = 'mine', saleNpv = 0) {
+  if (inCareer && career) {
+    career = settleConcession(career, decision, budget, decision === 'sale' ? saleNpv : o.npv);
+    careerSaved = writeCareer(career);
+  }
   mineOutcome = o;
   closed = true;
   pendingDrill = null;
@@ -1242,7 +1322,7 @@ function finish(o: Outcome) {
   potentialPlan = pot.plan;
   scoreNpv = abandoned ? 0 : scoreRealize(currentEstimate(), tru, plan, world.seed, DIFFS[diffIdx].k).npv;
   const fs = finalScore();
-  saveScore(fs.score, fs.eff, fs.note);
+  if (!sold) saveScore(fs.score, fs.eff, fs.note);
   refresh();
   fillSelects();
   if (abandoned) { showDebrief(); return; }
@@ -1250,17 +1330,23 @@ function finish(o: Outcome) {
   const n = o.rows.length, per = Math.max(60, Math.min(250, 4000 / Math.max(n, 1)));
   let k = 0;
   let r = 0;
-  const reh = () => { r = Math.min(1, r + 0.05); drawCash(o, n, r); if (r < 1) setTimeout(reh, 70); else setTimeout(showDebrief, 700); };
-  const tick = () => { drawCash(o, k); if (k++ < n) setTimeout(tick, per); else setTimeout(reh, 300); };
+  const reh = () => { if (mineOutcome !== o) return; r = Math.min(1, r + 0.05); drawCash(o, n, r); if (r < 1) setTimeout(reh, 70); else setTimeout(() => { if (mineOutcome === o) showDebrief(); }, 700); };
+  const tick = () => { if (mineOutcome !== o) return; drawCash(o, k); if (k++ < n) setTimeout(tick, per); else setTimeout(reh, 300); };
   tick();
 }
 
 function showDebrief() {
   $('debrief').style.display = '';
+  const result = inCareer ? career?.results.at(-1) : undefined;
+  $('careerResult').hidden = !result;
+  if (result && career) {
+    $('careerResult').innerHTML = `<b>${careerLabels[result.decision]}</b> · Exploration ${careerMoney(result.spent)} · Recettes ${careerMoney(result.proceeds)}<br>Trésorerie ${careerMoney(career.cash)}<br><button id="careerNext" class="primary">Retour à la carrière</button>${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder ce résultat.</p>'}`;
+    $('careerNext').onclick = () => { $('debrief').style.display = 'none'; showHome('career'); };
+  }
   const dIn = {
-    world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned,
+    world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned, sold,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k, start: marketNow(),
-    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: finalScore().note,
+    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: sold ? undefined : finalScore().note,
     traces, measures,
   };
   lastLocs = depositLocations(analyse(dIn));
@@ -1268,6 +1354,7 @@ function showDebrief() {
     sheets: (locs) => { lastLocs = locs; openSheets(world, locs); },
     replay: () => { $('debrief').style.display = 'none'; if (scenario) startScenario(scenario); else newWorld(world.seed); },
   });
+  $('dReplay').hidden = inCareer;
 }
 $('dclose').onclick = () => { $('debrief').style.display = 'none'; };
 $('reopenDebrief').onclick = showDebrief;
@@ -1276,10 +1363,16 @@ $('launch').onclick = () => {
   if (closed) return;
   finish(realize(currentEstimate(), (truthCache ??= trueModel(world)), plan, world.seed, DIFFS[diffIdx].k, marketNow()));
 };
-$('abandon').onclick = () => {
-  if (closed) return;
+function closeWithoutMine(decision: 'sale' | 'abandon', npv = 0) {
   abandoned = true;
-  finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [], permitYears: 0, permitCost: 0, closure: 0, areaHa: 0, nearVillage: 0 });
+  sold = decision === 'sale';
+  finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [], permitYears: 0, permitCost: 0, closure: 0, areaHa: 0, nearVillage: 0 }, decision, npv);
+}
+$('abandon').onclick = () => { if (!closed) closeWithoutMine('abandon'); };
+$('sellProject').onclick = () => {
+  if (closed || !inCareer) return;
+  const npv = prudent(currentEstimate(), plan).npv;
+  if (careerProceeds(npv) > 0) closeWithoutMine('sale', npv);
 };
 
 /** Frise du projet : instruction, construction, production, fermeture, flux d'argent par année. */
@@ -1337,6 +1430,7 @@ $('regen').onclick = () => {
   forcedCtx = ($<HTMLSelectElement>('ctx').value || undefined) as ContextId | undefined;
   diffIdx = Number($<HTMLSelectElement>('diff').value);
   $('newGame').style.display = 'none';
+  inCareer = false;
   scenario = null;
   classCode = null;
   started = true;
@@ -1394,6 +1488,7 @@ $<HTMLInputElement>('god').onchange = (e) => {
 // ------------------------------------------------------------------ accueil et modes de jeu
 
 function startScenario(sc: Scenario) {
+  inCareer = false;
   scenario = sc;
   scenarioDone = false;
   classCode = null;
@@ -1416,7 +1511,8 @@ function startScenario(sc: Scenario) {
   refresh();
 }
 
-function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | undefined, diff: number, code: string | null = null) {
+function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | undefined, diff: number, code: string | null = null, careerGame = false) {
+  inCareer = careerGame;
   scenario = null;
   classCode = code;
   forcedProv = prov;
@@ -1429,7 +1525,7 @@ function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | 
 
 const todaySeed = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 
-function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
+function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 'main') {
   const el = $('home');
   el.style.display = '';
   const prog = readProgress();
@@ -1444,10 +1540,11 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
       <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
         ${card('campaign', 'Campagne', `${MISSIONS.length} missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.`, `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
+        ${card('career', 'Carrière', 'Fais grandir ta société en explorant plusieurs concessions. Exploite, vends ou abandonne chaque projet.', career ? careerMoney(career.cash) + ' en trésorerie' : 'Capital de départ · 3 M$')}
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
-      </div>${started ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
+      </div>${started && !inCareer ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
   } else if (view === 'campaign' || view === 'ateliers') {
     const list = view === 'campaign' ? MISSIONS : ATELIERS;
     body = `${back}<h2 class="title big">${view === 'campaign' ? 'Campagne' : 'Ateliers'}</h2><p class="hint">${view === 'campaign' ? 'Chaque mission débloque la suivante. Les consignes s\'affichent au-dessus de la carte.' : 'Forages gratuits : seule la compétence travaillée compte.'}</p><div class="hlist">${list.map((sc, i) => {
@@ -1455,6 +1552,16 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
       const st = prog[sc.id];
       return `<div class="hrow${open ? '' : ' locked'}"><div class="hnum">${view === 'campaign' ? i + 1 : '◆'}</div><div class="htxt"><b>${sc.title}</b><span>${sc.skill}. ${sc.goal}</span></div><div class="hst">${st?.done ? '<span class="okb">Réussi</span>' : open ? '' : 'Verrouillé'}</div><button class="primary" data-sc="${sc.id}" ${open ? '' : 'disabled'}>${st?.done ? 'Rejouer' : 'Jouer'}</button></div>`;
     }).join('')}</div>`;
+  } else if (view === 'career') {
+    const history = career?.results ?? [];
+    const exhausted = !!career && career.cash < CAREER_MINIMUM;
+    const label = career?.active ? 'Reprendre la concession' : career ? 'Explorer la prochaine concession' : 'Créer une société';
+    body = `${back}<h2 class="title big">Carrière</h2>
+      <p>Trésorerie <b>${careerMoney(career?.cash ?? CAREER_CAPITAL)}</b> · ${history.length} concession(s) terminée(s)</p>
+      <p class="hint">Les dépenses d’exploration sont imputées à ta trésorerie. La société encaisse 1 % de la VAN positive d’une mine exploitée, ou 1 % de la VAN prudente pour une vente, avec un plafond de 3 M$ par concession.</p>
+      ${exhausted ? '<p>La trésorerie est inférieure aux 300 000 $ nécessaires pour ouvrir une concession.</p><button data-go="career-reset">Repartir avec une nouvelle société</button>' : `<button class="primary" data-go="career-play">${label}</button>`}
+      <div class="hlist">${history.map((r, i) => `<div class="hpanel"><b>Concession ${i + 1} · ${careerLabels[r.decision]}</b><br>Exploration ${careerMoney(r.spent)} · Recettes ${careerMoney(r.proceeds)}</div>`).reverse().join('')}</div>
+      ${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder la carrière.</p>'}`;
   } else if (view === 'class') {
     body = `${back}<h2 class="title big">Défi du jour et classe</h2>
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
@@ -1465,7 +1572,22 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' = 'main') {
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
-    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class') showHome(g);
+    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career') showHome(g);
+    else if (g === 'career-play' || g === 'career-reset') {
+      if (started && !closed && !inCareer) writeSave(snapshot());
+      if (g === 'career-reset' && !window.confirm('Créer une nouvelle société effacera l’historique de cette carrière. Continuer ?')) return;
+      if (!career || g === 'career-reset') career = { seed: randomSeed(), cash: CAREER_CAPITAL, results: [], active: null };
+      if (career.active) {
+        if (inCareer && !closed) $('home').style.display = 'none';
+        else {
+          const err = restore(career.active, true);
+          if (err) alertMsg(err);
+        }
+      } else {
+        const { seed, province } = careerConcession(career);
+        startFree(seed, province, undefined, 1, null, true);
+      }
+    }
     else if (g === 'free') { $('home').style.display = 'none'; $('newGame').style.display = ''; if (getLevel() === 'decouverte') $<HTMLSelectElement>('diff').value = '0'; }
     else if (g === 'resume') $('home').style.display = 'none';
     else if (g === 'restore' && saved) { const err = restore(saved); if (err) { $('saveMsg').textContent = err; alertMsg(err); } }
