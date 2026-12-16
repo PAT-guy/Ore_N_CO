@@ -130,9 +130,28 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .wf .bar i { display: block; height: 100%; border-radius: 3px; }
 .lesson { font-size: 13.5px; line-height: 1.5; color: #cfd6e2; border-left: 3px solid #3a4a66; padding-left: 10px; margin: 8px 0; }
 
-.modal .dbox { background: var(--panel); border-color: var(--line); border-radius: 12px; }
+:is(.modal, .native-modal) .dbox { background: var(--panel); border-color: var(--line); border-radius: 12px; }
 #dcontent button.on { background: var(--accent); border-color: var(--accent); color: #161a22; }
 .lesson { border-left-color: var(--accent); }
+
+.native-modal {
+  position: fixed;
+  inset: 0;
+  width: min(1100px, calc(100% - 48px));
+  max-width: none;
+  max-height: calc(100dvh - 48px);
+  margin: 24px auto auto;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  overscroll-behavior: contain;
+}
+.native-modal::backdrop { background: #000b; }
+.native-modal#sheets { width: min(1000px, calc(100% - 48px)); }
+.native-modal.drawer { width: min(440px, 100%); max-height: 100dvh; height: 100%; margin: 0 0 0 auto; border-radius: 0; }
+.native-modal.drawer .dbox { min-height: 100%; border-width: 0 0 0 1px; border-radius: 0; padding: 22px; display: flex; flex-direction: column; gap: 16px; }
 
 /* téléphone : onglets en bas, panneau en tiroir */
 @media (max-width: 900px) {
@@ -160,6 +179,11 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   #plan, #core { margin-bottom: 8px; }
   .wf { grid-template-columns: 1fr; gap: 2px; }
   .modal { padding: 8px; }
+  .native-modal:not(.drawer), .native-modal#sheets {
+    width: calc(100% - 16px);
+    max-height: calc(100dvh - 16px);
+    margin-top: 8px;
+  }
   .term:hover::after, .term:focus::after { position: fixed; left: 8px; right: 8px; top: auto; bottom: 72px; width: auto; }
   html, body { overflow: auto; height: auto; }
   #app { height: auto; min-height: 100%; }

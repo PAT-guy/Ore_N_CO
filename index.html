@@ -185,18 +185,18 @@
       <div id="formCap" class="hint" style="min-height:4.5em"></div>
       <div class="row"><button id="formPrev">← Précédent</button><span id="formStep" class="hint"></span><button id="formReplay">Rejouer</button><button id="formNext" class="primary">Suivant →</button></div></div>
   </div>
-  <div id="gloss" class="modal drawer" style="display:none">
-    <div class="dbox"><div class="dhead"><h2 class="title">Glossaire</h2><button id="glossClose" class="x" title="Fermer">×</button></div>
-      <input id="glossSearch" type="search" placeholder="Rechercher un terme..." />
+  <dialog id="gloss" class="native-modal drawer" aria-labelledby="glossTitle" closedby="any">
+    <div class="dbox"><div class="dhead"><h2 id="glossTitle" class="title">Glossaire</h2><button id="glossClose" class="x" aria-label="Fermer le glossaire">×</button></div>
+      <input id="glossSearch" type="search" aria-label="Rechercher dans le glossaire" autofocus placeholder="Rechercher un terme..." />
       <div id="glossBody" class="gloss"></div></div>
-  </div>
+  </dialog>
 
-  <div id="sheets" class="modal" style="display:none">
-    <div class="dbox sheets"><div class="dhead"><div><h2 class="title">Fiches de gîtes</h2><p class="hint">Les types de minéralisation de ce monde</p></div><button id="sheetsClose" class="x" title="Fermer">×</button></div>
+  <dialog id="sheets" class="native-modal" aria-labelledby="sheetsTitle" closedby="any">
+    <div class="dbox sheets"><div class="dhead"><div><h2 id="sheetsTitle" class="title">Fiches de gîtes</h2><p class="hint">Les types de minéralisation de ce monde</p></div><button id="sheetsClose" class="x" aria-label="Fermer les fiches de gîtes" autofocus>×</button></div>
       <div class="sheetwrap"><nav id="sheetList"></nav><div id="sheetBody"></div></div></div>
-  </div>
+  </dialog>
 
-  <div id="debrief" class="modal" style="display:none"><div class="dbox"><div class="dhead"><h2>Débriefing</h2><button id="dclose">Fermer</button></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></div>
+  <dialog id="debrief" class="native-modal" aria-labelledby="debriefTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="debriefTitle">Débriefing</h2><button id="dclose" autofocus>Fermer</button></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

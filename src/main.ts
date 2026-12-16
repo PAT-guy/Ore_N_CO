@@ -122,7 +122,7 @@ const pct = (v: number) => `${Math.round(100 * v)} %`;
 
 function fillSelects() {
   const view = $<HTMLSelectElement>('view');
-  view.innerHTML = '';
+  view.replaceChildren();
   const opts: ViewMode[] = ['surface', 'relief', 'interpSec'];
   if (holes.length) opts.push('blocks', 'blocksSec');
   if (survey) opts.push('survey');
@@ -132,7 +132,7 @@ function fillSelects() {
   if (!opts.includes(mode)) mode = 'surface';
   view.value = mode;
   const sv = $<HTMLSelectElement>('survey');
-  sv.innerHTML = '';
+  sv.replaceChildren();
   sv.add(new Option('Choisir un levé...', ''));
   visibleSurveys().forEach((d) => sv.add(new Option(`${d.label} (${d.rate} ${cur()}/station)`, d.kind)));
   sv.value = survey;
@@ -140,7 +140,7 @@ function fillSelects() {
   document.querySelectorAll<HTMLButtonElement>('#svPills .pill').forEach((b) => (b.onclick = () => { sv.value = b.dataset.sv!; sv.dispatchEvent(new Event('change')); }));
   syncPills();
   const ov = $<HTMLSelectElement>('overlay');
-  ov.innerHTML = '';
+  ov.replaceChildren();
   ov.add(new Option('Aucune', '-1'));
   COMMODITIES.forEach((c, i) => ov.add(new Option(c.name, String(i))));
   ov.value = String(overlay);
@@ -196,6 +196,11 @@ function setTab(t: Tab, open = true) {
   if (open) $('side').classList.remove('closed');
   document.querySelectorAll<HTMLButtonElement>('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
   document.querySelectorAll<HTMLElement>('.tab').forEach((el) => el.classList.toggle('on', el.id === `tab-${t}`));
+  if (open && t === 'estimate') updateResources();
+  if (open && t === 'exploit') {
+    updateProductionIntro();
+    updateProduction();
+  }
 }
 
 // ------------------------------------------------------------------ modèles
@@ -234,6 +239,8 @@ function summaryHtml(title: string, s: Summary): string {
 }
 
 function updateProduction() {
+  $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
+  $('reopenDebrief').style.display = closed ? '' : 'none';
   $('prod').style.display = designing || closed ? '' : 'none';
   $('openMine').style.display = designing || closed ? 'none' : '';
   if (!designing && !closed) return;
@@ -337,21 +344,22 @@ function outcomeHtml(r: Outcome): string {
 const month = () => holes.length + Math.max(0, [...surveyData.keys()].length - (scenario?.freeSurveys?.length ?? 0));
 const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 
-function updateResources() {
+function updateProductionIntro() {
   const e = makeEcon(world.seed, world.env, world.province);
   const q = e.quarry;
   if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires. Interdit ici : le village et 200 m autour (cercle rouge), le lit des rivières principales et leurs berges.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else if (world.province.nugget) $('prices').innerHTML = `<b>Gemmes</b> : il n'y a pas de cours officiel, chaque pierre est négociée selon sa taille, sa couleur et sa pureté. Valeur moyenne du carat brut retenue : diamant ${Math.round(e.rev[0] * 100 / 0.9)} $, rubis et saphir ${Math.round(e.rev[1] * 100 / 0.8)} $, émeraude ${Math.round(e.rev[2] * 100 / 0.8)} $, tourmaline et béryl ${Math.round(e.rev[3] * 100 / 0.8)} $ (moyenne d'un tout-venant : beaucoup de petites pierres, quelques belles). Traitement par milieu dense et tri optique : moins cher qu'une usine de métaux.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
+}
+
+function updateResources() {
   $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
   $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
   $<HTMLButtonElement>('showVolume').disabled = !holes.length;
   $<HTMLInputElement>('showUncertainty').disabled = !holes.length;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
-  $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
-  $('reopenDebrief').style.display = closed ? '' : 'none';
   let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
   if (holes.length) {
     const model = currentEstimate();
@@ -382,7 +390,7 @@ function updateSurveyUi() {
   $('surveyInfo').innerHTML = bought.length ? `Levés achetés : ${bought.join(', ')}.` : '';
   const layer = surveyLayer();
   const box = $('scale');
-  if (!def || !layer || mode !== 'survey') { box.innerHTML = ''; return; }
+  if (!def || !layer || mode !== 'survey') { box.replaceChildren(); return; }
   const grad = Array.from({ length: 8 }, (_, i) => `rgb(${colormap(i / 7).map(Math.round).join(',')})`).join(',');
   box.innerHTML = `<div style="height:10px;background:linear-gradient(90deg,${grad});border-radius:3px;margin-top:4px"></div><div class="hint">${def.label} : ${layer.lo.toFixed(1)} à ${layer.hi.toFixed(1)} ${def.unit}</div>`;
 }
@@ -741,7 +749,7 @@ function openCore(h: Hole, animate: boolean) {
   $('coreSub').textContent = `${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`;
   $('core').style.display = '';
   setTab('explore');
-  $('coreText').innerHTML = '';
+  $('coreText').replaceChildren();
   cancelAnimationFrame(coreAnim);
   if (!animate) { drawLog(h, h.cells); coreText(h); return; }
   let rows = 0;
@@ -1046,8 +1054,15 @@ function refresh() {
   renderGuide();
   renderScores();
   updateSlider();
-  updateResources();
-  updateProduction();
+  // L'estimation est coûteuse. Une vue de blocs ou une mission peut encore
+  // en avoir besoin avant l'ouverture de l'onglet.
+  if (!$('side').classList.contains('closed')) {
+    if (curTab === 'estimate') updateResources();
+    if (curTab === 'exploit') {
+      updateProductionIntro();
+      updateProduction();
+    }
+  }
   updateSurveyUi();
   updateInterpUi();
   draw();
@@ -1091,7 +1106,7 @@ function newWorld(seed: number) {
   abandoned = false;
   sold = false;
   lastLocs = null;
-  $('debrief').style.display = 'none';
+  $<HTMLDialogElement>('debrief').close();
   $('core').style.display = 'none';
   $('cash').style.display = 'none';
   hidePending();
@@ -1225,7 +1240,7 @@ mapCv.addEventListener('pointerup', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if ($<HTMLDialogElement>('volume').open) return;
+  if (e.isComposing || e.keyCode === 229 || document.querySelector('dialog:modal')) return;
   const tag = (document.activeElement?.tagName ?? '').toLowerCase();
   const inPlan = !!document.activeElement?.closest('#plan');
   if (e.key === 'Enter' && inPlan && pendingDrill) { e.preventDefault(); confirmDrill(); return; }
@@ -1300,7 +1315,7 @@ $('openMine').onclick = () => {
     const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
     if (best) { Object.assign(plan, best); syncPlanControls(); }
   }
-  designing = true; setTab('exploit'); refresh();
+  designing = true; refresh();
 };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
@@ -1336,12 +1351,11 @@ function finish(o: Outcome, decision: Decision = 'mine', saleNpv = 0) {
 }
 
 function showDebrief() {
-  $('debrief').style.display = '';
   const result = inCareer ? career?.results.at(-1) : undefined;
   $('careerResult').hidden = !result;
   if (result && career) {
     $('careerResult').innerHTML = `<b>${careerLabels[result.decision]}</b> · Exploration ${careerMoney(result.spent)} · Recettes ${careerMoney(result.proceeds)}<br>Trésorerie ${careerMoney(career.cash)}<br><button id="careerNext" class="primary">Retour à la carrière</button>${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder ce résultat.</p>'}`;
-    $('careerNext').onclick = () => { $('debrief').style.display = 'none'; showHome('career'); };
+    $('careerNext').onclick = () => { $<HTMLDialogElement>('debrief').close(); showHome('career'); };
   }
   const dIn = {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned, sold,
@@ -1352,11 +1366,19 @@ function showDebrief() {
   lastLocs = depositLocations(analyse(dIn));
   openDebrief($('dcontent'), dIn, {
     sheets: (locs) => { lastLocs = locs; openSheets(world, locs); },
-    replay: () => { $('debrief').style.display = 'none'; if (scenario) startScenario(scenario); else newWorld(world.seed); },
+    replay: () => { $<HTMLDialogElement>('debrief').close(); if (scenario) startScenario(scenario); else newWorld(world.seed); },
   });
   $('dReplay').hidden = inCareer;
+  const dialog = $<HTMLDialogElement>('debrief');
+  if (!dialog.open) {
+    // Après une décision, le bouton d'origine est désactivé.
+    // Le navigateur mémorise le contrôle permettant de rouvrir le débriefing.
+    const active = document.activeElement;
+    if (active === document.body && $('reopenDebrief').getClientRects().length) $('reopenDebrief').focus();
+    dialog.showModal();
+  }
 }
-$('dclose').onclick = () => { $('debrief').style.display = 'none'; };
+$('dclose').onclick = () => { $<HTMLDialogElement>('debrief').close(); };
 $('reopenDebrief').onclick = showDebrief;
 
 $('launch').onclick = () => {
@@ -1441,11 +1463,33 @@ $('daily').onclick = () => {
   const d = new Date();
   $<HTMLInputElement>('seed').value = String(d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate());
 };
-$('glossBtn').onclick = () => { $<HTMLInputElement>('glossSearch').value = ''; $('glossBody').innerHTML = glossaryHtml(); $('gloss').style.display = ''; $('glossSearch').focus(); };
+$('glossBtn').onclick = () => {
+  const dialog = $<HTMLDialogElement>('gloss');
+  if (dialog.open) return;
+  $<HTMLInputElement>('glossSearch').value = '';
+  $('glossBody').innerHTML = glossaryHtml();
+  dialog.showModal();
+};
 $<HTMLInputElement>('glossSearch').oninput = (e) => { $('glossBody').innerHTML = glossaryHtml((e.target as HTMLInputElement).value); };
-$('sheetsClose').onclick = () => { $('sheets').style.display = 'none'; };
+$('sheetsClose').onclick = () => { $<HTMLDialogElement>('sheets').close(); };
 $('sheetsBtn').onclick = () => openSheets(world, closed ? lastLocs : null);
 document.querySelectorAll<HTMLElement>('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m && m.id !== 'newGame') m.style.display = 'none'; }));
+// Conserve la fermeture au clic extérieur dans les navigateurs sans closedby.
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]').forEach((dialog) => {
+    const outside = (e: PointerEvent) => {
+      const r = dialog.getBoundingClientRect();
+      return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+    };
+    let outsidePointer: number | null = null;
+    dialog.addEventListener('pointerdown', (e) => { outsidePointer = outside(e) ? e.pointerId : null; });
+    dialog.addEventListener('pointercancel', () => { outsidePointer = null; });
+    dialog.addEventListener('pointerup', (e) => {
+      if (outsidePointer === e.pointerId && outside(e)) dialog.close();
+      outsidePointer = null;
+    });
+  });
+}
 let formation: ReturnType<typeof playFormation> | null = null;
 function openSchema(id: string) {
   $('formModal').style.display = '';
@@ -1467,7 +1511,7 @@ function openSchema(id: string) {
 $('formBtn').onclick = () => openSchema(world.province.id);
 $('schemaBtn').onclick = () => openSchema(world ? world.province.id : 'vie');
 $('formClose').onclick = () => { formation?.stop(); $('formModal').style.display = 'none'; };
-$('glossClose').onclick = () => { $('gloss').style.display = 'none'; };
+$('glossClose').onclick = () => { $<HTMLDialogElement>('gloss').close(); };
 $('helpBtn').onclick = () => setGuide(!guideHidden);
 $<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLSelectElement>('view').onchange = (e) => { mode = (e.target as HTMLSelectElement).value as ViewMode; refresh(); };

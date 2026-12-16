@@ -236,7 +236,8 @@ export function openSheets(world: World, locs: Record<string, string> | null) {
   list.innerHTML = keys.map((k) => `<button data-k="${k}"><b>${typeInfo(world, k).name}</b><small>${world.province.label}</small></button>`).join('');
   list.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => show((b.dataset.k === 'placer' ? 'placer' : Number(b.dataset.k)) as TypeKey)));
   show(keys[0]);
-  document.getElementById('sheets')!.style.display = '';
+  const dialog = document.querySelector<HTMLDialogElement>('#sheets')!;
+  if (!dialog.open) dialog.showModal();
 }
 
 export interface DebriefActions { sheets: (locs: Record<string, string>) => void; replay: () => void }
@@ -244,7 +245,7 @@ export interface DebriefActions { sheets: (locs: Record<string, string>) => void
 export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: DebriefActions) {
   const a = analyse(inp);
   const shade = hillshade(inp.world);
-  root.innerHTML = '';
+  root.replaceChildren();
   const section = (title: string, extra = '') => {
     const sec = document.createElement('section');
     sec.className = 'dsec';
