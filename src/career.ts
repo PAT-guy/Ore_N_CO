@@ -19,12 +19,13 @@ export function careerConcession(career: Career) {
   return { seed: (career.seed + Math.imul(round, 7919)) >>> 0, province: provinces[round % provinces.length] };
 }
 
-export function careerProceeds(npv: number): number {
-  return Math.round(Math.min(CAREER_CAPITAL, Math.max(0, npv) * 0.01));
+export function careerProceeds(npv: number, decision: 'mine' | 'sale'): number {
+  const discount = decision === 'sale' ? 0.6 : 1;
+  return Math.round(Math.min(CAREER_CAPITAL, Math.max(0, npv) * 0.01) * discount);
 }
 
 export function settleConcession(career: Career, decision: Decision, budget: number, npv: number): Career {
-  const proceeds = decision === 'abandon' ? 0 : careerProceeds(npv);
+  const proceeds = decision === 'abandon' ? 0 : careerProceeds(npv, decision);
   return {
     ...career,
     cash: budget + proceeds,

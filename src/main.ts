@@ -1,3 +1,4 @@
+import type { EstimateRequest } from './block-worker';
 import { CAREER_CAPITAL, CAREER_MINIMUM, careerConcession, careerProceeds, readCareer, settleConcession, writeCareer, type Decision } from './career';
 import { drawSubsurface } from './subsurface';
 import { mulberry32 } from './rng';
@@ -58,6 +59,8 @@ let pendingDrill: Cell | null = null;
 let tool: Tool = 'inspect';
 const isPlan = () => mode === 'surface' || mode === 'relief' || mode === 'slice' || mode === 'survey' || mode === 'blocks';
 let estCache: { n: number; model: BlockModel } | null = null;
+let estimateWorker: Worker | null = null;
+let estimateWorkerAvailable = typeof Worker !== 'undefined';
 let truthCache: BlockModel | null = null;
 let showTruth = false;
 let showUncertainty = false;
@@ -221,9 +224,56 @@ function surveyLayer(): SurveyLayer | undefined {
   return { data, lo, hi };
 }
 
+function invalidateEstimate() {
+  estimateWorker?.terminate();
+  estimateWorker = null;
+  estCache = null;
+}
+
 function currentEstimate(): BlockModel {
-  if (!estCache || estCache.n !== holes.length) estCache = { n: holes.length, model: estimateModel(world, holes) };
+  if (!estCache || estCache.n !== holes.length) {
+    invalidateEstimate();
+    estCache = { n: holes.length, model: estimateModel(world, holes) };
+  }
   return estCache.model;
+}
+
+function requestEstimate(): BlockModel | null {
+  if (estCache?.n === holes.length) return estCache.model;
+  if (!estimateWorkerAvailable) return currentEstimate();
+  if (estimateWorker) return null;
+
+  const n = holes.length;
+  const { seed, env, topZ, river, province } = world;
+  const { rev0, bulkSlot, quarry, costs, radioactive } = province;
+  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive } }, holes };
+  try {
+    const worker = new Worker(new URL('./block-worker.ts', import.meta.url), { type: 'module' });
+    estimateWorker = worker;
+    const updateIfVisible = () => {
+      if (curTab === 'estimate' && !$('side').classList.contains('closed')) updateResources();
+    };
+    worker.onmessage = (e: MessageEvent<BlockModel>) => {
+      if (estimateWorker !== worker) return;
+      worker.terminate();
+      estimateWorker = null;
+      estCache = { n, model: e.data };
+      updateIfVisible();
+    };
+    const fallback = () => {
+      if (estimateWorker !== worker) return;
+      invalidateEstimate();
+      estimateWorkerAvailable = false;
+      updateIfVisible();
+    };
+    worker.onerror = (e) => { e.preventDefault(); fallback(); };
+    worker.onmessageerror = fallback;
+    worker.postMessage(request);
+    return null;
+  } catch {
+    estimateWorkerAvailable = false;
+    return currentEstimate();
+  }
 }
 
 function currentModel(): BlockModel {
@@ -251,10 +301,10 @@ function updateProduction() {
   for (const id of ['method', 'cutoff', 'capacity', 'rail']) $<HTMLInputElement>(id).disabled = closed;
   const f = forecast(currentEstimate(), plan);
   const pr = prudent(currentEstimate(), plan);
-  const offer = careerProceeds(pr.npv);
+  const offer = careerProceeds(pr.npv, 'sale');
   $('careerOffer').hidden = !inCareer || closed;
   $('careerOffer').textContent = offer > 0
-    ? `Offre de rachat pour ce plan · ${careerMoney(offer)} (1 % de la VAN prudente, plafonné à 3 M$).`
+    ? `Offre de rachat pour ce plan · ${careerMoney(offer)} (0,6 % de la VAN prudente, plafonné à 1,8 M$).`
     : 'Aucune offre de rachat pour ce plan. Les acheteurs exigent une VAN prudente positive.';
   const sell = $<HTMLButtonElement>('sellProject');
   sell.hidden = !inCareer;
@@ -354,15 +404,15 @@ function updateProductionIntro() {
 }
 
 function updateResources() {
-  $<HTMLButtonElement>('showBlocks').disabled = !holes.length;
-  $<HTMLButtonElement>('showBlocksSec').disabled = !holes.length;
-  $<HTMLButtonElement>('showVolume').disabled = !holes.length;
-  $<HTMLInputElement>('showUncertainty').disabled = !holes.length;
+  const model = holes.length ? requestEstimate() : null;
+  const pending = holes.length > 0 && !model;
+  for (const id of ['showBlocks', 'showBlocksSec', 'showVolume']) $<HTMLButtonElement>(id).disabled = !model;
+  $<HTMLInputElement>('showUncertainty').disabled = !model;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
-  let html = '<div class="hint">Aucun forage : pas d\'estimation.</div>';
-  if (holes.length) {
-    const model = currentEstimate();
+  $('estimateStatus').textContent = pending ? 'Calcul de l’estimation…' : '';
+  let html = pending ? '' : '<div class="hint">Aucun forage : pas d\'estimation.</div>';
+  if (model) {
     html = summaryHtml(`Estimation par ${T('Krigeage', 'krigeage')}`, summarize(model));
     if (model.anisotropy) html += `<div class="hint"><b>${T('Anisotropie')}</b> : la continuité est ${model.anisotropy.toFixed(1)} fois plus longue à l'horizontale qu'à la verticale (ajustée sur tes forages). ${model.anisotropy > 6 ? 'Signature d\'une minéralisation en couche.' : ''}</div>`;
     const gp = model.goldPlane;
@@ -807,7 +857,7 @@ function coreText(h: Hole) {
     if (k < 0) return;
     holes[k] = bulkSample(world, h);
     if (!scenario?.freeDrill) budget -= BULK_COST;
-    estCache = null;
+    invalidateEstimate();
     refresh();
     openCore(holes[k], false);
   };
@@ -1025,7 +1075,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     syncPlanControls();
     designing = d.designing;
     budget = d.budget;
-    estCache = null;
+    invalidateEstimate();
   } finally {
     restoring = false;
   }
@@ -1098,7 +1148,7 @@ function newWorld(seed: number) {
   sel = null;
   corner = null;
   pendingDrill = null;
-  estCache = null;
+  invalidateEstimate();
   truthCache = null;
   closed = false;
   mineOutcome = null;
@@ -1139,6 +1189,7 @@ function confirmDrill() {
   const h = drillHole(world, holes.length + 1, c.x, c.y, cells, budget, az, pl);
   if (!scenario?.freeDrill) budget -= h.cost;
   holes.push(h);
+  invalidateEstimate();
   if (predForm.on) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
   pendingDrill = null;
   hidePending();
@@ -1394,7 +1445,7 @@ $('abandon').onclick = () => { if (!closed) closeWithoutMine('abandon'); };
 $('sellProject').onclick = () => {
   if (closed || !inCareer) return;
   const npv = prudent(currentEstimate(), plan).npv;
-  if (careerProceeds(npv) > 0) closeWithoutMine('sale', npv);
+  if (careerProceeds(npv, 'sale') > 0) closeWithoutMine('sale', npv);
 };
 
 /** Frise du projet : instruction, construction, production, fermeture, flux d'argent par année. */
@@ -1602,7 +1653,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
     const label = career?.active ? 'Reprendre la concession' : career ? 'Explorer la prochaine concession' : 'Créer une société';
     body = `${back}<h2 class="title big">Carrière</h2>
       <p>Trésorerie <b>${careerMoney(career?.cash ?? CAREER_CAPITAL)}</b> · ${history.length} concession(s) terminée(s)</p>
-      <p class="hint">Les dépenses d’exploration sont imputées à ta trésorerie. La société encaisse 1 % de la VAN positive d’une mine exploitée, ou 1 % de la VAN prudente pour une vente, avec un plafond de 3 M$ par concession.</p>
+      <p class="hint">Les dépenses d’exploration sont imputées à ta trésorerie. L’exploitation rapporte 1 % de la VAN réelle positive (maximum 3 M$). La vente garantit 0,6 % de la VAN prudente positive (maximum 1,8 M$). L’abandon préserve la trésorerie restante.</p>
       ${exhausted ? '<p>La trésorerie est inférieure aux 300 000 $ nécessaires pour ouvrir une concession.</p><button data-go="career-reset">Repartir avec une nouvelle société</button>' : `<button class="primary" data-go="career-play">${label}</button>`}
       <div class="hlist">${history.map((r, i) => `<div class="hpanel"><b>Concession ${i + 1} · ${careerLabels[r.decision]}</b><br>Exploration ${careerMoney(r.spent)} · Recettes ${careerMoney(r.proceeds)}</div>`).reverse().join('')}</div>
       ${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder la carrière.</p>'}`;
