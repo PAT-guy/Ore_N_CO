@@ -41,6 +41,10 @@ export function traceLink(link: Link, origin: SitePoint, destination: SitePoint,
   }
   return { points, length, slope, rotations: Math.floor(480 / minutes) };
 }
+export function roadTonnes(profile: { slope: number; rotations: number }) {
+  return profile.slope > .15 ? 0 : profile.rotations * 15;
+}
+
 export interface SiteLayout { facilities: Facility[]; links: Link[] }
 
 export function readSiteLayout(saved?: SiteLayout): SiteLayout {

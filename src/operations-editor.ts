@@ -1,11 +1,13 @@
+import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
-import { FACILITIES, NETWORKS, MAX_WAYPOINTS, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import { FACILITIES, NETWORKS, MAX_WAYPOINTS, roadTonnes, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
-  host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, readonly: boolean,
-  onChange: (layout: SiteLayout) => void,
+  host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction, readonly: boolean,
+  onChange: (layout: SiteLayout, production: SiteProduction) => void,
 ) {
   let layout = initial;
+  let production = initialProduction;
   let mode = '';
   let draft: Link | undefined;
   host.innerHTML = `
@@ -28,7 +30,15 @@ export function mountSiteEditor(
       <button data-action="unlink">Retirer la liaison</button>
     </div>
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
-    <p data-profile></p>`;
+    <p data-profile></p>
+    <details data-production>
+      <summary>Production d’essai</summary>
+      <p>Relie un concasseur à un stock par convoyeur, puis le stock à une bascule par piste. Le brut d’essai est fourni au départ. Chaque poste dure 8 h. Les chiffres de cet essai sont indépendants du bilan financier de la concession.</p>
+      <div class="row"><label>Chaîne <select data-line></select></label><button data-run>Simuler un poste</button></div>
+      <p data-estimate></p>
+      <p data-balance></p>
+      <p data-result role="status"></p>
+    </details>`;
   const field = (name: string) => host.querySelector<HTMLSelectElement>(`[data-field="${name}"]`)!;
   const message = (value: string) => { host.querySelector('p')!.textContent = value; };
   for (const [key, f] of Object.entries(FACILITIES)) field('kind').add(new Option(f.name, key));
@@ -51,8 +61,44 @@ export function mountSiteEditor(
     const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %`;
     display.textContent = link.kind !== 'road' ? text
       : profile.slope > .15 ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
-      : text + ` · ${profile.rotations} rotations · ${format(profile.rotations * 15)} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`;
+      : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`;
   }
+  const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
+  const run = host.querySelector<HTMLButtonElement>('[data-run]')!;
+  const formatT = (n: number) => n.toLocaleString('fr-FR') + ' t';
+  function renderProduction() {
+    const previous = lineSelect.value;
+    const lines = productionLines(layout);
+    lineSelect.replaceChildren(new Option('Choisir', ''));
+    const key = (line: (typeof lines)[number]) => [line.crusher.id, line.stock.id, line.scale.id].join('/');
+    for (const line of lines) lineSelect.add(new Option(
+      `Concasseur ${line.crusher.id} → Stock ${line.stock.id} → Bascule ${line.scale.id}`, key(line)));
+    if (lines.some(line => key(line) === previous)) lineSelect.value = previous;
+    else if (lines.length === 1) lineSelect.selectedIndex = 1;
+    const line = lines.find(line => key(line) === lineSelect.value);
+    const profile = line && view.linkProfile(layout, line.road);
+    const capacity = profile ? roadTonnes(profile) : 0;
+    const shift = line && simulateSiteShift(production, line, capacity);
+    host.querySelector('[data-estimate]')!.textContent = shift
+      ? `Prochain poste · ${formatT(shift.processed)} concassées · ${formatT(shift.shipped)} expédiées · ${formatT(shift.stockEnd)} en stock sur ${formatT(STOCK_CAPACITY[line.stock.size])} · Limite du concassage — ${shift.limiting.toLowerCase()}`
+        + (capacity === 0 ? ' · Piste hors limite du modèle de transport.' : '')
+      : 'Choisis ou raccorde une chaîne complète.';
+    const stocks = layout.facilities.filter(f => f.kind === 'stock')
+      .map(f => `stock ${f.id} : ${formatT(production.stocks[f.id] ?? 0)}`);
+    host.querySelector('[data-balance]')!.textContent =
+      `Postes simulés ${production.shifts} · Brut disponible ${formatT(production.raw)} · Total expédié ${formatT(production.dispatched)}`
+      + (stocks.length ? ' · ' + stocks.join(' · ') : '');
+    run.disabled = readonly || Boolean(draft) || !shift || (shift.processed === 0 && shift.shipped === 0);
+    run.onclick = () => {
+      if (!shift || run.disabled) return;
+      production = shift.next;
+      onChange(layout, production);
+      host.querySelector('[data-result]')!.textContent =
+        `Poste ${production.shifts} · ${formatT(shift.processed)} concassées · ${formatT(shift.shipped)} expédiées.`;
+      renderProduction();
+    };
+  }
+  lineSelect.onchange = renderProduction;
   function render() {
     for (const name of ['from', 'to']) {
       const select = field(name), previous = select.value;
@@ -73,9 +119,10 @@ export function mountSiteEditor(
     }
     view.renderLayout(draft ? withLink(draft) : layout, selected, draft);
     showProfile(draft ?? existing);
+    renderProduction();
   }
-  function save(next: SiteLayout) { layout = next; onChange(layout); render(); }
-  for (const select of Array.from(host.querySelectorAll('select'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
+  function save(next: SiteLayout) { layout = next; onChange(layout, production); render(); }
+  for (const select of Array.from(host.querySelectorAll<HTMLSelectElement>('select[data-field]'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
   for (const button of buttons) button.onclick = () => {
     mode = '';
     const link = selection();
@@ -107,12 +154,13 @@ export function mountSiteEditor(
       if (existing && existing.from !== link.from) via.reverse();
       draft = { ...link, via };
       render();
-      message('Clique sur le terrain pour ajouter les points dans l’ordre du trajet. Valide pour enregistrer.');
+      message('Clique sur le terrain pour ajouter les points dans l’ordre du trajet. Valide avant de simuler un poste.');
     } else if (action === 'move' || action === 'place') {
       render();
       mode = action;
       message('Clique sur le terrain pour choisir l’emplacement.');
     } else if (action === 'remove') {
+      if (production.stocks[from] > 0) return message('Expédie le contenu du stock avant de le retirer.');
       save({ facilities: layout.facilities.filter(f => f.id !== from),
         links: layout.links.filter(l => l.from !== from && l.to !== from) });
       message('Installation et raccordements retirés du plan.');

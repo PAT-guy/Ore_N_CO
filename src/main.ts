@@ -1,3 +1,4 @@
+import { readSiteProduction } from './site-production';
 import { readSiteLayout } from './site-layout';
 import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
@@ -79,6 +80,7 @@ let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
 let siteLayout = readSiteLayout();
+let siteProduction = readSiteProduction(undefined, siteLayout);
 let abandoned = false;
 let forcedCtx: ContextId | undefined;
 let forcedProv: ProvinceId | undefined;
@@ -1191,7 +1193,7 @@ function snapshot(): SaveData {
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
     preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
-    siteLayout,
+    siteLayout, siteProduction,
   };
 }
 
@@ -1241,6 +1243,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     notes = readFieldNotes(d.notes);
     comparison = d.comparison ?? null;
     siteLayout = readSiteLayout(d.siteLayout);
+    siteProduction = readSiteProduction(d.siteProduction, siteLayout);
     renderFieldNotes();
     Object.assign(plan, d.plan);
     syncPlanControls();
@@ -1335,6 +1338,7 @@ function newWorld(seed: number) {
   mineOutcome = null;
   designing = false;
   siteLayout = readSiteLayout();
+  siteProduction = readSiteProduction(undefined, siteLayout);
   abandoned = false;
   sold = false;
   lastLocs = null;
@@ -2176,8 +2180,9 @@ $('openOperations3d').onclick = async () => {
     if (!operationsDialog.open || operationsView) return;
     const project = plan.method === 'pit' && holes.length ? design(currentEstimate(), plan).shell : null;
     operationsView = showOperations3d($('operationsScene'), world, holes, project);
-    operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, closed, layout => {
+    operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, siteProduction, closed, (layout, production) => {
       siteLayout = layout;
+      siteProduction = production;
       autosave();
     });
     operationsPreview.disabled = operationsView.columns === 0;

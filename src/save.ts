@@ -1,3 +1,4 @@
+import type { SiteProduction } from './site-production';
 import type { SiteLayout } from './site-layout';
 import type { FieldNote } from './field-notes';
 import type { ContextId } from './geology/environment';
@@ -39,6 +40,7 @@ export interface SaveData {
   notes?: FieldNote[];
   comparison?: Plan;
   siteLayout?: SiteLayout;
+  siteProduction?: SiteProduction;
 }
 
 /** Empreinte courte du monde (relief et roches de surface), stable pour une même version du moteur. */
