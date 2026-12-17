@@ -84,7 +84,7 @@
           <div class="card" id="prodIntro">
             <h2>Production</h2>
             <div id="prices" class="hint"></div>
-            <div class="row"><button id="openMine">Concevoir la mine</button></div>
+            <div class="row"><button id="openMine">Concevoir la mine</button><button id="openOperations3d" type="button">Vue d’exploitation 3D</button></div>
           </div>
           <div class="card" id="prod" style="display:none">
             <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
@@ -169,6 +169,18 @@
     </div>
   </div>
 
+  <dialog id="operations3d" aria-labelledby="operationsTitle">
+    <h2 id="operationsTitle">Vue d’exploitation 3D</h2>
+    <div class="row">
+      <label><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
+      <label><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
+      <button id="operationsFocus">Recentrer</button>
+      <form method="dialog"><button>Fermer</button></form>
+    </div>
+    <p id="operationsStatus" role="status"></p>
+    <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
+    <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>
+  </dialog>
   <dialog id="volume" aria-labelledby="volumeTitle">
     <div class="dhead"><h2 id="volumeTitle">Sous-sol en 3D</h2><form method="dialog"><button>Fermer</button></form></div>
     <div class="row volume-toolbar">

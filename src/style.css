@@ -387,3 +387,7 @@ body.lvl-decouverte .adv { display: none !important; }
 }
 
 .volume-key { display: inline-block; margin-right: 7px; }
+
+#operations3d { width: min(1120px, 96vw); max-width: 96vw; }
+#operationsScene { height: min(61vh, 590px); min-height: 220px; background: #101621; border-radius: 8px; overflow: hidden; }
+#operationsScene canvas { display: block; }

@@ -2153,3 +2153,40 @@ showHome();
   drag($('sideGrip'), (dx) => { sidew = Math.max(260, Math.min(Math.round(window.innerWidth * 0.6), sidew - dx)); }, () => { sidew = 360; });
   drag($('mapGrip'), (dx, dy) => { const h = mapCv.getBoundingClientRect().height || 500; mapz = Math.max(0.4, Math.min(3, mapz * (1 + (dx + dy) / 2 / h))); }, () => { mapz = 1; });
 })();
+
+const operationsDialog = $<HTMLDialogElement>('operations3d');
+const operationsPreview = $<HTMLInputElement>('operationsPreview');
+const operationsHoles = $<HTMLInputElement>('operationsHoles');
+let operationsView: ReturnType<typeof import('./operations3d').showOperations3d> | undefined;
+$('openOperations3d').onclick = async () => {
+  operationsPreview.checked = operationsHoles.checked = false;
+  operationsPreview.disabled = operationsHoles.disabled = true;
+  $('operationsStatus').textContent = 'Chargement du terrain…';
+  operationsDialog.showModal();
+  try {
+    const { showOperations3d } = await import('./operations3d');
+    if (!operationsDialog.open || operationsView) return;
+    const project = plan.method === 'pit' && holes.length ? design(currentEstimate(), plan).shell : null;
+    operationsView = showOperations3d($('operationsScene'), world, holes, project);
+    operationsPreview.disabled = operationsView.columns === 0;
+    operationsHoles.disabled = holes.length === 0;
+    const message = operationsView.columns
+      ? 'Fosse calculée à partir des ressources indiquées. Les parois projetées apparaissent en gris.'
+      : plan.method === 'ug' ? 'Le plan actuel est souterrain. La vue affiche le relief de surface.'
+      : 'Le plan ne retient aucune fosse. Explore le terrain ou ajuste ton étude.';
+    $('operationsStatus').textContent = message + ' Repères turquoise · sondages réalisés.';
+  } catch (error) {
+    console.error(error);
+    $('operationsStatus').textContent = 'La vue 3D est indisponible sur cet appareil.';
+  }
+};
+operationsPreview.onchange = () => {
+  operationsView?.preview(operationsPreview.checked);
+  operationsView?.focus(operationsPreview.checked);
+};
+operationsHoles.onchange = () => operationsView?.showTraces(operationsHoles.checked);
+$('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked);
+operationsDialog.onclose = () => {
+  operationsView?.dispose();
+  operationsView = undefined;
+};
