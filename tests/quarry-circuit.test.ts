@@ -43,3 +43,24 @@ it('bloque l’alimentation avant extraction quand une sortie utile reste libre'
   const shift = simulateQuarryCircuit(readQuarryShift(undefined, layout), incomplete, plan, new Map());
   expect(shift).toMatchObject({ inputLimit: 0, processed: 0, waste: 0, shipped: 0 });
 });
+
+it('honore le quota d’une commande à son tarif et écarte le dépôt de calibre incompatible', () => {
+  const start = readQuarryShift(undefined, layout);
+  const decap = simulateQuarryCircuit(start, layout, plan, new Map()).next;
+  // Avec un tamis de 4 mm, les classes supérieures à 4 mm ne satisfont pas la commande de sable.
+  const selected = { ...decap, contract: 'sand' as const };
+  const altered = { ...layout, process: { ...layout.process!, apertures: { 2: 32, 3: 4 } } };
+  const first = simulateQuarryCircuit(selected, altered, plan, new Map([[4, 1000], [5, 1000]]));
+  expect(first.shipped).toBe(0);
+  expect(first.compatible.get(5)).toBe(false);
+
+  const prepared = readQuarryShift({ ...start, contract: 'sand', contractProgress: { sand: 270 },
+    stocks: { 4: 80, 5: 50 }, fractions: { 4: { 3: 80 }, 5: { 9: 50 } },
+  }, layout);
+  const sale = simulateQuarryCircuit(prepared, layout, { ...plan, sequence: [] }, new Map([[4, 60], [5, 60]]));
+  expect(sale.shipped).toBe(30);
+  expect(sale.revenue).toBe(540);
+  expect(sale.next.stocks).toMatchObject({ 4: 50, 5: 50 });
+  expect(readQuarryShift(sale.next, layout).contractProgress?.sand).toBe(300);
+  expect(simulateQuarryCircuit(sale.next, layout, { ...plan, sequence: [] }, new Map([[4, 60]])).shipped).toBe(0);
+});

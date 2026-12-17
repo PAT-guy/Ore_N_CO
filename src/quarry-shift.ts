@@ -1,3 +1,4 @@
+import { GRANULATE_CONTRACTS, isContractId, type ContractProgress, type GranulateContractId } from './granulate-contracts';
 import { NBX, NBY, NBZ, type BlockModel } from './blocks';
 import { readSiteProduction, simulateSiteShift, STOCK_CAPACITY, type ProductionLine, type SiteProduction } from './site-production';
 import type { FacilityKind, FacilitySize, SiteLayout } from './site-layout';
@@ -8,6 +9,8 @@ export interface QuarryShiftState extends SiteProduction {
   removed: Record<number, number>;
   stockValue: Record<number, number>;
   fractions?: Record<number, Record<string, number>>;
+  contract?: GranulateContractId;
+  contractProgress?: ContractProgress;
   revenue: number;
   costs: number;
 }
@@ -54,7 +57,12 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
     const value = saved?.stockValue?.[Number(id)];
     if (tonnes > 0 && valid(value)) stockValue[Number(id)] = value!;
   }
-  return { ...production, raw: 0, removed, stockValue, fractions,
+  const contractProgress: ContractProgress = {};
+  for (const [id, quantity] of Object.entries(saved?.contractProgress ?? {})) {
+    if (isContractId(id) && valid(quantity)) contractProgress[id] = Math.min(quantity, GRANULATE_CONTRACTS[id].tonnes);
+  }
+  const contract = isContractId(saved?.contract) ? saved.contract : undefined;
+  return { ...production, raw: 0, removed, stockValue, fractions, contract, contractProgress,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };
 }

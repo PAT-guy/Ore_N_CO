@@ -1,3 +1,4 @@
+import { GRANULATE_CONTRACTS, isContractId } from './granulate-contracts';
 import { simulateQuarryCircuit } from './quarry-circuit';
 import { mountGranulateEditor } from './granulate-editor';
 import { depotCapacity, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
@@ -45,6 +46,10 @@ export function mountSiteEditor(
         ? 'Chaque poste suit l’ordre d’extraction du plan et distingue les stériles du brut valorisable en granulats. Le bilan couvre l’extraction, le concassage et la livraison au marché. Il s’agit d’une prévision hors investissements, fiscalité et fermeture.'
         : 'Le brut d’essai est fourni au départ. Chaque poste dure 8 h. L’essai utilise son propre stock.'}</p>
       <div class="row"><label>Chaîne <select data-line></select></label><button data-run>Simuler un poste</button></div>
+      <div class="row" data-contract-row>
+        <label>Commande <select data-contract></select></label>
+        <span data-contract-progress></span>
+      </div>
       <p data-estimate></p>
       <div data-stock-fractions></div>
       <p data-balance></p>
@@ -88,14 +93,32 @@ export function mountSiteEditor(
   const instructions = host.querySelector<HTMLElement>('[data-production] > p')!;
   const basicInstructions = instructions.textContent;
   const eur = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
+  const contractField = host.querySelector<HTMLSelectElement>('[data-contract]')!;
+  const contractStatus = host.querySelector<HTMLElement>('[data-contract-progress]')!;
+  contractField.disabled = readonly;
+  contractField.onchange = () => {
+    const id = contractField.value;
+    quarry = { ...quarry, contract: isContractId(id) ? id : undefined };
+    onChange(layout, production, quarry);
+    renderProduction();
+  };
   function renderProduction() {
     const circuitPlan = layout.process?.hopper ? quarryPlan : undefined;
     lineSelect.closest('label')!.hidden = Boolean(circuitPlan);
+    host.querySelector<HTMLElement>('[data-contract-row]')!.hidden = !circuitPlan;
     instructions.textContent = circuitPlan
       ? 'Les sorties du circuit alimentent les dépôts pendant un poste de 8 h. Relie un stock ou un silo à une bascule par piste pour l’expédier. Une piste par dépôt est retenue pour le calcul.'
       : basicInstructions;
     circuitStocks.replaceChildren();
     if (circuitPlan) {
+      contractField.replaceChildren(new Option('Marché libre', ''));
+      for (const [id, order] of Object.entries(GRANULATE_CONTRACTS)) {
+        const done = isContractId(id) && (quarry.contractProgress?.[id] ?? 0) >= order.tonnes - 1e-6;
+        contractField.add(new Option(`${order.min}/${order.max} mm · ${order.client}${done ? ' (livrée)' : ''}`, id));
+      }
+      contractField.value = quarry.contract ?? '';
+      const activeId = quarry.contract;
+      const contract = activeId ? GRANULATE_CONTRACTS[activeId] : undefined;
       const shipping = new Map<number, number>();
       const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
       const ids = new Map(layout.facilities.map(f => [f.id, f]));
@@ -108,6 +131,13 @@ export function mountSiteEditor(
         shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
       }
       const result = simulateQuarryCircuit(quarry, layout, circuitPlan, shipping);
+      if (contract && activeId) {
+        const delivered = quarry.contractProgress?.[activeId] ?? 0;
+        const upcoming = result.next.contractProgress?.[activeId] ?? delivered;
+        const missing = Math.max(0, contract.tonnes - delivered);
+        contractStatus.textContent = `${eur(contract.price)}/t · ${formatT(delivered)} sur ${formatT(contract.tonnes)} livrées · `
+          + (missing <= 1e-6 ? 'Commande livrée.' : `Reste ${formatT(missing)} · Prochain poste ${formatT(upcoming - delivered)}`);
+      } else contractStatus.textContent = 'Vente au prix de référence des granulats.';
       const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
       const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
       host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance
@@ -123,6 +153,7 @@ export function mountSiteEditor(
         const classes = bins.map(([mm, mass]) => `${Number(mm).toLocaleString('fr-FR')} mm · ${formatT(mass)}`).join(' / ');
         card.textContent = `${FACILITIES[depot.kind].name} ${id} · ${formatT(quarry.stocks[id] ?? 0)} → ${formatT(result.next.stocks[id] ?? 0)} en stock sur ${formatT(depotCapacity(depot.kind, depot.size))} · Entrée ${formatT(produced)} · Expédition ${formatT(result.deliveries.get(id) ?? 0)}`
           + (classes ? ' · Classes en fin de poste ' + classes : '')
+          + (contract && depot.kind !== 'waste' && result.compatible.has(id) ? (result.compatible.get(id) ? ' · Conforme à la commande.' : ' · Calibre hors commande ou stock non classé.') : '')
           + (depot.kind !== 'waste' && !shipping.get(id) ? ' · Aucune piste praticable vers une bascule.' : '');
         circuitStocks.append(card);
       }
