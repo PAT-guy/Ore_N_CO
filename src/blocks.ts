@@ -13,8 +13,8 @@ export const BX = 4, BY = 4, BZ = 2;
 export const NBX = NX / BX, NBY = NY / BY, NBZ = NZ / BZ;
 export const bidx = (i: number, j: number, k: number) => (k * NBY + j) * NBX + i;
 
-const DENSITY = 2.8; // t/m3
-const BLOCK_T = BX * BY * BZ * CELL_M ** 3 * DENSITY;
+export const BLOCK_DENSITY = 2.8; // t/m3
+const BLOCK_T = BX * BY * BZ * CELL_M ** 3 * BLOCK_DENSITY;
 
 export interface Econ {
   /** multiplicateur de cours par substance, tiré de la graine */

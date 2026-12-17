@@ -400,3 +400,24 @@ body.lvl-decouverte .adv { display: none !important; }
 #operationsEditor [data-flow="feed"] { width: 5.5rem; }
 .granulate-map { overflow: auto; max-height: 260px; margin-bottom: .5rem; }
 .granulate-map svg { display: block; max-width: none; }
+
+#quarryVillageMarker {
+  position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+  display: grid; place-items: center; width: 23px; height: 23px;
+  border-radius: 50%; border: 2px solid #ffae98; background: #291f25; color: #ffe4d8;
+}
+#quarryVillageMarker i {
+  position: relative; display: block; width: 8px; height: 6px; margin-top: 4px; background: currentColor;
+}
+#quarryVillageMarker i::before {
+  content: ''; position: absolute; width: 8px; height: 8px; left: 0; top: -4px;
+  background: currentColor; transform: rotate(45deg);
+}
+#quarryMapKey {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px;
+  padding: 4px 8px; background: #20232c; border: 1px solid #59454a;
+  border-radius: 6px; color: #fff0e9; font-size: 13px;
+}
+#quarryMapKey span { display: inline-flex; align-items: center; gap: 7px; }
+#quarryMapKey i { display: inline-block; flex: 0 0 15px; border-top: 2px dashed #ffae98; }
+#quarryMapKey button { padding: 3px 7px; font-size: 12px; }

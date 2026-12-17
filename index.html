@@ -26,6 +26,7 @@
       <section id="mapArea">
         <div id="mapWrap">
           <canvas id="map" width="640" height="640" tabindex="0" aria-label="Carte géologique. Flèches pour déplacer le curseur, Entrée pour utiliser l’outil actif."></canvas>
+          <div id="quarryVillageMarker" hidden aria-hidden="true"><i></i></div>
           <div id="pending" class="pop" style="display:none"></div>
           <div id="mapGrip" title="Glisser pour agrandir ou réduire la carte (double-clic : taille par défaut)" aria-label="Redimensionner la carte"></div>
         </div>
@@ -35,7 +36,10 @@
           <label id="posWrap"><input id="pos" type="range" min="0" max="71" value="40" /><span id="posLabel"></span></label>
           <label id="ovWrap">Teneurs <select id="overlay"></select></label>
         </div>
-        <div id="mapFoot"><div id="scale"></div><div id="legend"></div></div>
+        <div id="mapFoot"><div id="scale"></div><div id="legend"></div><div id="quarryMapKey" hidden>
+          <span><i></i> Village et périmètre interdit de 200 m autour</span>
+          <button type="button" id="quarryDim" aria-pressed="false">Atténuer le fond</button>
+        </div></div>
       </section>
       <div id="sideGrip" title="Glisser pour élargir ou réduire le volet (double-clic : largeur par défaut)" aria-label="Redimensionner le volet"></div>
       <aside id="side">
@@ -172,12 +176,14 @@
   <dialog id="operations3d" aria-labelledby="operationsTitle">
     <h2 id="operationsTitle">Vue d’exploitation 3D</h2>
     <div class="row">
+      <label><input id="operationsProgress" type="checkbox"> Avancement du chantier</label>
       <label><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
       <label><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
       <button id="operationsFocus">Recentrer</button>
       <form method="dialog"><button>Fermer</button></form>
     </div>
     <p id="operationsStatus" role="status"></p>
+    <p id="operationsProgressStatus" hidden></p>
     <div id="operationsEditor"></div>
     <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
     <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>

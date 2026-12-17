@@ -1,3 +1,4 @@
+import { excavationProgress } from './excavation-progress';
 import { facilityModel } from './facility-models';
 import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout } from './site-layout';
 import * as THREE from 'three';
@@ -39,14 +40,18 @@ export function showOperations3d(
   const corner = (x: number, y: number) =>
     (natural(x, y) + natural(x - 1, y) + natural(x, y - 1) + natural(x - 1, y - 1)) / 4;
 
-  function terrain(preview: boolean) {
+  let excavated = new Map<number, number>();
+  let terrainMode: 'initial' | 'project' | 'progress' = 'initial';
+  function terrain() {
     const positions: number[] = [];
     const colors: number[] = [];
-    const floor = (x: number, y: number) => preview
-      ? planned.get(Math.floor(y / BY) * NBX + Math.floor(x / BX)) ?? Infinity : Infinity;
+    const floor = (x: number, y: number) => terrainMode === 'progress'
+      ? excavated.get(y * NX + x) ?? Infinity
+      : terrainMode === 'project'
+        ? planned.get(Math.floor(y / BY) * NBX + Math.floor(x / BX)) ?? Infinity : Infinity;
     const point = (x: number, y: number, ceiling: number) =>
       [x * CELL_M, Math.min(corner(x, y), ceiling), y * CELL_M];
-    const excavation = new THREE.Color('#a49a87');
+    const excavation = new THREE.Color(terrainMode === 'progress' ? '#c5905d' : '#a49a87');
     const quad = (a: number[], b: number[], c: number[], d: number[], color: THREE.Color) => {
       for (const p of [a, b, d, b, c, d]) { positions.push(...p); colors.push(color.r, color.g, color.b); }
     };
@@ -76,7 +81,7 @@ export function showOperations3d(
     return geometry;
   }
 
-  const ground = new THREE.Mesh(terrain(false), new THREE.MeshStandardMaterial({
+  const ground = new THREE.Mesh(terrain(), new THREE.MeshStandardMaterial({
     vertexColors: true, side: THREE.DoubleSide,
   }));
   scene.add(ground);
@@ -159,12 +164,21 @@ export function showOperations3d(
   }
   function focus(pit: boolean) {
     let x = NX * CELL_M / 2, z = NY * CELL_M / 2, distance = 1150;
-    if (pit && planned.size) {
-      const columns = [...planned.keys()];
-      const xs = columns.map(col => col % NBX), ys = columns.map(col => Math.floor(col / NBX));
-      x = (Math.min(...xs) + Math.max(...xs) + 1) * BX * CELL_M / 2;
-      z = (Math.min(...ys) + Math.max(...ys) + 1) * BY * CELL_M / 2;
-      distance = Math.max(170, Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * BX * CELL_M);
+    const progress = terrainMode === 'progress';
+    const target = progress ? excavated : planned;
+    if (pit && target.size) {
+      const rowWidth = progress ? NX : NBX;
+      const cellWidth = CELL_M * (progress ? 1 : BX);
+      const cellDepth = CELL_M * (progress ? 1 : BY);
+      let minX = Infinity, minZ = Infinity, maxX = 0, maxZ = 0;
+      for (const id of target.keys()) {
+        const i = id % rowWidth, j = Math.floor(id / rowWidth);
+        minX = Math.min(minX, i); maxX = Math.max(maxX, i);
+        minZ = Math.min(minZ, j); maxZ = Math.max(maxZ, j);
+      }
+      x = (minX + maxX + 1) * cellWidth / 2;
+      z = (minZ + maxZ + 1) * cellDepth / 2;
+      distance = Math.max(170, (maxX - minX + 1) * cellWidth, (maxZ - minZ + 1) * cellDepth);
     }
     const altitude = world.topZ[Math.min(NY - 1, Math.floor(z / CELL_M)) * NX + Math.min(NX - 1, Math.floor(x / CELL_M))] * CELL_M;
     controls.target.set(x, altitude, z);
@@ -217,6 +231,7 @@ export function showOperations3d(
         for (let x = f.x - radius; x <= f.x + radius + CELL_M; x += CELL_M) {
           const i = Math.floor(Math.min(x, f.x + radius) / CELL_M);
           const j = Math.floor(Math.min(z, f.z + radius) / CELL_M);
+          if (excavated.has(j * NX + i)) return 'L’emprise recoupe une zone décapée.';
           if (planned.has(Math.floor(j / BY) * NBX + Math.floor(i / BX))) return 'L’emprise recoupe la fosse projetée.';
           if (world.river[j * NX + i] >= 100) return 'L’emprise recoupe un cours d’eau.';
         }
@@ -225,10 +240,20 @@ export function showOperations3d(
     },
     columns: planned.size,
     focus,
-    preview(active: boolean) {
+    setTerrain(mode: typeof terrainMode) {
+      terrainMode = mode;
       ground.geometry.dispose();
-      ground.geometry = terrain(active);
+      ground.geometry = terrain();
       draw();
+    },
+    setExcavation(removed: Readonly<Record<number, number>>) {
+      excavated = excavationProgress(world.topZ, removed);
+      if (terrainMode === 'progress') {
+        ground.geometry.dispose();
+        ground.geometry = terrain();
+        draw();
+      }
+      return excavated.size > 0;
     },
     showTraces(active: boolean) { traces.visible = active; draw(); },
     dispose() {

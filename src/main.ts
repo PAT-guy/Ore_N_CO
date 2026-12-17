@@ -5,7 +5,6 @@ import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
 import { CAREER_CAPITAL, CAREER_MINIMUM, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, readCareer, settleConcession, writeCareer, type Decision } from './career';
 import { drawSubsurface, ISOMETRIC_AZIMUTH, ISOMETRIC_ELEVATION, type VolumeColor } from './subsurface';
-import { mulberry32 } from './rng';
 import { marketHtml } from './market';
 import { SCHEMAS, playFormation } from './formation';
 import { rockSwatch, rockTile } from './litho';
@@ -456,7 +455,7 @@ const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 function updateProductionIntro() {
   const e = makeEcon(world.seed, world.env, world.province);
   const q = e.quarry;
-  if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires. Interdit ici : le village et 200 m autour (cercle rouge), le lit des rivières principales et leurs berges.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires. Interdit ici : le village et 200 m autour (périmètre corail), le lit des rivières principales et leurs berges.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else if (world.province.nugget) $('prices').innerHTML = `<b>Gemmes</b> : il n'y a pas de cours officiel, chaque pierre est négociée selon sa taille, sa couleur et sa pureté. Valeur moyenne du carat brut retenue : diamant ${Math.round(e.rev[0] * 100 / 0.9)} $, rubis et saphir ${Math.round(e.rev[1] * 100 / 0.8)} $, émeraude ${Math.round(e.rev[2] * 100 / 0.8)} $, tourmaline et béryl ${Math.round(e.rev[3] * 100 / 0.8)} $ (moyenne d'un tout-venant : beaucoup de petites pierres, quelques belles). Traitement par milieu dense et tri optique : moins cher qu'une usine de métaux.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
@@ -585,10 +584,32 @@ function drawFrameInfo(W: number, H: number) {
   ctx.restore();
 }
 
+const quarryMarker = $('quarryVillageMarker');
+const quarryDim = $('quarryDim');
+const quarryMapKey = $('quarryMapKey');
+let dimQuarryMap = false;
+
+function showsQuarryRestrictions() {
+  return Boolean(world.province.quarry) && (mode === 'surface' || mode === 'relief' || mode === 'blocks');
+}
+
+quarryDim.onclick = () => {
+  dimQuarryMap = !dimQuarryMap;
+  quarryDim.setAttribute('aria-pressed', String(dimQuarryMap));
+  quarryDim.textContent = dimQuarryMap ? 'Rétablir les couleurs' : 'Atténuer le fond';
+  drawOverlays();
+};
+
 function drawOverlays() {
   const [W, H] = viewSize(mode);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(off, 0, 0, W * S, H * S);
+  const showRestrictions = showsQuarryRestrictions();
+  quarryMarker.hidden = quarryMapKey.hidden = !showRestrictions;
+  if (showRestrictions && dimQuarryMap) {
+    ctx.fillStyle = 'rgba(17, 26, 34, .57)';
+    ctx.fillRect(0, 0, W * S, H * S);
+  }
   drawSectionMotifs();
   drawFrameInfo(W, H);
   if (mode === 'interpSec') { drawTraces('sec'); return; }
@@ -615,23 +636,25 @@ function drawOverlays() {
     ctx.fillStyle = '#fff';
     ctx.fillRect(corner.x * S - 3, corner.y * S - 3, S + 6, S + 6);
   }
-  if (world.province.quarry && (mode === 'surface' || mode === 'relief' || mode === 'blocks')) {
-    // village et zone d'exclusion de 200 m (habitations), bande de 50 m le long de la rivière
-    const v = villageFor(world.seed);
+  if (showRestrictions) {
+    const village = villageFor(world.seed);
+    const x = village.x + .5, y = village.y + .5;
+    quarryMarker.style.left = `${100 * x / W}%`;
+    quarryMarker.style.top = `${100 * y / H}%`;
+    // Le trait garde la même épaisseur à l’écran quand la carte change de taille.
+    const pixel = W * S / (mapCv.clientWidth || W * S);
     ctx.save();
-    ctx.setLineDash([6, 4]); ctx.strokeStyle = '#ff6b6b'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc((v.x + 0.5) * S, (v.y + 0.5) * S, (v.r + HOUSE_BUFFER) * S, 0, Math.PI * 2); ctx.stroke();
-    ctx.setLineDash([]);
-    const r = mulberry32(world.seed * 13 + 1);
-    for (let k = 0; k < 14; k++) {
-      const a = r() * Math.PI * 2, d = r() * v.r;
-      const hx = (v.x + Math.cos(a) * d) * S, hy = (v.y + Math.sin(a) * d) * S;
-      ctx.fillStyle = '#e8e0d0'; ctx.fillRect(hx - S * 0.9, hy - S * 0.7, S * 1.8, S * 1.4);
-      ctx.fillStyle = '#b5523b'; ctx.beginPath(); ctx.moveTo(hx - S * 1.1, hy - S * 0.7); ctx.lineTo(hx, hy - S * 1.6); ctx.lineTo(hx + S * 1.1, hy - S * 0.7); ctx.fill();
-    }
-    ctx.font = 'bold 12px system-ui'; ctx.fillStyle = '#fff'; ctx.strokeStyle = '#000'; ctx.lineWidth = 3;
-    const lx = (v.x - v.r) * S, ly = (v.y + v.r + 3) * S;
-    ctx.strokeText('Village : 200 m interdits', lx, ly); ctx.fillText('Village : 200 m interdits', lx, ly);
+    ctx.beginPath();
+    ctx.arc(x * S, y * S, (village.r + HOUSE_BUFFER) * S, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(240, 104, 85, .13)';
+    ctx.fill();
+    ctx.strokeStyle = '#341c22';
+    ctx.lineWidth = 4 * pixel;
+    ctx.stroke();
+    ctx.setLineDash([6 * pixel, 4 * pixel]);
+    ctx.strokeStyle = '#ffae98';
+    ctx.lineWidth = 2 * pixel;
+    ctx.stroke();
     ctx.restore();
   }
   if (drilling) {
@@ -2135,7 +2158,10 @@ showHome();
     // à 1, la carte remplit la zone disponible ; la poignée multiplie cette taille
     const W = area.getBoundingClientRect().width - 32, H = window.innerHeight - 290, ar = mapCv.width / mapCv.height;
     const width = `${Math.max(120, Math.round((narrow() ? Math.min(W + 16, window.innerHeight * 0.58) : Math.min(W, H * ar)) * mapz))}px`;
-    if (mapCv.style.width !== width) mapCv.style.width = width;
+    if (mapCv.style.width !== width) {
+      mapCv.style.width = width;
+      if (started && showsQuarryRestrictions()) drawOverlays();
+    }
   };
   let resizeFrame = 0;
   const scheduleResize = () => {
@@ -2169,12 +2195,15 @@ showHome();
 
 let operationsEditor: (() => void) | undefined;
 const operationsDialog = $<HTMLDialogElement>('operations3d');
+const operationsProgress = $<HTMLInputElement>('operationsProgress');
+const operationsProgressStatus = $('operationsProgressStatus');
 const operationsPreview = $<HTMLInputElement>('operationsPreview');
 const operationsHoles = $<HTMLInputElement>('operationsHoles');
 let operationsView: ReturnType<typeof import('./operations3d').showOperations3d> | undefined;
 $('openOperations3d').onclick = async () => {
-  operationsPreview.checked = operationsHoles.checked = false;
-  operationsPreview.disabled = operationsHoles.disabled = true;
+  operationsProgress.checked = operationsPreview.checked = operationsHoles.checked = false;
+  operationsProgressStatus.hidden = true;
+  operationsProgress.disabled = operationsPreview.disabled = operationsHoles.disabled = true;
   $('operationsStatus').textContent = 'Chargement du terrain…';
   operationsDialog.showModal();
   try {
@@ -2189,11 +2218,21 @@ $('openOperations3d').onclick = async () => {
       marketFactor: marketNow()[0], pricePerGrade: model.econ.rev[0] * COMMODITIES[0].factor,
     } : undefined;
     operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null);
+    updateOperationsProgress();
     operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, siteProduction,
       quarryShift, quarryPlan, closed, (layout, production, projected) => {
       siteLayout = layout;
       siteProduction = production;
+      const previous = quarryShift;
       quarryShift = projected;
+      if (projected.removed !== previous.removed) {
+        const first = operationsProgress.disabled;
+        updateOperationsProgress();
+        if (first && !operationsProgress.disabled) {
+          operationsProgress.checked = true;
+          chooseOperationsTerrain('progress');
+        }
+      }
       autosave();
     });
     operationsPreview.disabled = operationsView.columns === 0;
@@ -2208,12 +2247,25 @@ $('openOperations3d').onclick = async () => {
     $('operationsStatus').textContent = 'La vue 3D est indisponible sur cet appareil.';
   }
 };
-operationsPreview.onchange = () => {
-  operationsView?.preview(operationsPreview.checked);
-  operationsView?.focus(operationsPreview.checked);
-};
+function updateOperationsProgress() {
+  const available = operationsView?.setExcavation(quarryShift.removed) ?? false;
+  operationsProgress.disabled = !available;
+  operationsProgressStatus.hidden = !available;
+  if (available) {
+    const total = Object.values(quarryShift.removed).reduce((sum, tonnes) => sum + tonnes, 0);
+    operationsProgressStatus.textContent = `Après ${quarryShift.shifts} poste(s) · ${fmtT(total)} retirées. En mode Avancement, les surfaces décapées apparaissent en ocre. Le relief traduit les tonnes retirées en hauteur moyenne.`;
+  }
+}
+function chooseOperationsTerrain(mode: 'initial' | 'project' | 'progress') {
+  operationsPreview.checked = mode === 'project';
+  operationsProgress.checked = mode === 'progress';
+  operationsView?.setTerrain(mode);
+  operationsView?.focus(mode !== 'initial');
+}
+operationsProgress.onchange = () => chooseOperationsTerrain(operationsProgress.checked ? 'progress' : 'initial');
+operationsPreview.onchange = () => chooseOperationsTerrain(operationsPreview.checked ? 'project' : 'initial');
 operationsHoles.onchange = () => operationsView?.showTraces(operationsHoles.checked);
-$('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked);
+$('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked || operationsProgress.checked);
 operationsDialog.onclose = () => {
   operationsEditor?.();
   operationsEditor = undefined;
