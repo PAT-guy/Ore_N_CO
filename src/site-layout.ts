@@ -1,11 +1,23 @@
 import { CELL_M, NX, NY } from './geology/engine';
 
+export const FACILITY_GROUPS = ['Traitement', 'Stocks et expédition', 'Eau et énergie', 'Atelier et géologie'] as const;
+
 export const FACILITIES = {
-  crusher: { name: 'Concasseur', radius: 15 },
-  stock: { name: 'Stock de granulats', radius: 16 },
-  workshop: { name: 'Atelier', radius: 17 },
-  pond: { name: 'Bassin', radius: 17 },
-  scale: { name: 'Pont-bascule', radius: 13 },
+  crusher: { name: 'Concasseur', radius: 15, group: 'Traitement', role: 'Réduit la taille des blocs de roche.' },
+  hopper: { name: 'Trémie de réception', radius: 14, group: 'Traitement', role: 'Reçoit le brut des engins et alimente la ligne de traitement.' },
+  screen: { name: 'Crible', radius: 15, group: 'Traitement', role: 'Sépare les granulats selon leur taille.' },
+  wash: { name: 'Unité de lavage', radius: 18, group: 'Traitement', role: 'Élimine les fines et les argiles des granulats par lavage.' },
+  stock: { name: 'Stock de granulats', radius: 16, group: 'Stocks et expédition', role: 'Conserve les granulats avant chargement.' },
+  waste: { name: 'Dépôt de stériles', radius: 22, group: 'Stocks et expédition', role: 'Reçoit les matériaux non valorisés issus du décapage ou de l’extraction.' },
+  silos: { name: 'Silos de chargement', radius: 18, group: 'Stocks et expédition', role: 'Stockent des produits triés et permettent de charger les camions.' },
+  scale: { name: 'Pont-bascule', radius: 13, group: 'Stocks et expédition', role: 'Pèse les camions pour mesurer le tonnage expédié.' },
+  pond: { name: 'Bassin', radius: 17, group: 'Eau et énergie', role: 'Recueille les eaux et laisse décanter les matières en suspension.' },
+  pump: { name: 'Station de pompage', radius: 12, group: 'Eau et énergie', role: 'Transfère l’eau entre les points de collecte, de stockage et d’utilisation.' },
+  substation: { name: 'Poste électrique', radius: 13, group: 'Eau et énergie', role: 'Distribue l’électricité aux installations du chantier.' },
+  workshop: { name: 'Atelier', radius: 17, group: 'Atelier et géologie', role: 'Abrite l’entretien et les réparations des engins.' },
+  lab: { name: 'Laboratoire', radius: 16, group: 'Atelier et géologie', role: 'Analyse les échantillons de roche et contrôle les produits.' },
+  coreShed: { name: 'Carothèque', radius: 18, group: 'Atelier et géologie', role: 'Conserve les carottes et leur repérage pour les études ultérieures.' },
+  gate: { name: 'Poste de contrôle', radius: 11, group: 'Stocks et expédition', role: 'Contrôle les entrées et les sorties du site.' },
 } as const;
 export type FacilityKind = keyof typeof FACILITIES;
 export const SIZES = [.7, 1, 1.4] as const;

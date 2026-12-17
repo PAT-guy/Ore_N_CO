@@ -1,3 +1,4 @@
+import { facilityModel } from './facility-models';
 import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout } from './site-layout';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
@@ -133,30 +134,9 @@ export function showOperations3d(
     disposeLayout();
     const material = (color: string) => new THREE.MeshStandardMaterial({ color });
     for (const f of layout.facilities) {
-      const group = new THREE.Group();
+      const group = facilityModel(f, f.id === selected);
       group.position.set(f.x, height(f.x, f.z), f.z);
       group.scale.setScalar(SIZES[f.size]);
-      const box = (w: number, h: number, d: number, y: number, color: string) => {
-        const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
-        part.position.y = y;
-        group.add(part);
-      };
-      box(FACILITIES[f.kind].radius * 1.4, 2, 20, 1, f.id === selected ? '#ffb841' : '#746d60');
-      if (f.kind === 'stock' || f.kind === 'crusher') {
-        const crusher = f.kind === 'crusher';
-        if (crusher) box(12, 10, 12, 6, '#2f4d61');
-        const shape = new THREE.Mesh(new THREE.CylinderGeometry(crusher ? 10 : 1, crusher ? 4 : 11, 9, 6),
-          material(crusher ? '#e5a436' : '#d8bd94'));
-        shape.position.y = crusher ? 15 : 6;
-        group.add(shape);
-      } else if (f.kind === 'pond') {
-        box(21, 2, 16, 2.5, '#308f9b');
-      } else if (f.kind === 'scale') {
-        box(7, 5, 6, 4, '#dfdbbc');
-      } else {
-        box(22, 10, 16, 6, '#dbd6bc');
-        box(24, 2, 18, 12, '#41657b');
-      }
       layoutGroup.add(group);
     }
     for (const link of layout.links) {
@@ -206,6 +186,13 @@ export function showOperations3d(
   resize();
   return {
     canvas: renderer.domElement,
+    inspect(facility: Facility) {
+      const direction = camera.position.clone().sub(controls.target).normalize();
+      controls.target.set(facility.x, height(facility.x, facility.z) + 6, facility.z);
+      camera.position.copy(controls.target).addScaledVector(direction, 110 * SIZES[facility.size]);
+      controls.update();
+      draw();
+    },
     renderLayout,
     linkProfile(layout: SiteLayout, link: Link) {
       const start = layout.facilities.find(f => f.id === link.from);

@@ -1,7 +1,7 @@
 import { simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
-import { FACILITIES, NETWORKS, MAX_WAYPOINTS, roadTonnes, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
@@ -19,6 +19,7 @@ export function mountSiteEditor(
       <label>Taille <select data-field="size"><option value="0">Petit</option><option value="1" selected>Moyen</option><option value="2">Grand</option></select></label>
       <button data-action="place">Placer</button>
       <label>Installation <select data-field="from"></select></label>
+      <button data-action="inspect">Voir de près</button>
       <button data-action="move">Déplacer</button>
       <button data-action="remove">Retirer</button>
     </div>
@@ -32,6 +33,7 @@ export function mountSiteEditor(
       <button data-action="cancelRoute" hidden>Annuler le tracé</button>
       <button data-action="unlink">Retirer la liaison</button>
     </div>
+    <p data-facility-role></p>
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
     <details data-production>
@@ -45,8 +47,15 @@ export function mountSiteEditor(
       <p data-result role="status"></p>
     </details>`;
   const field = (name: string) => host.querySelector<HTMLSelectElement>(`[data-field="${name}"]`)!;
-  const message = (value: string) => { host.querySelector('p')!.textContent = value; };
-  for (const [key, f] of Object.entries(FACILITIES)) field('kind').add(new Option(f.name, key));
+  const message = (value: string) => { host.querySelector('[role=status]')!.textContent = value; };
+  for (const category of FACILITY_GROUPS) {
+    const group = document.createElement('optgroup');
+    group.label = category;
+    for (const [key, facility] of Object.entries(FACILITIES)) {
+      if (facility.group === category) group.append(new Option(facility.name, key));
+    }
+    field('kind').append(group);
+  }
   for (const [key, name] of Object.entries(NETWORKS)) field('network').add(new Option(name, key));
   const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('button'));
   function selection(): Link {
@@ -117,12 +126,15 @@ export function mountSiteEditor(
       for (const f of layout.facilities) select.add(new Option(`${FACILITIES[f.kind].name} ${f.id}`, String(f.id)));
       if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
     }
+    const equipment = FACILITIES[field('kind').value as FacilityKind];
+    host.querySelector('[data-facility-role]')!.textContent = equipment.role;
     const selected = Number(field('from').value);
     const link = selection();
     const existing = layout.links.find(other => matches(link, other));
     for (const button of buttons) {
       const action = button.dataset.action;
       button.hidden = ['submitRoute', 'undoPoint', 'cancelRoute'].includes(action ?? '') && !draft;
+      if (action === 'inspect') { button.disabled = !selected; continue; }
       if (action === 'undoPoint') { button.disabled = !draft?.via?.length; continue; }
       if (action === 'submitRoute' || action === 'cancelRoute') { button.disabled = !draft; continue; }
       button.disabled = readonly || (action !== 'place' && !selected)
@@ -135,6 +147,11 @@ export function mountSiteEditor(
   function save(next: SiteLayout) { layout = next; onChange(layout, production, quarry); render(); }
   for (const select of Array.from(host.querySelectorAll<HTMLSelectElement>('select[data-field]'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
   for (const button of buttons) button.onclick = () => {
+    if (button.dataset.action === 'inspect') {
+      const installation = layout.facilities.find(f => f.id === Number(field('from').value));
+      if (installation) view.inspect(installation);
+      return;
+    }
     mode = '';
     const link = selection();
     const { from } = link;
