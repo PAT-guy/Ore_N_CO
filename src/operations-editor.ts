@@ -1,5 +1,6 @@
+import { simulateQuarryCircuit } from './quarry-circuit';
 import { mountGranulateEditor } from './granulate-editor';
-import { simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
+import { depotCapacity, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
@@ -45,6 +46,7 @@ export function mountSiteEditor(
         : 'Le brut d’essai est fourni au départ. Chaque poste dure 8 h. L’essai utilise son propre stock.'}</p>
       <div class="row"><label>Chaîne <select data-line></select></label><button data-run>Simuler un poste</button></div>
       <p data-estimate></p>
+      <div data-stock-fractions></div>
       <p data-balance></p>
       <p data-result role="status"></p>
     </details>`;
@@ -81,9 +83,59 @@ export function mountSiteEditor(
   }
   const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
   const run = host.querySelector<HTMLButtonElement>('[data-run]')!;
-  const formatT = (n: number) => n.toLocaleString('fr-FR') + ' t';
+  const formatT = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 2 }) + ' t';
+  const circuitStocks = host.querySelector<HTMLElement>('[data-stock-fractions]')!;
+  const instructions = host.querySelector<HTMLElement>('[data-production] > p')!;
+  const basicInstructions = instructions.textContent;
   const eur = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   function renderProduction() {
+    const circuitPlan = layout.process?.hopper ? quarryPlan : undefined;
+    lineSelect.closest('label')!.hidden = Boolean(circuitPlan);
+    instructions.textContent = circuitPlan
+      ? 'Les sorties du circuit alimentent les dépôts pendant un poste de 8 h. Relie un stock ou un silo à une bascule par piste pour l’expédier. Une piste par dépôt est retenue pour le calcul.'
+      : basicInstructions;
+    circuitStocks.replaceChildren();
+    if (circuitPlan) {
+      const shipping = new Map<number, number>();
+      const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
+      const ids = new Map(layout.facilities.map(f => [f.id, f]));
+      for (const l of layout.links.filter(link => link.kind === 'road')) {
+        const endpoints = [ids.get(l.from), ids.get(l.to)];
+        const depot = endpoints.find(f => f?.kind === 'stock' || f?.kind === 'silos');
+        if (!depot || !endpoints.some(f => f?.kind === 'scale')) continue;
+        const profile = view.linkProfile(layout, l);
+        const capacity = profile ? roadTonnes(profile) : 0;
+        shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
+      }
+      const result = simulateQuarryCircuit(quarry, layout, circuitPlan, shipping);
+      const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
+      const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
+      host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance
+        + (result.inputLimit === 0 ? ' · Alimentation bloquée. Vérifie le circuit et la place dans les dépôts.' : '');
+      host.querySelector('[data-balance]')!.textContent =
+        `Postes simulés ${quarry.shifts} · Total expédié ${formatT(quarry.dispatched)} · Solde cumulé ${eur(quarry.revenue - quarry.costs)}`;
+      for (const depot of depots) {
+        const { id } = depot;
+        const card = document.createElement('p');
+        const produced = (result.flow.sinks.get(id)?.tonnes ?? 0) * 8;
+        const bins = Object.entries(result.next.fractions?.[id] ?? {})
+          .filter(([, mass]) => mass >= .001).sort(([a], [b]) => Number(a) - Number(b));
+        const classes = bins.map(([mm, mass]) => `${Number(mm).toLocaleString('fr-FR')} mm · ${formatT(mass)}`).join(' / ');
+        card.textContent = `${FACILITIES[depot.kind].name} ${id} · ${formatT(quarry.stocks[id] ?? 0)} → ${formatT(result.next.stocks[id] ?? 0)} en stock sur ${formatT(depotCapacity(depot.kind, depot.size))} · Entrée ${formatT(produced)} · Expédition ${formatT(result.deliveries.get(id) ?? 0)}`
+          + (classes ? ' · Classes en fin de poste ' + classes : '')
+          + (depot.kind !== 'waste' && !shipping.get(id) ? ' · Aucune piste praticable vers une bascule.' : '');
+        circuitStocks.append(card);
+      }
+      run.disabled = readonly || Boolean(draft) || !(result.processed || result.shipped || result.waste);
+      run.onclick = () => {
+        if (run.disabled) return;
+        quarry = result.next;
+        onChange(layout, production, quarry);
+        host.querySelector('[data-result]')!.textContent = `Poste ${quarry.shifts} · ${movement} · ${finance}`;
+        renderProduction();
+      };
+      return;
+    }
     const previous = lineSelect.value;
     const lines = productionLines(layout);
     lineSelect.replaceChildren(new Option('Choisir', ''));

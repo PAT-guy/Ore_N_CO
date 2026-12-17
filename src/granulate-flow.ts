@@ -8,13 +8,13 @@ const CAPACITY = {
   screen: [60, 150, 300], wash: [35, 90, 180],
 } as const;
 
-export function granulateFlow(layout: SiteLayout) {
+export function granulateFlow(layout: SiteLayout, feedOverride?: number) {
   const config = readProcess(layout.process, layout.facilities);
   const facilities = new Map(layout.facilities.map(f => [f.id, f]));
-  const feed = config.hopper ? config.feed : 0;
+  const feed = config.hopper ? (feedOverride ?? config.feed) : 0;
   let pending = new Map([[config.hopper, FEED.map(([mm, share]) => [mm, share * feed])]]);
   const inputs = new Map<number, number>(), processed = new Map<number, number>();
-  const sinks = new Map<number, { tonnes: number; min: number; max: number }>();
+  const sinks = new Map<number, { tonnes: number; min: number; max: number; fractions: Record<string, number> }>();
   const edges = new Map<string, number>();
   let disconnected = 0, capacityHeld = 0, oversized = 0;
   const edgeKey = (id: number, outlet: ProcessOutlet) => id + '/' + outlet;
@@ -44,7 +44,9 @@ export function granulateFlow(layout: SiteLayout) {
       if (isProcessEnd(f.kind)) {
         const old = sinks.get(id);
         const sizes = stream.filter(([, mass]) => mass > 0).map(([mm]) => mm);
-        sinks.set(id, { tonnes: (old?.tonnes ?? 0) + incoming,
+        const fractions = old?.fractions ?? {};
+        for (const [mm, mass] of stream) if (mass > 0) fractions[mm] = (fractions[mm] ?? 0) + mass;
+        sinks.set(id, { fractions, tonnes: (old?.tonnes ?? 0) + incoming,
           min: Math.min(old?.min ?? Infinity, ...sizes), max: Math.max(old?.max ?? 0, ...sizes) });
         continue;
       }
