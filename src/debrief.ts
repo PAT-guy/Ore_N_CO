@@ -316,7 +316,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     const info = document.createElement('p');
     info.innerHTML = tr.length || ms.length
       ? `Contacts tracés : ${pc(sc.contactOk, sc.contactPts)} à moins de 30 m d'un vrai contact. Failles tracées : ${pc(sc.faultOk, sc.faultPts)} justes ; ${sc.faultsFound} faille${sc.faultsFound > 1 ? 's' : ''} sur ${sc.faultsTotal} reconnue${sc.faultsFound > 1 ? 's' : ''}. Coupes : ${pc(sc.secOk, sc.secPts)}. Mesures de pendage : ${sc.measures}. ${sc.faultsTotal > sc.faultsFound ? 'Une faille non tracée est une structure que tu n\'as pas vue : cherche les contacts décalés et les alignements de vallées.' : ''}`
-      : 'Tu n\'as rien interprété sur la carte. Les outils « Mesurer » et « Tracer » permettent de construire ta propre carte géologique : c\'est l\'exercice central du géologue, et il oriente les forages.';
+      : 'Tu n\'as rien interprété sur la carte. Relève les pendages avec « Inspecter » et dessine les contacts avec « Tracer ». Ta carte géologique t’aide ensuite à choisir les forages.';
     sec.appendChild(info);
     const cv = canvas(NX * 3, NY * 3);
     sec.appendChild(cv);

@@ -124,7 +124,7 @@ export const MISSIONS: Scenario[] = [
 export const ATELIERS: Scenario[] = [
   {
     id: 'a5', kind: 'atelier', title: 'Cartographier', skill: 'Mesures de pendage et tracé des structures',
-    intro: "Désert, roche à nu. Avec l'outil « Mesurer », relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",
+    intro: "Désert, roche à nu. Avec « Inspecter », examine les affleurements puis relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",
     seed: 3, province: 'arc', ctx: 'desert', diff: 0, freeDrill: true,
     goal: 'Faire 5 mesures et reconnaître au moins une faille.',
     progress: (s) => {
@@ -170,12 +170,12 @@ export const ATELIERS: Scenario[] = [
   },
   {
     id: 'a6', kind: 'atelier', title: 'Repérer les commandes', skill: 'Se servir de l\'interface sans aide',
-    intro: "Une carte déjà explorée, sans enjeu de budget. Avant de jouer une vraie partie seul, utilise au moins une fois chacun des 5 outils de la barre du bas (Inspecter, Forer, Lever, Mesurer, Tracer) et chacun des 4 onglets de droite (Explorer, Estimer, Exploiter, Monde). Regarde où chaque commande se trouve et ce qu'elle affiche : c'est tout ce qu'il faut pour être autonome sur n'importe quelle autre partie ensuite.",
+    intro: "Une carte déjà explorée, sans enjeu de budget. Avant de jouer une vraie partie seul, utilise au moins une fois chacun des 4 outils de la barre du bas (Inspecter, Forer, Lever, Tracer) et chacun des 4 onglets de droite (Explorer, Estimer, Exploiter, Monde). Regarde où chaque commande se trouve et ce qu'elle affiche : c'est tout ce qu'il faut pour être autonome sur n'importe quelle autre partie ensuite.",
     seed: 9, province: 'arc', ctx: 'plaine', diff: 0, freeDrill: true,
-    goal: 'Utiliser les 5 outils et les 4 onglets au moins une fois chacun.',
+    goal: 'Utiliser les 4 outils et les 4 onglets au moins une fois chacun.',
     progress: (s) => ({
-      value: Math.min(1, s.toolsUsed / 5) * 0.5 + Math.min(1, s.tabsUsed / 4) * 0.5,
-      label: `${Math.min(5, s.toolsUsed)} / 5 outils · ${Math.min(4, s.tabsUsed)} / 4 onglets`,
+      value: Math.min(1, s.toolsUsed / 4) * 0.5 + Math.min(1, s.tabsUsed / 4) * 0.5,
+      label: `${Math.min(4, s.toolsUsed)} / 4 outils · ${Math.min(4, s.tabsUsed)} / 4 onglets`,
     }),
     endOnSuccess: true,
   },

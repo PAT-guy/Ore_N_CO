@@ -38,7 +38,7 @@ const mapCv = $<HTMLCanvasElement>('map');
 const ctx = mapCv.getContext('2d')!;
 const off = document.createElement('canvas');
 
-type Tool = 'inspect' | 'drill' | 'survey' | 'measure' | 'trace';
+type Tool = 'inspect' | 'drill' | 'survey' | 'trace';
 type Tab = 'explore' | 'estimate' | 'exploit' | 'world';
 
 let world: World;
@@ -99,6 +99,10 @@ let lastLocs: Record<string, string> | null = null;
 let scenario: Scenario | null = null;
 let traces: Trace[] = [];
 let measures: Measure[] = [];
+let inspectedDip: Measure | null = null;
+let showDips = true;
+let visibleDips: Measure[] = [];
+const samePoint = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y;
 let curTrace: Trace | null = null;
 let traceKind: 'contact' | 'faille' = 'contact';
 let classCode: string | null = null;
@@ -191,7 +195,6 @@ function setTool(t: Tool) {
   $('drillOpts').classList.toggle('show', t === 'drill');
   $('surveyOpts').classList.toggle('show', t === 'survey');
   $('inspectOpts').classList.toggle('show', t === 'inspect');
-  $('measureOpts').classList.toggle('show', t === 'measure');
   $('traceOpts').classList.toggle('show', t === 'trace');
   if (t !== 'trace') finishTrace();
   mapCv.className = `t-${t}${t === 'survey' ? ' drag' : ''}`;
@@ -624,7 +627,6 @@ function drawOverlays() {
   }
   if (!isPlan()) return;
   drawTraces('map');
-  drawMeasures();
   const r = sel ?? (down && hover && tool === 'survey' ? rectOf(down, hover) : null);
   if (r) {
     ctx.strokeStyle = '#fff';
@@ -657,6 +659,7 @@ function drawOverlays() {
     ctx.stroke();
     ctx.restore();
   }
+  drawMeasures();
   if (drilling) {
     const h = drilling.h, k = Math.max(0, Math.min(h.cells - 1, Math.floor(drilling.rows) - 1));
     const pulse = 6 + 4 * Math.sin(performance.now() / 90);
@@ -739,50 +742,72 @@ function drawTraces(view: 'map' | 'sec') {
 }
 
 /** Halo lisible pour un texte sur fond quelconque : contour blanc épais puis remplissage noir. */
-function haloText(text: string, x: number, y: number) {
-  ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.strokeText(text, x, y);
-  ctx.fillStyle = '#111'; ctx.fillText(text, x, y);
-}
-
-/**
- * Symbole de carte géologique, convention standard (Compton, FGDC) :
- * - pendage nul (< 2°) : cercle avec point central, aucune direction n'a de sens.
- * - pendage fort (> 85°) : trait de direction avec un tiret de part et d'autre (vertical).
- * - cas général : trait de direction, un seul tiret plus court vers le pendage, valeur à son extrémité.
- * Un point plein marque l'endroit exact de la mesure dans tous les cas.
- */
 function drawMeasures() {
-  const L = 3.2 * S;
-  ctx.font = 'bold 11px Inter, system-ui'; ctx.textBaseline = 'middle';
-  for (const m of measures) {
-    const cx = (m.x + 0.5) * S, cy = (m.y + 0.5) * S;
-    if (m.dip < 2) {
-      ctx.strokeStyle = '#111'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.arc(cx, cy, L * 0.3, 0, Math.PI * 2); ctx.stroke();
-      ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(cx, cy, L * 0.3, 0, Math.PI * 2); ctx.stroke();
-      ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(cx, cy, 1.6, 0, Math.PI * 2); ctx.fill();
-      continue;
-    }
-    const a = (m.strike * Math.PI) / 180, d = (m.dipDir * Math.PI) / 180;
-    const vertical = m.dip > 85;
-    const tick = vertical ? L * 0.4 : L * 0.42;
-    const line = () => {
-      ctx.beginPath();
-      ctx.moveTo(cx - Math.sin(a) * L, cy + Math.cos(a) * L);
-      ctx.lineTo(cx + Math.sin(a) * L, cy - Math.cos(a) * L);
-      ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.sin(d) * tick, cy - Math.cos(d) * tick);
-      if (vertical) { ctx.moveTo(cx, cy); ctx.lineTo(cx - Math.sin(d) * tick, cy + Math.cos(d) * tick); }
+  visibleDips = [];
+  if (!showDips) return;
+  const pixel = mapCv.width / (mapCv.clientWidth || mapCv.width);
+  const half = 7 * pixel;
+  const tick = 4 * pixel;
+  const spacing = 22 * pixel / S;
+  const used = new Map<string, Measure>();
+  const drawMark = (m: Measure, active: boolean) => {
+    const x = (m.x + .5) * S, y = (m.y + .5) * S;
+    ctx.beginPath();
+    ctx.arc(x, y, (active ? 12 : 10) * pixel, 0, Math.PI * 2);
+    ctx.fillStyle = active ? '#134a47' : '#17272d';
+    ctx.fill();
+    if (active) {
+      ctx.strokeStyle = '#b2ffdd';
+      ctx.lineWidth = 1.4 * pixel;
       ctx.stroke();
-    };
-    ctx.strokeStyle = '#fff'; ctx.lineWidth = 3.4; line();
-    ctx.strokeStyle = '#111'; ctx.lineWidth = 1.6; line();
-    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.arc(cx, cy, 1.6, 0, Math.PI * 2); ctx.fill();
-    const label = vertical ? '90' : String(m.dip);
-    const lx = cx + Math.sin(d) * (tick + 9), ly = cy - Math.cos(d) * (tick + 9);
-    ctx.textAlign = Math.sin(d) >= 0 ? 'left' : 'right';
-    haloText(label, lx, ly);
+    }
+    const a = m.strike * Math.PI / 180, d = m.dipDir * Math.PI / 180;
+    const ax = Math.sin(a) * half, ay = -Math.cos(a) * half;
+    const dx = Math.sin(d) * tick, dy = -Math.cos(d) * tick;
+    ctx.beginPath();
+    if (m.dip < 2) {
+      ctx.arc(x, y, 4 * pixel, 0, Math.PI * 2);
+    } else {
+      ctx.moveTo(x - ax, y - ay);
+      ctx.lineTo(x + ax, y + ay);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + dx, y + dy);
+      if (m.dip > 85) { ctx.moveTo(x, y); ctx.lineTo(x - dx, y - dy); }
+    }
+    ctx.strokeStyle = '#f1fff8';
+    ctx.lineWidth = 1.5 * pixel;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 1.4 * pixel, 0, Math.PI * 2);
+    ctx.fillStyle = '#f1fff8';
+    ctx.fill();
+  };
+  const bucket = (coord: number) => Math.floor(coord / spacing);
+  const cellKey = (m: Measure) => `${bucket(m.x)}/${bucket(m.y)}`;
+  const hasNeighbor = (m: Measure) => {
+    const x = bucket(m.x), y = bucket(m.y);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const other = used.get(`${x + dx}/${y + dy}`);
+      if (other && Math.hypot(m.x - other.x, m.y - other.y) < spacing) return true;
+    }
+    return false;
+  };
+  ctx.save();
+  if (inspectedDip) used.set(cellKey(inspectedDip), inspectedDip);
+  for (const m of measures) {
+    const key = cellKey(m);
+    if (used.has(key) || hasNeighbor(m)) continue;
+    used.set(key, m);
+    drawMark(m, false);
+    visibleDips.push(m);
   }
-  ctx.lineWidth = 1; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  const current = inspectedDip;
+  if (current) {
+    drawMark(current, true);
+    if (measures.some(m => samePoint(m, current))) visibleDips.push(current);
+  }
+  ctx.restore();
 }
 
 function finishTrace() {
@@ -790,24 +815,45 @@ function finishTrace() {
   curTrace = null;
 }
 
-function measureAt(c: Cell) {
-  const col = c.y * NX + c.x;
-  const z = world.topZ[col];
-  const v = world.veg[col] / 255;
-  const sl = Math.abs(world.topZ[c.y * NX + Math.min(NX - 1, c.x + 1)] - world.topZ[c.y * NX + Math.max(0, c.x - 1)]) + Math.abs(world.topZ[Math.min(NY - 1, c.y + 1) * NX + c.x] - world.topZ[Math.max(0, c.y - 1) * NX + c.x]);
-  const r = world.rock[(z * NY + c.y) * NX + c.x];
-  if (1 - v + 0.3 * sl < 0.5) { $('coords').textContent = 'Pas d\'affleurement visible ici (végétation) : impossible de mesurer.'; return; }
-  if (r === 1) { $('coords').textContent = 'Alluvions : la roche en place est masquée, rien à mesurer.'; return; }
-  const b = world.bedding(c.x, c.y, z);
-  if (!b) { $('coords').textContent = `${ROCK_INFO[r].name} : roche massive, sans litage mesurable.`; return; }
-  measures.push({ x: c.x, y: c.y, ...b });
-  $('coords').innerHTML = `${ROCK_INFO[r].name} : ${T('Direction', 'direction')} N${b.strike}°, ${T('Pendage', 'pendage')} ${b.dip}° vers N${b.dipDir}°.`;
+function inspectDip(c: Cell) {
+  const col = c.y * NX + c.x, z = world.topZ[col];
+  const vegetation = world.veg[col] / 255;
+  const slope = Math.abs(world.topZ[c.y * NX + Math.min(NX - 1, c.x + 1)] - world.topZ[c.y * NX + Math.max(0, c.x - 1)])
+    + Math.abs(world.topZ[Math.min(NY - 1, c.y + 1) * NX + c.x] - world.topZ[Math.max(0, c.y - 1) * NX + c.x]);
+  const rock = world.rock[idx(c.x, c.y, z)];
+  const saved = measures.find(m => samePoint(m, c));
+  const bedding = saved ?? world.bedding(c.x, c.y, z);
+  const status = $('inspectDipStatus');
+  inspectedDip = null;
+  if (!saved && 1 - vegetation + .3 * slope < .5) status.textContent = 'Pendage indisponible · végétation trop dense.';
+  else if (!saved && rock === 1) status.textContent = 'Pendage indisponible · la roche est masquée par les alluvions.';
+  else if (!bedding) status.textContent = `${ROCK_INFO[rock].name} · aucun litage mesurable.`;
+  else {
+    inspectedDip = { ...bedding, x: c.x, y: c.y };
+    status.textContent = `${saved ? 'Pendage relevé' : 'Pendage mesurable'} ${bedding.dip}° · `
+      + (bedding.dip < 2 ? 'couches subhorizontales' : `direction N${bedding.strike}° · inclinaison vers N${bedding.dipDir}°`);
+  }
+  $<HTMLButtonElement>('recordDip').disabled = !inspectedDip || Boolean(saved);
+  $('toggleDips').hidden = !measures.length && !inspectedDip;
+}
+
+function recordDip() {
+  const measure = inspectedDip;
+  if (!measure || !isPlan() || measures.some(m => samePoint(m, measure))) return;
+  measures.push(measure);
+  inspectDip(measure);
   refresh();
 }
+$('recordDip').onclick = recordDip;
+$('toggleDips').onclick = () => {
+  showDips = !showDips;
+  $('toggleDips').setAttribute('aria-pressed', String(showDips));
+  drawOverlays();
+};
 
 function updateInterpUi() {
   const sc = scoreInterp(world, traces, measures);
-  $('interpInfo').innerHTML = `${measures.length} mesure${measures.length > 1 ? 's' : ''} de pendage, ${traces.filter((t) => t.view === 'map' && t.kind === 'contact').length} contact${''} et ${traces.filter((t) => t.view === 'map' && t.kind === 'faille').length} faille${''} tracés sur la carte, ${traces.filter((t) => t.view === 'sec').length} tracé${''} en coupe.<br>Outils « Mesurer » et « Tracer » dans la barre du bas. Pour une coupe, choisis « Coupe interprétative » dans la vue, place la ligne, puis trace les contacts que tu déduis. Ta carte est comparée à la réalité au débriefing.${sc.accuracy === null ? '' : ''}`;
+  $('interpInfo').innerHTML = `${measures.length} mesure${measures.length > 1 ? 's' : ''} de pendage, ${traces.filter((t) => t.view === 'map' && t.kind === 'contact').length} contact${''} et ${traces.filter((t) => t.view === 'map' && t.kind === 'faille').length} faille${''} tracés sur la carte, ${traces.filter((t) => t.view === 'sec').length} tracé${''} en coupe.<br>Pour relever un pendage, inspecte un affleurement puis clique sur « Relever le pendage ». Utilise « Tracer » pour les contacts et les failles. Pour une coupe, choisis « Coupe interprétative » dans la vue, place la ligne, puis trace les contacts que tu déduis. Ta carte est comparée à la réalité au débriefing.${sc.accuracy === null ? '' : ''}`;
 }
 
 function draw() {
@@ -1265,6 +1311,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     preds = new Map(d.preds);
     traces = d.traces ?? [];
     measures = d.measures ?? [];
+    $('toggleDips').hidden = !measures.length;
     notes = readFieldNotes(d.notes);
     comparison = d.comparison ?? null;
     siteLayout = readSiteLayout(d.siteLayout);
@@ -1337,6 +1384,10 @@ function newWorld(seed: number) {
   purchases = [];
   traces = [];
   measures = [];
+  inspectedDip = null;
+  $('inspectDipStatus').textContent = 'Choisis un point pour examiner le terrain.';
+  $<HTMLButtonElement>('recordDip').disabled = true;
+  $('toggleDips').hidden = true;
   curTrace = null;
   preds = new Map();
   usedTools.clear();
@@ -1457,6 +1508,7 @@ function buySurvey() {
 
 function inspectAt(c: Cell) {
   selectFieldPoint(c);
+  inspectDip(c);
   const near = holes.find((h) => Math.hypot(h.x - c.x, h.y - c.y) <= 2);
   if (near) { openCore(near, false); drawOverlays(); return; }
   const z = world.topZ[c.y * NX + c.x];
@@ -1464,7 +1516,7 @@ function inspectAt(c: Cell) {
 }
 
 mapCv.addEventListener('pointerdown', (e) => {
-  if (!canAct() || (closed && tool !== 'trace' && tool !== 'measure')) return;
+  if (!canAct() || (closed && tool !== 'trace' && tool !== 'inspect')) return;
   down = cellAt(e);
   if (tool === 'survey') mapCv.setPointerCapture(e.pointerId);
 });
@@ -1481,7 +1533,7 @@ mapCv.addEventListener('pointermove', (e) => {
 mapCv.addEventListener('dblclick', () => { if (tool === 'trace') { finishTrace(); $('trHint').textContent = ''; refresh(); } });
 mapCv.addEventListener('pointerleave', () => { hover = null; if (tool === 'drill') drawOverlays(); });
 function useMapTool(c: Cell, origin = c) {
-  if (!canAct() || (closed && tool !== 'trace' && tool !== 'measure')) return;
+  if (!canAct() || (closed && tool !== 'trace' && tool !== 'inspect')) return;
   const moved = Math.abs(c.x - origin.x) >= 2 || Math.abs(c.y - origin.y) >= 2;
   if (tool === 'survey') {
     if (moved) { sel = rectOf(origin, c); corner = null; }
@@ -1492,7 +1544,6 @@ function useMapTool(c: Cell, origin = c) {
     if (pendingDrill && pendingDrill.x === c.x && pendingDrill.y === c.y) confirmDrill();
     else { pendingDrill = c; showPendingDrill(c); }
   } else if (tool === 'inspect' && !moved) inspectAt(c);
-  else if (tool === 'measure' && !moved) measureAt(c);
   else if (tool === 'trace' && !moved) {
     const view = mode === 'interpSec' ? 'sec' : 'map';
     if (!curTrace || curTrace.view !== view || curTrace.kind !== traceKind) { finishTrace(); curTrace = { kind: traceKind, view, line: pos, pts: [] }; }
@@ -1505,7 +1556,20 @@ function useMapTool(c: Cell, origin = c) {
 mapCv.addEventListener('pointerup', (e) => {
   const origin = down;
   down = null;
-  if (origin) useMapTool(cellAt(e), origin);
+  if (!origin) return;
+  const point = cellAt(e);
+  if (tool === 'inspect' && isPlan() && Math.abs(point.x - origin.x) < 2 && Math.abs(point.y - origin.y) < 2) {
+    const rect = mapCv.getBoundingClientRect();
+    let closest: Measure | undefined;
+    let distance = 10;
+    for (const mark of visibleDips) {
+      const px = rect.left + rect.width * (mark.x + .5) / NX;
+      const py = rect.top + rect.height * (mark.y + .5) / NY;
+      const current = Math.hypot(e.clientX - px, e.clientY - py);
+      if (current < distance) { distance = current; closest = mark; }
+    }
+    useMapTool(closest ?? point);
+  } else useMapTool(point, origin);
 });
 
 mapCv.addEventListener('keydown', (e) => {
@@ -1531,7 +1595,10 @@ document.addEventListener('keydown', (e) => {
   if ((tag === 'input' || tag === 'select' || tag === 'textarea') && e.key !== 'Escape') return;
   if (e.key === 'Escape') { curTrace = null; pendingDrill = null; sel = null; corner = null; hidePending(); $('plan').style.display = 'none'; $('core').style.display = 'none'; drawOverlays(); }
   else if (e.key === 'Enter') { if (curTrace) { finishTrace(); refresh(); } else if (pendingDrill) confirmDrill(); else if (sel) buySurvey(); }
-  else if (e.key === 'm' || e.key === 'M') setTool('measure');
+  else if (e.key === 'm' || e.key === 'M') {
+    if (tool === 'inspect' && isPlan() && inspectedDip) recordDip();
+    else { setTool('inspect'); mapCv.focus({ preventScroll: true }); }
+  }
   else if (e.key === 't' || e.key === 'T') setTool('trace');
   else if (e.key === 'i' || e.key === 'I') setTool('inspect');
   else if (e.key === 'f' || e.key === 'F') setTool('drill');
@@ -2160,7 +2227,7 @@ showHome();
     const width = `${Math.max(120, Math.round((narrow() ? Math.min(W + 16, window.innerHeight * 0.58) : Math.min(W, H * ar)) * mapz))}px`;
     if (mapCv.style.width !== width) {
       mapCv.style.width = width;
-      if (started && showsQuarryRestrictions()) drawOverlays();
+      if (started && (showsQuarryRestrictions() || (isPlan() && (measures.length || inspectedDip)))) drawOverlays();
     }
   };
   let resizeFrame = 0;

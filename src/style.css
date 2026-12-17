@@ -421,3 +421,8 @@ body.lvl-decouverte .adv { display: none !important; }
 #quarryMapKey span { display: inline-flex; align-items: center; gap: 7px; }
 #quarryMapKey i { display: inline-block; flex: 0 0 15px; border-top: 2px dashed #ffae98; }
 #quarryMapKey button { padding: 3px 7px; font-size: 12px; }
+#inspectDipStatus { flex-basis: 100%; color: #d6e8df; line-height: 1.4; }
+#toggleDips[aria-pressed="false"] { color: #9daeb4; }
+@media (max-width: 900px) {
+  #coords { position: static; max-width: 100%; align-self: flex-start; margin-top: 6px; }
+}
