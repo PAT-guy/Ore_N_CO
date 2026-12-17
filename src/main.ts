@@ -87,6 +87,7 @@ let forcedCtx: ContextId | undefined;
 let forcedProv: ProvinceId | undefined;
 let hideVeg = false;
 let viewedBlocks = false;
+let launchGuidePlanTried = false;
 let ack0 = false;
 let skipped = new Set<number>();
 let guideHidden = false;
@@ -302,12 +303,92 @@ function summaryHtml(title: string, s: Summary): string {
   return `<div class="hint"><b>${title}</b><br>${T('Ressource indiquée', 'Indiquées')} : ${fmtT(s.indicated.tonnes)}, marge ${fmtM(s.indicated.margin)}<br>${g.join(', ') || 'aucune teneur'}<br>${T('Ressource inférée', 'Inférées')} : ${fmtT(s.inferred.tonnes)}, marge ${fmtM(s.inferred.margin)}<br>Le chiffrage complet se fait dans l'onglet Exploiter.</div>`;
 }
 
+function launchTutorialDrill() {
+  const target = scenario?.launchTarget;
+  return target && !holes.some(h => h.x === target.x && h.y === target.y && h.cells > 0) ? target : undefined;
+}
+
+function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
+  const target = launchTutorialDrill();
+  const next = $<HTMLButtonElement>('launchNext');
+  const help = $('launchHelpDrill');
+  const status = $('launchInstruction');
+  const set = (step: number, message: string, label: string, action?: () => void) => {
+    Array.from($('launchSteps').children).forEach((item, index) => {
+      if (index + 1 === step) item.setAttribute('aria-current', 'step');
+      else item.removeAttribute('aria-current');
+    });
+    status.textContent = message;
+    next.textContent = label;
+    next.hidden = !action;
+    next.onclick = action ?? null;
+  };
+  const explore = () => {
+    mode = 'surface';
+    setTool('drill');
+    if (!target) { mapCv.focus({ preventScroll: true }); return; }
+    $<HTMLSelectElement>('holeLen').value = String(target.cells);
+    $<HTMLSelectElement>('plunge').value = '90';
+    syncPills();
+    pendingDrill = { x: target.x, y: target.y };
+    showPendingDrill(pendingDrill);
+    $('pdOk').focus({ preventScroll: true });
+    drawOverlays();
+  };
+  const estimate = () => {
+    mode = 'blocks';
+    setTab('estimate');
+    refresh();
+    $('estimateContinueLaunch').focus({ preventScroll: true });
+  };
+  help.hidden = closed || !holes.length || Boolean(target);
+  help.onclick = explore;
+  if (closed) set(4, abandoned ? 'Projet clôturé. Consulte le débriefing pour revoir ta décision.'
+    : 'Exploitation lancée. Le débriefing compare la prévision au résultat.', 'Lire le débriefing', showDebrief);
+  else if (target) set(1, 'Prépare le dernier forage sur la cible balisée. Lis l’aperçu puis clique sur « Forer » pour confirmer.',
+    'Préparer le forage repère', explore);
+  else if (!holes.length) set(1, 'La conception se débloque après un forage. Choisis un point sur la carte et valide le forage.',
+    'Choisir un point de forage', explore);
+  else if (!viewedBlocks && !designing) set(2,
+    'Affiche les blocs estimés. Les blocs pâles restent inférés. Les ressources indiquées sont celles que le plan peut retenir.',
+    'Afficher les blocs estimés', estimate);
+  else if (!designing) set(3, 'Ouvre le plan minier pour choisir la méthode et vérifier le tonnage exploitable.',
+    'Ouvrir le plan minier', () => $('openMine').click());
+  else if (!projected?.oreT) {
+    if (!indicated) set(2,
+      'Lancer est grisé car aucun tonnage indiqué valorisable n’est disponible. Rapproche tes forages autour d’un intervalle prometteur, puis vérifie les blocs estimés.',
+      'Revenir à la carte des blocs', estimate);
+    else if (launchGuidePlanTried) set(3,
+      'Les variantes essayées ne trouvent aucun minerai exploitable. Observe les blocs et les contraintes du site avant de forer une autre cible.',
+      'Revoir les blocs', estimate);
+    else set(3, 'Le plan actuel ne retient aucun minerai. Essaie une méthode ou un seuil de marge adaptés aux données.',
+      'Chercher un plan de départ', () => {
+        const model = currentEstimate();
+        const base = { ...defaultPlan, cutoff: 0, capacity: .5 };
+        const candidates: Plan[] = [
+          base,
+          { ...base, method: 'ug' },
+          ...(model.econ.bulkSlot >= 0 ? [{ ...base, rail: true }, { ...base, method: 'ug' as const, rail: true }] : []),
+        ];
+        const choices = candidates.map(candidate => ({ candidate, outcome: forecast(model, candidate) }))
+          .filter(choice => choice.outcome.oreT > 0).sort((a, b) => b.outcome.npv - a.outcome.npv);
+        if (choices.length) { Object.assign(plan, choices[0].candidate); syncPlanControls(); }
+        launchGuidePlanTried = !choices.length;
+        refresh();
+      });
+  } else set(4, `Le bouton Lancer est disponible · ${fmtT(projected.oreT)} retenues. `
+    + (cautious && cautious.npv <= 0 ? 'La VAN prudente est négative. Vérifie le risque avant de confirmer.' : 'Lis la prévision et la durée d’autorisation avant de confirmer.'),
+    'Aller au lancement', () => { $('launch').scrollIntoView({ block: 'center' }); $('launch').focus({ preventScroll: true }); });
+}
+
+$('estimateContinueLaunch').onclick = () => { setTab('exploit'); refresh(); $('launchNext').focus({ preventScroll: true }); };
+
 function updateProduction() {
   $('outcome').innerHTML = mineOutcome ? outcomeHtml(mineOutcome) : '';
   $('reopenDebrief').style.display = closed ? '' : 'none';
   $('prod').style.display = designing || closed ? '' : 'none';
   $('openMine').style.display = designing || closed ? 'none' : '';
-  if (!designing && !closed) return;
+  if (!designing && !closed) { guideLaunch(); return; }
   $('cutoffTerm').innerHTML = T('Marge minimale');
   $('cutoffLabel').textContent = `${plan.cutoff} $/t`;
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
@@ -345,6 +426,7 @@ function updateProduction() {
     ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
     : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.');
   $<HTMLButtonElement>('launch').disabled = closed || !f.oreT;
+  guideLaunch(indicated, f, pr);
 }
 
 function updateProductionReview(base?: Outcome) {
@@ -1346,6 +1428,7 @@ function refresh() {
   autosave();
   updateSaveUi();
   if (mode === 'blocks' || mode === 'blocksSec') viewedBlocks = true;
+  $('estimateContinueLaunch').hidden = !viewedBlocks || closed;
   fillSelects();
   renderHistory();
   renderGuide();
@@ -1427,6 +1510,7 @@ function newWorld(seed: number) {
   Object.assign(plan, defaultPlan);
   syncPlanControls();
   viewedBlocks = false;
+  launchGuidePlanTried = false;
   ack0 = false;
   skipped = new Set();
   setTab('explore', !narrow());
@@ -1453,6 +1537,7 @@ function confirmDrill() {
   const h = drillHole(world, holes.length + 1, c.x, c.y, cells, budget, az, pl);
   if (!scenario?.freeDrill) budget -= h.cost;
   holes.push(h);
+  launchGuidePlanTried = false;
   invalidateEstimate();
   if (predForm.on) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
   pendingDrill = null;
@@ -1774,7 +1859,10 @@ volumeColor.onchange = updateVolume;
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
 $('openMine').onclick = () => {
   if (!holes.length) return;
-  if (getLevel() === 'decouverte') {
+  if (scenario?.launchTarget && !launchTutorialDrill()) {
+    Object.assign(plan, defaultPlan, { cutoff: 0, capacity: .5 });
+    syncPlanControls();
+  } else if (getLevel() === 'decouverte') {
     // niveau Découverte : marge minimale et capacité choisies par l'ingénieur, à partir de ta seule estimation
     const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
     if (best) { Object.assign(plan, defaultPlan, best); syncPlanControls(); }
@@ -1856,7 +1944,7 @@ $('dclose').onclick = () => { $<HTMLDialogElement>('debrief').close(); };
 $('reopenDebrief').onclick = showDebrief;
 
 $('launch').onclick = () => {
-  if (closed) return;
+  if (closed || !designing || $<HTMLButtonElement>('launch').disabled) return;
   finish(realize(currentEstimate(), (truthCache ??= trueModel(world)), plan, world.seed, DIFFS[diffIdx].k, marketNow()));
 };
 function closeWithoutMine(decision: 'sale' | 'abandon', npv = 0) {
@@ -2024,7 +2112,10 @@ function startScenario(sc: Scenario) {
   }
   if (sc.preHoles) {
     const g = sc.preHoles;
-    for (let y = g.y0; y <= g.y1; y += g.step) for (let x = g.x0; x <= g.x1; x += g.step) holes.push(drillHole(world, holes.length + 1, x, y, g.len));
+    for (let y = g.y0; y <= g.y1; y += g.step) for (let x = g.x0; x <= g.x1; x += g.step) {
+      if (x === sc.launchTarget?.x && y === sc.launchTarget.y) continue;
+      holes.push(drillHole(world, holes.length + 1, x, y, g.len));
+    }
   }
   refresh();
 }
@@ -2060,6 +2151,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
         : !started && !saved && doneM === 0 ? '<div class="hfoot"><button class="primary" data-go="first">Commencer la première mission</button></div>' : ''}
       <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
+        ${card('launch-tutorial', 'Tutoriel · Lancer une carrière', 'Un forage guidé, une estimation et un premier lancement.', 'Atelier · forages gratuits')}
         ${card('campaign', 'Campagne', `${MISSIONS.length} missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.`, `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
         ${card('career', 'Carrière', 'Fais grandir ta société en explorant plusieurs concessions. Exploite, vends ou abandonne chaque projet.', career ? careerMoney(career.cash) + ' en trésorerie' : 'Capital de départ · 3 M$')}
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
@@ -2099,6 +2191,10 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
     if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career') showHome(g);
+    else if (g === 'launch-tutorial') {
+      if ((saved || (started && !closed)) && !window.confirm('Lancer le tutoriel à la place de la partie en cours ?')) return;
+      startScenario(ATELIERS.find(item => item.id === 'a11')!);
+    }
     else if (g === 'first') startScenario(MISSIONS[0]);
     else if (g === 'linked' && linked) {
       if ((saved || (started && !closed)) && !window.confirm('Lancer cette mission à la place de la partie en cours ?')) return;

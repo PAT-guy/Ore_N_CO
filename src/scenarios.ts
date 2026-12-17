@@ -38,6 +38,8 @@ export interface Scenario {
   freeSurveys?: SurveyKind[];
   /** forages déjà en place au départ : grille (pas en cellules) et zone */
   preHoles?: { x0: number; y0: number; x1: number; y1: number; step: number; len: number };
+  /** Dernier forage que le joueur prépare et valide lui-même dans le tutoriel. */
+  launchTarget?: { x: number; y: number; cells: number };
   /** texte de l'objectif et mesure de progression (0 à 1) */
   goal: string;
   progress: (s: ScenarioState) => { value: number; label: string };
@@ -122,6 +124,18 @@ export const MISSIONS: Scenario[] = [
 ];
 
 export const ATELIERS: Scenario[] = [
+  {
+    id: 'a11', kind: 'atelier', title: 'Lancer sa première carrière', skill: 'Du forage au lancement',
+    intro: 'Huit forages sont déjà disponibles. Ouvre « Exploiter » et suis le tutoriel pour compléter l’étude, lire les blocs estimés et lancer ta carrière.',
+    seed: 13, province: 'carriere', ctx: 'plaine', diff: 0, freeDrill: true,
+    preHoles: { x0: 110, y0: 38, x1: 118, y1: 46, step: 4, len: 20 },
+    launchTarget: { x: 114, y: 42, cells: 20 },
+    goal: 'Préparer un dernier forage, concevoir la fosse et lancer l’exploitation.',
+    progress: (s) => ({ value: s.closed ? 1 : s.holes.length >= 9 ? .5 : 0,
+      label: s.closed ? 'Exercice terminé · consulte le débriefing' : 'Suis les étapes dans Exploiter' }),
+    endOnSuccess: false,
+  },
+
   {
     id: 'a5', kind: 'atelier', title: 'Cartographier', skill: 'Mesures de pendage et tracé des structures',
     intro: "Désert, roche à nu. Avec « Inspecter », examine les affleurements puis relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",

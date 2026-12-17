@@ -80,12 +80,18 @@
             <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button><button id="showVolume">Volume 3D</button></div><label class="row"><input id="showUncertainty" type="checkbox" /> Afficher l’incertitude</label><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
             <label class="row">Forage repère <select id="referenceHole"></select></label>
             <div id="uncertaintyHelp" class="hint" hidden>La variance de krigeage indique à quel point les échantillons contraignent l’estimation. Les blocs gris sont sans estimation. Les blocs orange restent très incertains.</div>
+            <button id="estimateContinueLaunch" type="button" hidden>Continuer vers Exploiter</button>
             <div id="estimateStatus" class="hint" role="status"></div>
             <div id="resources"></div>
           </div>
         </div>
         <div class="tab" id="tab-exploit">
           <div class="card" id="prodIntro">
+            <section id="launchCoach" aria-label="Tutoriel de lancement">
+              <div id="launchSteps"><span>1 · Forer</span><span>2 · Estimer</span><span>3 · Concevoir</span><span>4 · Lancer</span></div>
+              <p id="launchInstruction" role="status"></p>
+              <div class="row"><button id="launchNext" type="button" class="primary"></button><button id="launchHelpDrill" type="button">Retour aux forages</button></div>
+            </section>
             <h2>Production</h2>
             <div id="prices" class="hint"></div>
             <div class="row"><button id="openMine">Concevoir la mine</button><button id="openOperations3d" type="button">Vue d’exploitation 3D</button></div>
