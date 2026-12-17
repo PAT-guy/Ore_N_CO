@@ -394,3 +394,9 @@ body.lvl-decouverte .adv { display: none !important; }
 #operationsEditor p { margin: .4rem 0 .65rem; }
 #operationsEditor select { max-width: 185px; }
 #operationsScene { height: min(52vh, 550px); }
+.granulate-diagram { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: .5rem; }
+.granulate-diagram article { border: 1px solid #52616a; border-radius: .4rem; padding: .55rem; background: #18262d; }
+.granulate-diagram small { display: block; margin: .25rem 0; color: #b6d2d7; }
+#operationsEditor [data-flow="feed"] { width: 5.5rem; }
+.granulate-map { overflow: auto; max-height: 260px; margin-bottom: .5rem; }
+.granulate-map svg { display: block; max-width: none; }

@@ -39,6 +39,12 @@ export function facilityModel(facility: Facility, selected: boolean) {
       box(12, .5, 12, 16.3, '#544738');
       box(12, 1.6, 3, 7, GOLD, 0, 7);
       break;
+    case 'mill':
+      box(23, 3, 12, 3, STEEL);
+      tank(5.5, 5.5, 17, 8, LIGHT).rotation.z = Math.PI / 2;
+      for (const x of [-5, 5]) tank(5.8, 5.8, 1.4, 8, GOLD, x).rotation.z = Math.PI / 2;
+      box(5, 5, 5, 5, STEEL, 10);
+      break;
     case 'screen':
       posts(8, 5, 8);
       for (const y of [10, 13, 16]) {

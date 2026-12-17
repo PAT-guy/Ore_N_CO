@@ -1,7 +1,8 @@
+import { mountGranulateEditor } from './granulate-editor';
 import { simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
-import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
@@ -36,6 +37,7 @@ export function mountSiteEditor(
     <p data-facility-role></p>
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
+    <details data-granulate><summary>Circuit de granulats</summary><div data-granulate-editor></div></details>
     <details data-production>
       <summary>${quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
       <p>Relie un concasseur à un stock par convoyeur, puis le stock à une bascule par piste. ${quarryPlan
@@ -119,6 +121,7 @@ export function mountSiteEditor(
     };
   }
   lineSelect.onchange = renderProduction;
+  const renderGranulate = mountGranulateEditor(host.querySelector('[data-granulate-editor]')!, readonly, save);
   function render() {
     for (const name of ['from', 'to']) {
       const select = field(name), previous = select.value;
@@ -143,8 +146,13 @@ export function mountSiteEditor(
     view.renderLayout(draft ? withLink(draft) : layout, selected, draft);
     showProfile(draft ?? existing);
     renderProduction();
+    renderGranulate(layout);
   }
-  function save(next: SiteLayout) { layout = next; onChange(layout, production, quarry); render(); }
+  function save(next: SiteLayout) {
+    layout = next.process ? { ...next, process: readProcess(next.process, next.facilities) } : next;
+    onChange(layout, production, quarry);
+    render();
+  }
   for (const select of Array.from(host.querySelectorAll<HTMLSelectElement>('select[data-field]'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
   for (const button of buttons) button.onclick = () => {
     if (button.dataset.action === 'inspect') {
@@ -189,7 +197,7 @@ export function mountSiteEditor(
       message('Clique sur le terrain pour choisir l’emplacement.');
     } else if (action === 'remove') {
       if (production.stocks[from] > 0 || quarry.stocks[from] > 0) return message('Expédie le contenu du stock avant de le retirer.');
-      save({ facilities: layout.facilities.filter(f => f.id !== from),
+      save({ ...layout, facilities: layout.facilities.filter(f => f.id !== from),
         links: layout.links.filter(l => l.from !== from && l.to !== from) });
       message('Installation et raccordements retirés du plan.');
     } else {

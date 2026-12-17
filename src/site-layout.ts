@@ -5,6 +5,7 @@ export const FACILITY_GROUPS = ['Traitement', 'Stocks et expédition', 'Eau et �
 export const FACILITIES = {
   crusher: { name: 'Concasseur', radius: 15, group: 'Traitement', role: 'Réduit la taille des blocs de roche.' },
   hopper: { name: 'Trémie de réception', radius: 14, group: 'Traitement', role: 'Reçoit le brut des engins et alimente la ligne de traitement.' },
+  mill: { name: 'Broyeur', radius: 16, group: 'Traitement', role: 'Réduit les granulats concassés en fractions plus fines.' },
   screen: { name: 'Crible', radius: 15, group: 'Traitement', role: 'Sépare les granulats selon leur taille.' },
   wash: { name: 'Unité de lavage', radius: 18, group: 'Traitement', role: 'Élimine les fines et les argiles des granulats par lavage.' },
   stock: { name: 'Stock de granulats', radius: 16, group: 'Stocks et expédition', role: 'Conserve les granulats avant chargement.' },
@@ -57,7 +58,48 @@ export function roadTonnes(profile: { slope: number; rotations: number }) {
   return profile.slope > .15 ? 0 : profile.rotations * 15;
 }
 
-export interface SiteLayout { facilities: Facility[]; links: Link[] }
+export type ProcessOutlet = 'product' | 'passing' | 'oversize';
+export interface ProcessLink { from: number; to: number; outlet: ProcessOutlet }
+export interface SiteLayout {
+  facilities: Facility[];
+  links: Link[];
+  process?: { links: ProcessLink[]; apertures: Record<number, number>; feed: number; hopper: number };
+}
+
+export const APERTURES = {
+  crusher: [20, 32, 63, 100],
+  mill: [2, 4, 8, 16],
+  screen: [2, 4, 6, 8, 10, 14, 16, 20, 31.5, 40, 63],
+} as const;
+
+export const processOutlets = (kind: FacilityKind): readonly ProcessOutlet[] => {
+  if (kind === 'screen' || kind === 'wash') return ['passing', 'oversize'];
+  return kind === 'hopper' || kind === 'crusher' || kind === 'mill' ? ['product'] : [];
+};
+export const isProcessEnd = (kind: FacilityKind) => ['stock', 'waste', 'silos'].includes(kind);
+export const isProcessFacility = (kind: FacilityKind) => processOutlets(kind).length > 0 || isProcessEnd(kind);
+export const apertureOptions = (kind: FacilityKind): readonly number[] =>
+  Object.hasOwn(APERTURES, kind) ? APERTURES[kind as keyof typeof APERTURES] : [];
+export const defaultAperture = (kind: FacilityKind) => apertureOptions(kind)[kind === 'screen' ? 4 : 1];
+
+export function readProcess(saved: SiteLayout['process'], facilities: Facility[]): NonNullable<SiteLayout['process']> {
+  const links: ProcessLink[] = [];
+  const apertures: Record<number, number> = {};
+  if (Array.isArray(saved?.links)) for (const link of saved.links.slice(0, 200)) {
+    if (!link || link.from === link.to || links.some(l => l.from === link.from && l.outlet === link.outlet)) continue;
+    const from = facilities.find(f => f.id === link.from), to = facilities.find(f => f.id === link.to);
+    if (!from || !to || to.kind === 'hopper' || !isProcessFacility(to.kind) || !processOutlets(from.kind).includes(link.outlet)) continue;
+    links.push({ from: link.from, to: link.to, outlet: link.outlet });
+  }
+  for (const f of facilities) {
+    const mm = saved?.apertures?.[f.id];
+    if (mm !== undefined && apertureOptions(f.kind).includes(mm)) apertures[f.id] = mm;
+  }
+  return { links, apertures,
+    feed: Number.isFinite(saved?.feed) ? Math.min(500, Math.max(0, saved!.feed)) : 100,
+    hopper: facilities.find(f => f.id === saved?.hopper && f.kind === 'hopper')?.id ?? 0,
+  };
+}
 
 export function readSiteLayout(saved?: SiteLayout): SiteLayout {
   const facilities: Facility[] = [];
@@ -80,5 +122,5 @@ export function readSiteLayout(saved?: SiteLayout): SiteLayout {
       .map(({ x, z }) => ({ x, z })) : [];
     links.push({ kind: l.kind, from: l.from, to: l.to, ...(via.length ? { via } : {}) });
   }
-  return { facilities, links };
+  return { facilities, links, ...(saved?.process ? { process: readProcess(saved.process, facilities) } : {}) };
 }
