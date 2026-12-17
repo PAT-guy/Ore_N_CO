@@ -11,7 +11,7 @@ export interface SiteProduction {
   stocks: Record<number, number>;
 }
 
-export function readSiteProduction(saved: SiteProduction | undefined, layout: SiteLayout): SiteProduction {
+export function readSiteProduction(saved: SiteProduction | undefined, layout: SiteLayout, maxTonnes = STARTING_RAW_T): SiteProduction {
   const count = (n: unknown, maximum: number) =>
     typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= maximum ? n : undefined;
   const stocks: Record<number, number> = {};
@@ -21,7 +21,7 @@ export function readSiteProduction(saved: SiteProduction | undefined, layout: Si
   return {
     shifts: count(saved?.shifts, Number.MAX_SAFE_INTEGER - 1) ?? 0,
     raw: count(saved?.raw, STARTING_RAW_T) ?? STARTING_RAW_T,
-    dispatched: count(saved?.dispatched, STARTING_RAW_T) ?? 0,
+    dispatched: count(saved?.dispatched, maxTonnes) ?? 0,
     stocks,
   };
 }

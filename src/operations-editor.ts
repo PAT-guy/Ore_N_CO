@@ -1,13 +1,16 @@
+import { simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, NETWORKS, MAX_WAYPOINTS, roadTonnes, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
-  host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction, readonly: boolean,
-  onChange: (layout: SiteLayout, production: SiteProduction) => void,
+  host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
+  initialQuarry: QuarryShiftState, quarryPlan: QuarryShiftPlan | undefined, readonly: boolean,
+  onChange: (layout: SiteLayout, production: SiteProduction, projected: QuarryShiftState) => void,
 ) {
   let layout = initial;
   let production = initialProduction;
+  let quarry = initialQuarry;
   let mode = '';
   let draft: Link | undefined;
   host.innerHTML = `
@@ -32,8 +35,10 @@ export function mountSiteEditor(
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
     <details data-production>
-      <summary>Production d’essai</summary>
-      <p>Relie un concasseur à un stock par convoyeur, puis le stock à une bascule par piste. Le brut d’essai est fourni au départ. Chaque poste dure 8 h. Les chiffres de cet essai sont indépendants du bilan financier de la concession.</p>
+      <summary>${quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
+      <p>Relie un concasseur à un stock par convoyeur, puis le stock à une bascule par piste. ${quarryPlan
+        ? 'Chaque poste suit l’ordre d’extraction du plan et distingue les stériles du brut valorisable en granulats. Le bilan couvre l’extraction, le concassage et la livraison au marché. Il s’agit d’une prévision hors investissements, fiscalité et fermeture.'
+        : 'Le brut d’essai est fourni au départ. Chaque poste dure 8 h. L’essai utilise son propre stock.'}</p>
       <div class="row"><label>Chaîne <select data-line></select></label><button data-run>Simuler un poste</button></div>
       <p data-estimate></p>
       <p data-balance></p>
@@ -66,6 +71,7 @@ export function mountSiteEditor(
   const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
   const run = host.querySelector<HTMLButtonElement>('[data-run]')!;
   const formatT = (n: number) => n.toLocaleString('fr-FR') + ' t';
+  const eur = (n: number) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 });
   function renderProduction() {
     const previous = lineSelect.value;
     const lines = productionLines(layout);
@@ -78,23 +84,28 @@ export function mountSiteEditor(
     const line = lines.find(line => key(line) === lineSelect.value);
     const profile = line && view.linkProfile(layout, line.road);
     const capacity = profile ? roadTonnes(profile) : 0;
-    const shift = line && simulateSiteShift(production, line, capacity);
-    host.querySelector('[data-estimate]')!.textContent = shift
+    const projected = line && quarryPlan ? simulateQuarryShift(quarry, line, capacity, quarryPlan) : undefined;
+    const shift = projected ?? (line && simulateSiteShift(production, line, capacity));
+    const active = quarryPlan ? quarry : production;
+    const finance = projected ? ` · ${formatT(projected.waste)} de stériles · Recettes ${eur(projected.revenue)} · Coûts ${eur(projected.costs)} · Solde ${eur(projected.revenue - projected.costs)}` : '';
+    host.querySelector('[data-estimate]')!.textContent = shift && line
       ? `Prochain poste · ${formatT(shift.processed)} concassées · ${formatT(shift.shipped)} expédiées · ${formatT(shift.stockEnd)} en stock sur ${formatT(STOCK_CAPACITY[line.stock.size])} · Limite du concassage — ${shift.limiting.toLowerCase()}`
-        + (capacity === 0 ? ' · Piste hors limite du modèle de transport.' : '')
+        + (capacity === 0 ? ' · Piste hors limite du modèle de transport.' : '') + finance
       : 'Choisis ou raccorde une chaîne complète.';
     const stocks = layout.facilities.filter(f => f.kind === 'stock')
-      .map(f => `stock ${f.id} : ${formatT(production.stocks[f.id] ?? 0)}`);
+      .map(f => `stock ${f.id} : ${formatT(active.stocks[f.id] ?? 0)}`);
     host.querySelector('[data-balance]')!.textContent =
-      `Postes simulés ${production.shifts} · Brut disponible ${formatT(production.raw)} · Total expédié ${formatT(production.dispatched)}`
+      `Postes simulés ${active.shifts} · Total expédié ${formatT(active.dispatched)}`
+      + (quarryPlan ? ` · Solde cumulé ${eur(quarry.revenue - quarry.costs)}` : ` · Brut d’essai disponible ${formatT(active.raw)}`)
       + (stocks.length ? ' · ' + stocks.join(' · ') : '');
-    run.disabled = readonly || Boolean(draft) || !shift || (shift.processed === 0 && shift.shipped === 0);
+    run.disabled = readonly || Boolean(draft) || !shift || (shift.processed === 0 && shift.shipped === 0 && !projected?.waste);
     run.onclick = () => {
       if (!shift || run.disabled) return;
-      production = shift.next;
-      onChange(layout, production);
+      if (projected) quarry = projected.next;
+      else production = shift.next;
+      onChange(layout, production, quarry);
       host.querySelector('[data-result]')!.textContent =
-        `Poste ${production.shifts} · ${formatT(shift.processed)} concassées · ${formatT(shift.shipped)} expédiées.`;
+        `Poste ${shift.next.shifts} · ${formatT(shift.processed)} concassées · ${formatT(shift.shipped)} expédiées` + finance;
       renderProduction();
     };
   }
@@ -121,7 +132,7 @@ export function mountSiteEditor(
     showProfile(draft ?? existing);
     renderProduction();
   }
-  function save(next: SiteLayout) { layout = next; onChange(layout, production); render(); }
+  function save(next: SiteLayout) { layout = next; onChange(layout, production, quarry); render(); }
   for (const select of Array.from(host.querySelectorAll<HTMLSelectElement>('select[data-field]'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
   for (const button of buttons) button.onclick = () => {
     mode = '';
@@ -160,7 +171,7 @@ export function mountSiteEditor(
       mode = action;
       message('Clique sur le terrain pour choisir l’emplacement.');
     } else if (action === 'remove') {
-      if (production.stocks[from] > 0) return message('Expédie le contenu du stock avant de le retirer.');
+      if (production.stocks[from] > 0 || quarry.stocks[from] > 0) return message('Expédie le contenu du stock avant de le retirer.');
       save({ facilities: layout.facilities.filter(f => f.id !== from),
         links: layout.links.filter(l => l.from !== from && l.to !== from) });
       message('Installation et raccordements retirés du plan.');

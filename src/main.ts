@@ -1,3 +1,4 @@
+import { readQuarryShift } from './quarry-shift';
 import { readSiteProduction } from './site-production';
 import { readSiteLayout } from './site-layout';
 import { readFieldNotes, type FieldNote } from './field-notes';
@@ -81,6 +82,7 @@ let mineOutcome: Outcome | null = null;
 let designing = false;
 let siteLayout = readSiteLayout();
 let siteProduction = readSiteProduction(undefined, siteLayout);
+let quarryShift = readQuarryShift(undefined, siteLayout);
 let abandoned = false;
 let forcedCtx: ContextId | undefined;
 let forcedProv: ProvinceId | undefined;
@@ -1193,7 +1195,7 @@ function snapshot(): SaveData {
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
     preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
-    siteLayout, siteProduction,
+    siteLayout, siteProduction, quarryShift,
   };
 }
 
@@ -1244,6 +1246,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     comparison = d.comparison ?? null;
     siteLayout = readSiteLayout(d.siteLayout);
     siteProduction = readSiteProduction(d.siteProduction, siteLayout);
+    quarryShift = readQuarryShift(d.quarryShift, siteLayout);
     renderFieldNotes();
     Object.assign(plan, d.plan);
     syncPlanControls();
@@ -1339,6 +1342,7 @@ function newWorld(seed: number) {
   designing = false;
   siteLayout = readSiteLayout();
   siteProduction = readSiteProduction(undefined, siteLayout);
+  quarryShift = readQuarryShift(undefined, siteLayout);
   abandoned = false;
   sold = false;
   lastLocs = null;
@@ -2178,11 +2182,18 @@ $('openOperations3d').onclick = async () => {
       import('./operations3d'), import('./operations-editor'),
     ]);
     if (!operationsDialog.open || operationsView) return;
-    const project = plan.method === 'pit' && holes.length ? design(currentEstimate(), plan).shell : null;
-    operationsView = showOperations3d($('operationsScene'), world, holes, project);
-    operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, siteProduction, closed, (layout, production) => {
+    const model = holes.length && plan.method === 'pit' ? currentEstimate() : null;
+    const project = model ? design(model, plan) : null;
+    const quarryPlan = project?.shell && model?.econ.quarry ? {
+      model, sequence: project.sequence, ore: new Set(project.ore),
+      marketFactor: marketNow()[0], pricePerGrade: model.econ.rev[0] * COMMODITIES[0].factor,
+    } : undefined;
+    operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null);
+    operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, siteProduction,
+      quarryShift, quarryPlan, closed, (layout, production, projected) => {
       siteLayout = layout;
       siteProduction = production;
+      quarryShift = projected;
       autosave();
     });
     operationsPreview.disabled = operationsView.columns === 0;

@@ -1,3 +1,4 @@
+import type { QuarryShiftState } from './quarry-shift';
 import type { SiteProduction } from './site-production';
 import type { SiteLayout } from './site-layout';
 import type { FieldNote } from './field-notes';
@@ -41,6 +42,7 @@ export interface SaveData {
   comparison?: Plan;
   siteLayout?: SiteLayout;
   siteProduction?: SiteProduction;
+  quarryShift?: QuarryShiftState;
 }
 
 /** Empreinte courte du monde (relief et roches de surface), stable pour une même version du moteur. */
