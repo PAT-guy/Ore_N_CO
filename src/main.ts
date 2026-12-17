@@ -1,7 +1,7 @@
 import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
 import { CAREER_CAPITAL, CAREER_MINIMUM, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, readCareer, settleConcession, writeCareer, type Decision } from './career';
-import { drawSubsurface } from './subsurface';
+import { drawSubsurface, ISOMETRIC_AZIMUTH, ISOMETRIC_ELEVATION, type VolumeColor } from './subsurface';
 import { mulberry32 } from './rng';
 import { marketHtml } from './market';
 import { SCHEMAS, playFormation } from './formation';
@@ -12,7 +12,7 @@ import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
-import { BZ, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { BY, BZ, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
@@ -459,7 +459,8 @@ function updateProductionIntro() {
 function updateResources() {
   const model = holes.length ? requestEstimate() : null;
   const pending = holes.length > 0 && !model;
-  for (const id of ['showBlocks', 'showBlocksSec', 'showVolume']) $<HTMLButtonElement>(id).disabled = !model;
+  for (const id of ['showBlocks', 'showBlocksSec']) $<HTMLButtonElement>(id).disabled = !model;
+  $<HTMLButtonElement>('showVolume').disabled = pending;
   $<HTMLInputElement>('showUncertainty').disabled = !model;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   const ref = $<HTMLSelectElement>('referenceHole');
@@ -1557,27 +1558,116 @@ $('priceStress').oninput = () => updateProductionReview();
 
 const volume = $<HTMLDialogElement>('volume');
 const ceiling = $<HTMLInputElement>('volumeCeiling');
+const volumeCut = $<HTMLInputElement>('volumeCut');
+const volumeColor = $<HTMLSelectElement>('volumeColor');
+const volumeHole = $<HTMLSelectElement>('volumeHole');
+const volumeNumber = (id: string) => $<HTMLInputElement>(id).valueAsNumber;
 ceiling.max = String(NBZ);
+volumeCut.max = String(NBY);
 let volumeFrame = 0;
+
+function resetVolumeCamera() {
+  $<HTMLInputElement>('volumeAz').value = String(ISOMETRIC_AZIMUTH);
+  $<HTMLInputElement>('volumeTilt').value = String(ISOMETRIC_ELEVATION);
+  $<HTMLInputElement>('volumeZoom').value = '1';
+  $<HTMLInputElement>('volumeExag').value = '1';
+}
+
+function currentVolumeColor(): VolumeColor {
+  const value = volumeColor.value;
+  return value === 'margin' || value === 'uncertainty' || value === 'rock' ? value : Number(value);
+}
+
 function updateVolume() {
   cancelAnimationFrame(volumeFrame);
   volumeFrame = requestAnimationFrame(() => {
     if (!volume.open) return;
-    const k = Number(ceiling.value);
-    const count = drawSubsurface($('volumeCanvas'), world, currentEstimate(), holes,
-      Number($<HTMLInputElement>('volumeAz').value), Number($<HTMLInputElement>('volumeTilt').value), k, selected);
+    const k = ceiling.valueAsNumber, cut = volumeCut.valueAsNumber;
+    const color = currentVolumeColor();
+    const model = holes.length && color !== 'rock' ? currentEstimate() : null;
+    const zoom = volumeNumber('volumeZoom'), exaggeration = volumeNumber('volumeExag');
+    const displayedTraces = $<HTMLInputElement>('volumeTraces').checked ? traces : [];
+    const count = drawSubsurface($('volumeCanvas'), world, model, holes, {
+      azimuth: volumeNumber('volumeAz'), elevation: volumeNumber('volumeTilt'), zoom, exaggeration,
+      opacity: volumeNumber('volumeOpacity') / 100, ceiling: k, cut, color, selectedHole: selected, traces: displayedTraces,
+    });
     $('volumeAltitude').textContent = `${k * BZ * CELL_M} m`;
-    $('volumeStatus').textContent = count
-      ? `${count.toLocaleString('fr-FR')} blocs estimés · ${holes.length} forage(s)${selected > 0 ? ` · Repère F${selected}` : ''}`
-      : 'Aucun bloc classé sous cette altitude. Remonte la coupe ou complète les forages.';
+    $('volumeCutValue').textContent = cut === NBY ? 'Bloc entier' : `N ${(cut * BY - 1) * CELL_M} m`;
+    $('volumeZoomValue').textContent = pct(zoom);
+    $('volumeExagValue').textContent = `×${exaggeration.toLocaleString('fr-FR')}`;
+    const bands = (stops: string[]) => `<span class="volume-band" aria-hidden="true" style="background:linear-gradient(90deg,${stops.join(',')})"></span>`;
+    const palette = (n: number) => `rgb(${colormap(n).map(Math.round).join(',')})`;
+    const rockLegend = () => {
+      const shown = selected > 0 ? holes.filter((h) => h.id === selected) : holes;
+      const rocks = [...new Set(shown.flatMap((h) => h.rock))];
+      return rocks.length ? rocks.map((id) => {
+        const { name, color: rgb } = ROCK_INFO[id];
+        return `<span class="volume-key"><span class="volume-swatch" style="background:rgb(${rgb.join(',')})"></span>${name}</span>`;
+      }).join(' ') : 'Roches observées disponibles après forage.';
+    };
+    $('volumeLegend').innerHTML = color === 'uncertainty'
+      ? `${bands(['#31a3bc', '#eb893a'])} Variance relative au palier · faible (0) à élevée (1). Les zones sans estimation restent vides.`
+      : typeof color === 'number'
+        ? `${bands([palette(0), palette(1 / 3), palette(2 / 3), palette(1)])} ${COMMODITIES[color].name} · 0 à ${COMMODITIES[color].factor} ${COMMODITIES[color].unit}.`
+        : color === 'rock'
+          ? `Grille grise · relief. ${selected > 0 ? `Lithologie de F${selected} · ` : ''}${rockLegend()}`
+          : '<span class="volume-swatch" style="background:#51bc48"></span> Valeur nette positive <span class="volume-swatch" style="background:#6e2828"></span> Valeur nette négative ou nulle. Pâle · ressource inférée.';
+    $('volumeStatus').textContent = [
+      count ? `${count.toLocaleString('fr-FR')} blocs visibles` :
+        color === 'rock' || !holes.length ? 'Vue du relief et des observations disponibles' : 'Aucun bloc visible dans la découpe actuelle',
+      `${holes.length} forage(s)${selected > 0 ? ` · Repère F${selected}` : ''}`,
+      cut === NBY ? '' : 'Cadre bleu · coupe est-ouest',
+      displayedTraces.length ? 'Interprétation · contacts blancs, failles orange' : '',
+    ].filter(Boolean).join(' · ');
+    $<HTMLButtonElement>('volumePlan2D').disabled = !holes.length || color === 'rock';
   });
 }
+
+$('volumeIso').onclick = () => { resetVolumeCamera(); updateVolume(); };
 $('showVolume').onclick = () => {
-  ceiling.value = String(NBZ);
+  resetVolumeCamera();
+  ceiling.value = String(mode === 'blocks' ? Math.floor(pos / BZ) + 1 : NBZ);
+  volumeCut.value = String(mode === 'blocksSec' || mode === 'interpSec' ? Math.floor(pos / BY) + 1 : NBY);
+  volumeColor.replaceChildren(
+    ...(holes.length ? [new Option('Valeur nette des blocs', 'margin'), new Option('Incertitude', 'uncertainty'),
+      ...COMMODITIES.map((c, i) => new Option(`Teneur · ${c.name}`, String(i)))] : []),
+    new Option('Relief et roches observées', 'rock'),
+  );
+  if (holes.length && showUncertainty) volumeColor.value = 'uncertainty';
+  volumeHole.replaceChildren(new Option('Aucun', '-1'), ...holes.map((h) => new Option(`F${h.id}`, String(h.id))));
+  volumeHole.value = String(selected);
+  volumeHole.disabled = !holes.length;
+  $<HTMLInputElement>('volumeTraces').disabled = !traces.length;
   volume.showModal();
   updateVolume();
 };
-for (const id of ['volumeAz', 'volumeTilt', 'volumeCeiling']) $(id).oninput = updateVolume;
+volumeHole.onchange = () => {
+  selected = Number(volumeHole.value);
+  const h = holes.find((entry) => entry.id === selected);
+  if (h) selectFieldPoint(h);
+  updateVolume();
+};
+$('volumePlan2D').onclick = () => {
+  if (!holes.length || currentVolumeColor() === 'rock') return;
+  mode = 'blocks';
+  pos = ceiling.valueAsNumber * BZ - 1;
+  showUncertainty = currentVolumeColor() === 'uncertainty';
+  volume.close();
+};
+$('volumeSection2D').onclick = () => {
+  mode = holes.length && currentVolumeColor() !== 'rock' ? 'blocksSec' : 'interpSec';
+  const h = holes.find((entry) => entry.id === selected);
+  pos = volumeCut.valueAsNumber === NBY ? h?.y ?? Math.floor(NY / 2) : volumeCut.valueAsNumber * BY - 1;
+  showUncertainty = mode === 'blocksSec' && currentVolumeColor() === 'uncertainty';
+  volume.close();
+};
+volume.addEventListener('close', () => {
+  cancelAnimationFrame(volumeFrame);
+  $<HTMLInputElement>('showUncertainty').checked = showUncertainty;
+  refresh();
+});
+for (const id of ['volumeAz', 'volumeTilt', 'volumeZoom', 'volumeExag', 'volumeOpacity', 'volumeCeiling', 'volumeCut', 'volumeTraces']) $(id).oninput = updateVolume;
+volumeColor.onchange = updateVolume;
 $<HTMLInputElement>('truth').onchange = (e) => { showTruth = (e.target as HTMLInputElement).checked; refresh(); };
 $('openMine').onclick = () => {
   if (!holes.length) return;

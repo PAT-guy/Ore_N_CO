@@ -170,15 +170,26 @@
   </div>
 
   <dialog id="volume" aria-labelledby="volumeTitle">
-    <div class="dhead"><h2 id="volumeTitle">Modèle de blocs en 3D</h2><form method="dialog"><button>Fermer</button></form></div>
-    <canvas id="volumeCanvas" width="840" height="490" aria-label="Projection du modèle estimé et des trajectoires de forage"></canvas>
-    <div class="volume-controls">
-      <label>Rotation <input id="volumeAz" type="range" min="0" max="360" value="35" /></label>
-      <label>Inclinaison <input id="volumeTilt" type="range" min="10" max="80" value="38" /></label>
-      <label>Altitude maximale <input id="volumeCeiling" type="range" min="1" value="36" /> <output id="volumeAltitude"></output></label>
+    <div class="dhead"><h2 id="volumeTitle">Sous-sol en 3D</h2><form method="dialog"><button>Fermer</button></form></div>
+    <div class="row volume-toolbar">
+      <button id="volumeIso">Revenir en isométrie</button>
+      <label>Afficher <select id="volumeColor"></select></label>
+      <label>Forage repère <select id="volumeHole"></select></label>
+      <label><input id="volumeTraces" type="checkbox" checked /> Mes tracés</label>
     </div>
+    <canvas id="volumeCanvas" width="840" height="490" role="img" aria-label="Projection du relief, des blocs estimés et des trajectoires de forage" aria-describedby="volumeStatus volumeLegend"></canvas>
+    <div class="volume-controls">
+      <label>Rotation <input id="volumeAz" type="range" min="0" max="360" value="45" /></label>
+      <label>Inclinaison <input id="volumeTilt" type="range" min="10" max="80" step="any" /></label>
+      <label>Zoom <input id="volumeZoom" type="range" min="0.75" max="2" step="0.05" value="1" /> <output id="volumeZoomValue"></output></label>
+      <label>Échelle verticale <input id="volumeExag" type="range" min="1" max="3" step="0.25" value="1" /> <output id="volumeExagValue"></output></label>
+      <label>Opacité des blocs <input id="volumeOpacity" type="range" min="20" max="100" step="5" value="100" /></label>
+      <label>Altitude maximale <input id="volumeCeiling" type="range" min="1" value="36" /> <output id="volumeAltitude"></output></label>
+      <label>Coupe est-ouest <input id="volumeCut" type="range" min="1" /> <output id="volumeCutValue"></output></label>
+    </div>
+    <div class="row volume-links"><button id="volumePlan2D">Reprendre l’altitude en plan</button><button id="volumeSection2D">Reporter la coupe en 2D</button></div>
+    <p id="volumeLegend" class="hint"></p>
     <p id="volumeStatus" class="hint"></p>
-    <p class="hint">Relief en gris, forages en jaune. Blocs verts si leur valeur nette est positive, rouges dans le cas inverse. Les couleurs pâles indiquent les blocs inférés.</p>
   </dialog>
   <div id="home" class="home" style="display:none"></div>
 

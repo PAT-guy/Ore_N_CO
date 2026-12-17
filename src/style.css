@@ -374,3 +374,16 @@ body.lvl-decouverte .adv { display: none !important; }
   #mapWrap { max-width: none; width: fit-content; align-self: safe center; }
 }
 #map:focus-visible { outline: 2px solid #ffcf78; outline-offset: 3px; }
+.volume-toolbar label { display: inline-flex; gap: 5px; align-items: center; flex-wrap: wrap; }
+.volume-links { margin: 12px 0 0; }
+.volume-band, .volume-swatch { display: inline-block; vertical-align: middle; border-radius: 2px; margin-right: 5px; height: 8px; }
+.volume-band { width: 76px; }
+.volume-swatch { width: 10px; }
+#volumeLegend, #volumeStatus { margin: 8px 0 0; }
+@media (max-width: 550px) {
+  #volume { padding: 10px; }
+  .volume-controls { gap: 6px 12px; }
+  .volume-controls input[type="range"] { width: 110px; }
+}
+
+.volume-key { display: inline-block; margin-right: 7px; }
