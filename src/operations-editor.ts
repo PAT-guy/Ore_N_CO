@@ -1,5 +1,5 @@
 import type { showOperations3d } from './operations3d';
-import { FACILITIES, NETWORKS, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import { FACILITIES, NETWORKS, MAX_WAYPOINTS, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, readonly: boolean,
@@ -7,6 +7,7 @@ export function mountSiteEditor(
 ) {
   let layout = initial;
   let mode = '';
+  let draft: Link | undefined;
   host.innerHTML = `
     <div class="row">
       <label>Équipement <select data-field="kind"></select></label>
@@ -20,14 +21,38 @@ export function mountSiteEditor(
       <label>Réseau <select data-field="network"></select></label>
       <label>Destination <select data-field="to"></select></label>
       <button data-action="link">Raccorder</button>
+      <button data-action="route">Tracer / modifier</button>
+      <button data-action="undoPoint" hidden>Annuler le point</button>
+      <button data-action="submitRoute" hidden>Valider le tracé</button>
+      <button data-action="cancelRoute" hidden>Annuler le tracé</button>
       <button data-action="unlink">Retirer la liaison</button>
     </div>
-    <p role="status">Plan d’implantation · capacités et coûts à l’étude.</p>`;
+    <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
+    <p data-profile></p>`;
   const field = (name: string) => host.querySelector<HTMLSelectElement>(`[data-field="${name}"]`)!;
   const message = (value: string) => { host.querySelector('p')!.textContent = value; };
   for (const [key, f] of Object.entries(FACILITIES)) field('kind').add(new Option(f.name, key));
   for (const [key, name] of Object.entries(NETWORKS)) field('network').add(new Option(name, key));
   const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('button'));
+  function selection(): Link {
+    return { kind: field('network').value as NetworkKind,
+      from: Number(field('from').value), to: Number(field('to').value) };
+  }
+  const matches = (a: Link, b: Link) =>
+    a.kind === b.kind && [a.from, a.to].includes(b.from) && [a.from, a.to].includes(b.to);
+  function withLink(link: Link): SiteLayout {
+    return { ...layout, links: [...layout.links.filter(other => !matches(link, other)), link] };
+  }
+  function showProfile(link: Link | undefined) {
+    const profile = link && view.linkProfile(layout, link);
+    const display = host.querySelector<HTMLElement>('[data-profile]')!;
+    if (!profile || !link) { display.textContent = ''; return; }
+    const format = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
+    const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %`;
+    display.textContent = link.kind !== 'road' ? text
+      : profile.slope > .15 ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
+      : text + ` · ${profile.rotations} rotations · ${format(profile.rotations * 15)} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`;
+  }
   function render() {
     for (const name of ['from', 'to']) {
       const select = field(name), previous = select.value;
@@ -36,21 +61,55 @@ export function mountSiteEditor(
       if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
     }
     const selected = Number(field('from').value);
+    const link = selection();
+    const existing = layout.links.find(other => matches(link, other));
     for (const button of buttons) {
       const action = button.dataset.action;
+      button.hidden = ['submitRoute', 'undoPoint', 'cancelRoute'].includes(action ?? '') && !draft;
+      if (action === 'undoPoint') { button.disabled = !draft?.via?.length; continue; }
+      if (action === 'submitRoute' || action === 'cancelRoute') { button.disabled = !draft; continue; }
       button.disabled = readonly || (action !== 'place' && !selected)
-        || ((action === 'link' || action === 'unlink') && (!field('to').value || field('to').value === field('from').value));
+        || ((action === 'link' || action === 'unlink' || action === 'route') && (!field('to').value || field('to').value === field('from').value));
     }
-    view.renderLayout(layout, selected);
+    view.renderLayout(draft ? withLink(draft) : layout, selected, draft);
+    showProfile(draft ?? existing);
   }
   function save(next: SiteLayout) { layout = next; onChange(layout); render(); }
-  for (const select of Array.from(host.querySelectorAll('select'))) select.onchange = () => { mode = ''; render(); };
+  for (const select of Array.from(host.querySelectorAll('select'))) select.onchange = () => { mode = ''; draft = undefined; render(); };
   for (const button of buttons) button.onclick = () => {
     mode = '';
-    const from = Number(field('from').value), to = Number(field('to').value);
-    const kind = field('network').value as NetworkKind;
+    const link = selection();
+    const { from } = link;
     const action = button.dataset.action;
-    if (action === 'move' || action === 'place') {
+    if (action === 'undoPoint' && draft) {
+      draft.via?.pop();
+      render();
+      return;
+    }
+    if (action === 'cancelRoute') {
+      draft = undefined;
+      message('Tracé annulé.');
+      render();
+      return;
+    }
+    if (action === 'submitRoute' && draft) {
+      const next = withLink(draft);
+      if (next.links.length > 200) return message('Le plan a atteint sa limite de 200 liaisons.');
+      draft = undefined;
+      save(next);
+      message('Tracé enregistré.');
+      return;
+    }
+    draft = undefined;
+    if (action === 'route') {
+      const existing = layout.links.find(other => matches(link, other));
+      const via = [...(existing?.via ?? [])];
+      if (existing && existing.from !== link.from) via.reverse();
+      draft = { ...link, via };
+      render();
+      message('Clique sur le terrain pour ajouter les points dans l’ordre du trajet. Valide pour enregistrer.');
+    } else if (action === 'move' || action === 'place') {
+      render();
       mode = action;
       message('Clique sur le terrain pour choisir l’emplacement.');
     } else if (action === 'remove') {
@@ -58,10 +117,10 @@ export function mountSiteEditor(
         links: layout.links.filter(l => l.from !== from && l.to !== from) });
       message('Installation et raccordements retirés du plan.');
     } else {
-      const links = layout.links.filter(l => l.kind !== kind || ![l.from, l.to].includes(from) || ![l.from, l.to].includes(to));
+      const links = layout.links.filter(other => !matches(link, other));
       if (action === 'link') {
         if (links.length >= 200) return message('Le plan a atteint sa limite de 200 liaisons.');
-        links.push({ kind, from, to });
+        links.push(layout.links.find(other => matches(link, other)) ?? link);
       }
       save({ ...layout, links });
       message(action === 'link' ? 'Liaison enregistrée.' : 'Liaison retirée.');
@@ -70,10 +129,19 @@ export function mountSiteEditor(
   let start: { x: number; y: number } | undefined;
   const down = (e: PointerEvent) => { start = e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined; };
   const up = (e: PointerEvent) => {
-    if (!mode || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+    if ((!mode && !draft) || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+    start = undefined;
     if (mode === 'place' && layout.facilities.length >= 100) return message('Le plan a atteint sa limite de 100 installations.');
     const point = view.groundPoint(e);
     if (!point) return message('Choisis un point à l’intérieur de la concession.');
+    if (draft) {
+      const via: SitePoint[] = draft.via ?? [];
+      if (via.length >= MAX_WAYPOINTS) return message('Limite de 24 points intermédiaires.');
+      draft.via = [...via, { x: point.x, z: point.z }];
+      render();
+      message(`${draft.via.length} point(s) intermédiaire(s) · valide pour enregistrer.`);
+      return;
+    }
     const old = mode === 'move' ? layout.facilities.find(f => f.id === Number(field('from').value)) : undefined;
     let id = 1;
     while (layout.facilities.some(f => f.id === id)) id++;

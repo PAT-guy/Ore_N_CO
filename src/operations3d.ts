@@ -1,4 +1,4 @@
-import { FACILITIES, SIZES, type Facility, type SiteLayout } from './site-layout';
+import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout } from './site-layout';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
@@ -129,7 +129,7 @@ export function showOperations3d(
     layoutGroup.clear();
   };
   const draw = () => renderer.render(scene, camera);
-  function renderLayout(layout: SiteLayout, selected: number) {
+  function renderLayout(layout: SiteLayout, selected: number, draft?: Link) {
     disposeLayout();
     const material = (color: string) => new THREE.MeshStandardMaterial({ color });
     for (const f of layout.facilities) {
@@ -162,17 +162,18 @@ export function showOperations3d(
     for (const link of layout.links) {
       const start = layout.facilities.find(f => f.id === link.from)!;
       const end = layout.facilities.find(f => f.id === link.to)!;
-      const count = Math.ceil(Math.hypot(end.x - start.x, end.z - start.z) / CELL_M);
-      if (!count) continue;
-      const points = Array.from({ length: count + 1 }, (_, step) => {
-        const t = step / count;
-        const x = THREE.MathUtils.lerp(start.x, end.x, t), z = THREE.MathUtils.lerp(start.z, end.z, t);
-        return new THREE.Vector3(x, height(x, z) + (link.kind === 'belt' ? 8 : 3), z);
-      });
+      const { points: profile } = traceLink(link, start, end, height);
+      if (profile.length < 2) continue;
+      const points = profile.map(({ x, y, z }) => new THREE.Vector3(x, y + (link.kind === 'belt' ? 8 : 3), z));
       const path = new THREE.CurvePath<THREE.Vector3>();
       for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
-      layoutGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, count * 2, link.kind === 'road' ? 3 : 1.4, 5),
-        material(link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+      layoutGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
+        material(link === draft ? '#ffb841' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+    }
+    for (const point of draft?.via ?? []) {
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 6), material('#ffb841'));
+      pin.position.set(point.x, height(point.x, point.z) + 10, point.z);
+      layoutGroup.add(pin);
     }
     draw();
   }
@@ -206,6 +207,11 @@ export function showOperations3d(
   return {
     canvas: renderer.domElement,
     renderLayout,
+    linkProfile(layout: SiteLayout, link: Link) {
+      const start = layout.facilities.find(f => f.id === link.from);
+      const end = layout.facilities.find(f => f.id === link.to);
+      return start && end ? traceLink(link, start, end, height) : undefined;
+    },
     groundPoint(event: PointerEvent) {
       const rect = renderer.domElement.getBoundingClientRect();
       const ray = new THREE.Raycaster();
