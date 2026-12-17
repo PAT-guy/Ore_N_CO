@@ -391,3 +391,6 @@ body.lvl-decouverte .adv { display: none !important; }
 #operations3d { width: min(1120px, 96vw); max-width: 96vw; }
 #operationsScene { height: min(61vh, 590px); min-height: 220px; background: #101621; border-radius: 8px; overflow: hidden; }
 #operationsScene canvas { display: block; }
+#operationsEditor p { margin: .4rem 0 .65rem; }
+#operationsEditor select { max-width: 185px; }
+#operationsScene { height: min(52vh, 550px); }

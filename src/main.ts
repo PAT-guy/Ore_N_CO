@@ -1,3 +1,4 @@
+import { readSiteLayout } from './site-layout';
 import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
 import { CAREER_CAPITAL, CAREER_MINIMUM, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, readCareer, settleConcession, writeCareer, type Decision } from './career';
@@ -77,6 +78,7 @@ const careerLabels = { mine: 'Exploitation', sale: 'Vente', abandon: 'Abandon' }
 let closed = false;
 let mineOutcome: Outcome | null = null;
 let designing = false;
+let siteLayout = readSiteLayout();
 let abandoned = false;
 let forcedCtx: ContextId | undefined;
 let forcedProv: ProvinceId | undefined;
@@ -1189,6 +1191,7 @@ function snapshot(): SaveData {
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
     preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
+    siteLayout,
   };
 }
 
@@ -1237,6 +1240,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     measures = d.measures ?? [];
     notes = readFieldNotes(d.notes);
     comparison = d.comparison ?? null;
+    siteLayout = readSiteLayout(d.siteLayout);
     renderFieldNotes();
     Object.assign(plan, d.plan);
     syncPlanControls();
@@ -1330,6 +1334,7 @@ function newWorld(seed: number) {
   closed = false;
   mineOutcome = null;
   designing = false;
+  siteLayout = readSiteLayout();
   abandoned = false;
   sold = false;
   lastLocs = null;
@@ -2154,6 +2159,7 @@ showHome();
   drag($('mapGrip'), (dx, dy) => { const h = mapCv.getBoundingClientRect().height || 500; mapz = Math.max(0.4, Math.min(3, mapz * (1 + (dx + dy) / 2 / h))); }, () => { mapz = 1; });
 })();
 
+let operationsEditor: (() => void) | undefined;
 const operationsDialog = $<HTMLDialogElement>('operations3d');
 const operationsPreview = $<HTMLInputElement>('operationsPreview');
 const operationsHoles = $<HTMLInputElement>('operationsHoles');
@@ -2164,10 +2170,16 @@ $('openOperations3d').onclick = async () => {
   $('operationsStatus').textContent = 'Chargement du terrain…';
   operationsDialog.showModal();
   try {
-    const { showOperations3d } = await import('./operations3d');
+    const [{ showOperations3d }, { mountSiteEditor }] = await Promise.all([
+      import('./operations3d'), import('./operations-editor'),
+    ]);
     if (!operationsDialog.open || operationsView) return;
     const project = plan.method === 'pit' && holes.length ? design(currentEstimate(), plan).shell : null;
     operationsView = showOperations3d($('operationsScene'), world, holes, project);
+    operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, closed, layout => {
+      siteLayout = layout;
+      autosave();
+    });
     operationsPreview.disabled = operationsView.columns === 0;
     operationsHoles.disabled = holes.length === 0;
     const message = operationsView.columns
@@ -2187,6 +2199,8 @@ operationsPreview.onchange = () => {
 operationsHoles.onchange = () => operationsView?.showTraces(operationsHoles.checked);
 $('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked);
 operationsDialog.onclose = () => {
+  operationsEditor?.();
+  operationsEditor = undefined;
   operationsView?.dispose();
   operationsView = undefined;
 };

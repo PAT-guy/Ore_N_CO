@@ -1,3 +1,4 @@
+import { FACILITIES, SIZES, type Facility, type SiteLayout } from './site-layout';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
@@ -29,16 +30,17 @@ export function showOperations3d(
     }
   }
 
+  const natural = (x: number, y: number) => {
+    const a = Math.min(NX - 1, Math.max(0, x));
+    const b = Math.min(NY - 1, Math.max(0, y));
+    return (world.topZ[b * NX + a] + 1) * CELL_M;
+  };
+  const corner = (x: number, y: number) =>
+    (natural(x, y) + natural(x - 1, y) + natural(x, y - 1) + natural(x - 1, y - 1)) / 4;
+
   function terrain(preview: boolean) {
     const positions: number[] = [];
     const colors: number[] = [];
-    const natural = (x: number, y: number) => {
-      const a = Math.min(NX - 1, Math.max(0, x));
-      const b = Math.min(NY - 1, Math.max(0, y));
-      return (world.topZ[b * NX + a] + 1) * CELL_M;
-    };
-    const corner = (x: number, y: number) =>
-      (natural(x, y) + natural(x - 1, y) + natural(x, y - 1) + natural(x - 1, y - 1)) / 4;
     const floor = (x: number, y: number) => preview
       ? planned.get(Math.floor(y / BY) * NBX + Math.floor(x / BX)) ?? Infinity : Infinity;
     const point = (x: number, y: number, ceiling: number) =>
@@ -107,7 +109,73 @@ export function showOperations3d(
   traces.renderOrder = 2;
   traces.visible = false;
   scene.add(traces);
+  const layoutGroup = new THREE.Group();
+  scene.add(layoutGroup);
+  const height = (x: number, z: number) => {
+    const i = Math.floor(x / CELL_M), j = Math.floor(z / CELL_M);
+    const a = x / CELL_M - i, b = z / CELL_M - j;
+    const west = corner(i, j + 1), east = corner(i + 1, j);
+    return a + b <= 1
+      ? corner(i, j) * (1 - a - b) + west * b + east * a
+      : corner(i + 1, j + 1) * (a + b - 1) + west * (1 - a) + east * (1 - b);
+  };
+  const disposeLayout = () => {
+    layoutGroup.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        object.material.dispose();
+      }
+    });
+    layoutGroup.clear();
+  };
   const draw = () => renderer.render(scene, camera);
+  function renderLayout(layout: SiteLayout, selected: number) {
+    disposeLayout();
+    const material = (color: string) => new THREE.MeshStandardMaterial({ color });
+    for (const f of layout.facilities) {
+      const group = new THREE.Group();
+      group.position.set(f.x, height(f.x, f.z), f.z);
+      group.scale.setScalar(SIZES[f.size]);
+      const box = (w: number, h: number, d: number, y: number, color: string) => {
+        const part = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material(color));
+        part.position.y = y;
+        group.add(part);
+      };
+      box(FACILITIES[f.kind].radius * 1.4, 2, 20, 1, f.id === selected ? '#ffb841' : '#746d60');
+      if (f.kind === 'stock' || f.kind === 'crusher') {
+        const crusher = f.kind === 'crusher';
+        if (crusher) box(12, 10, 12, 6, '#2f4d61');
+        const shape = new THREE.Mesh(new THREE.CylinderGeometry(crusher ? 10 : 1, crusher ? 4 : 11, 9, 6),
+          material(crusher ? '#e5a436' : '#d8bd94'));
+        shape.position.y = crusher ? 15 : 6;
+        group.add(shape);
+      } else if (f.kind === 'pond') {
+        box(21, 2, 16, 2.5, '#308f9b');
+      } else if (f.kind === 'scale') {
+        box(7, 5, 6, 4, '#dfdbbc');
+      } else {
+        box(22, 10, 16, 6, '#dbd6bc');
+        box(24, 2, 18, 12, '#41657b');
+      }
+      layoutGroup.add(group);
+    }
+    for (const link of layout.links) {
+      const start = layout.facilities.find(f => f.id === link.from)!;
+      const end = layout.facilities.find(f => f.id === link.to)!;
+      const count = Math.ceil(Math.hypot(end.x - start.x, end.z - start.z) / CELL_M);
+      if (!count) continue;
+      const points = Array.from({ length: count + 1 }, (_, step) => {
+        const t = step / count;
+        const x = THREE.MathUtils.lerp(start.x, end.x, t), z = THREE.MathUtils.lerp(start.z, end.z, t);
+        return new THREE.Vector3(x, height(x, z) + (link.kind === 'belt' ? 8 : 3), z);
+      });
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
+      layoutGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, count * 2, link.kind === 'road' ? 3 : 1.4, 5),
+        material(link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+    }
+    draw();
+  }
   function focus(pit: boolean) {
     let x = NX * CELL_M / 2, z = NY * CELL_M / 2, distance = 1150;
     if (pit && planned.size) {
@@ -136,6 +204,32 @@ export function showOperations3d(
   focus(false);
   resize();
   return {
+    canvas: renderer.domElement,
+    renderLayout,
+    groundPoint(event: PointerEvent) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
+        1 - (event.clientY - rect.top) / rect.height * 2), camera);
+      return ray.intersectObject(ground)[0]?.point;
+    },
+    placementError(f: Facility, layout: SiteLayout) {
+      const radius = FACILITIES[f.kind].radius * SIZES[f.size];
+      if (f.x - radius < 0 || f.z - radius < 0 || f.x + radius >= NX * CELL_M || f.z + radius >= NY * CELL_M)
+        return 'L’installation dépasse la limite de la concession.';
+      if (layout.facilities.some(other => other.id !== f.id &&
+        Math.hypot(other.x - f.x, other.z - f.z) < radius + FACILITIES[other.kind].radius * SIZES[other.size]))
+        return 'L’emprise chevauche une installation.';
+      for (let z = f.z - radius; z <= f.z + radius + CELL_M; z += CELL_M) {
+        for (let x = f.x - radius; x <= f.x + radius + CELL_M; x += CELL_M) {
+          const i = Math.floor(Math.min(x, f.x + radius) / CELL_M);
+          const j = Math.floor(Math.min(z, f.z + radius) / CELL_M);
+          if (planned.has(Math.floor(j / BY) * NBX + Math.floor(i / BX))) return 'L’emprise recoupe la fosse projetée.';
+          if (world.river[j * NX + i] >= 100) return 'L’emprise recoupe un cours d’eau.';
+        }
+      }
+      return '';
+    },
     columns: planned.size,
     focus,
     preview(active: boolean) {
@@ -146,6 +240,7 @@ export function showOperations3d(
     showTraces(active: boolean) { traces.visible = active; draw(); },
     dispose() {
       observer.disconnect();
+      disposeLayout();
       controls.dispose();
       ground.geometry.dispose(); ground.material.dispose();
       traceGeometry.dispose(); traces.material.dispose();
