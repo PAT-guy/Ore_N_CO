@@ -122,12 +122,13 @@ export function simulateQuarryCircuit(
     sum + (tonnes > EPS ? (state.trucks?.[id] ?? 1) * TRUCK_SHIFT_COST : 0), 0) : 0;
   const waterUsed = operating ? washWater(flow) * HOURS : 0;
   const waterCosts = waterUsed * (.12 / .35);
-  const costs = exportedSpoil * SPOIL_EXPORT_RATE + truckCosts + waterCosts + ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
+  const spoilExportCost = exportedSpoil * SPOIL_EXPORT_RATE;
+  const costs = spoilExportCost + truckCosts + waterCosts + ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
   const contractProgress = { ...state.contractProgress };
   if (orderId && order) contractProgress[orderId] = Math.min(order.tonnes, deliveredBefore + shipped);
   const next: QuarryShiftState = {
     ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste - exportedSpoil : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit, exportedSpoil };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit, exportedSpoil, spoilExportCost };
 }

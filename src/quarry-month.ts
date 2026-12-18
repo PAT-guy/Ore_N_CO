@@ -48,7 +48,7 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
         : 'Plan de fosse indisponible';
       reasons.set(reason, days);
     }
-    return { processed: 0, shipped: 0, waste: 0, revenue: 0, costs: 0, reasons };
+    return { processed: 0, shipped: 0, waste: 0, exportedSpoil: 0, spoilExportCost: 0, revenue: 0, costs: 0, reasons };
   });
   let cash = company.cash;
   for (let day = 0; day < days; day++) {
@@ -75,6 +75,8 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       report.processed += result.processed;
       report.shipped += result.shipped;
       report.waste += result.waste;
+      report.exportedSpoil += result.exportedSpoil;
+      report.spoilExportCost += result.spoilExportCost;
       report.revenue += result.revenue;
       report.costs += result.costs;
       cash = Math.max(0, cash + result.revenue - result.costs);

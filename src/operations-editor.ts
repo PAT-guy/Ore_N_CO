@@ -154,7 +154,10 @@ export function mountSiteEditor(
       `Production cumulée · ${formatT(Object.values(quarry.removed).reduce((a, b) => a + b, 0))} déplacées · ${formatT(quarry.dispatched)} livrées · Recettes ${eur(quarry.revenue)} · Coûts directs ${eur(quarry.costs)} · Solde ${eur(quarry.revenue - quarry.costs)}.`;
     const ticket = quarry.lastTicket;
     if (ticket) host.querySelector('[data-result]')!.textContent =
-      `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`;
+      `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`
+      + (ticket.waste ? ` · Découverture ${formatT(ticket.waste)}` : '')
+      + (ticket.exportedSpoil && ticket.spoilExportCost !== undefined
+        ? ` · Évacuées ${formatT(ticket.exportedSpoil)} pour ${eur(ticket.spoilExportCost)}` : '');
     lessonNext.hidden = true;
     const set = (text: string, label?: string, action?: () => void) => {
       lesson.textContent = text;
@@ -300,7 +303,7 @@ export function mountSiteEditor(
         + (result.waterUsed > 0 ? ` · Eau de lavage ${result.waterUsed.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m³ sur le poste · capacité ${result.flowWater} m³/h.` : '')
         + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
         + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
-        + (result.exportedSpoil > 0 ? ` · ${formatT(result.exportedSpoil)} de stériles évacuées pour ${eur(result.exportedSpoil * SPOIL_EXPORT_RATE)}.` : '')
+        + (result.exportedSpoil > 0 ? ` · ${formatT(result.exportedSpoil)} de stériles évacuées pour ${eur(result.spoilExportCost)}.` : '')
         + (operating && !quarry.outsourceSpoil && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent. Ajoute du stockage ou sous-traite l’évacuation du surplus.' : '')
         + (result.inputBlocker ? ' · ' + result.inputBlocker + '.' : '')
         + (result.inputRestriction ? ` · Alimentation réduite à ${formatT(result.inputLimit)} sur le poste. ${result.inputRestriction}.` : '');

@@ -108,11 +108,12 @@ export function quarryShipping(
   return shipping;
 }
 
-export function recordOperatingTicket(result: { next: QuarryShiftState; processed: number; shipped: number; revenue: number; costs: number },
+export function recordOperatingTicket(result: NonNullable<QuarryShiftState['lastTicket']> & { next: QuarryShiftState },
   expert: boolean): QuarryShiftState {
   return { ...result.next,
     serviceShifts: (result.next.serviceShifts ?? 0) + (expert && result.shipped > 0 ? 1 : 0),
-    lastTicket: { processed: result.processed, shipped: result.shipped, revenue: result.revenue, costs: result.costs },
+    lastTicket: { processed: result.processed, shipped: result.shipped, revenue: result.revenue, costs: result.costs, waste: result.waste,
+      exportedSpoil: result.exportedSpoil, spoilExportCost: result.spoilExportCost },
   };
 }
 

@@ -431,10 +431,10 @@ $('quarryAdvanceMonth').onclick = async () => {
     budget = result.company.cash;
     if (result.current) quarryShift = result.current;
     const summary = result.company.sites.map((site, i) => {
-      const { processed, shipped, waste, revenue, costs, reasons } = result.reports[i];
+      const { processed, shipped, waste, exportedSpoil, spoilExportCost, revenue, costs, reasons } = result.reports[i];
       const tonnes = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' t';
       const totals = `${site.name} · ${result.counts[i]} poste(s) sur ${result.days} · ${tonnes(processed)} traitées · ${tonnes(shipped)} expédiées · ${tonnes(waste)} de stériles · Recettes ${money(revenue)} · Coûts ${money(costs)} · Solde ${money(revenue - costs)}`;
-      return totals + [...reasons].map(([reason, count]) => ` · ${reason} (${count} poste(s))`).join('');
+      return totals + (exportedSpoil ? ` · Stériles évacués ${tonnes(exportedSpoil)} pour ${money(spoilExportCost)}` : '') + [...reasons].map(([reason, count]) => ` · ${reason} (${count} poste(s))`).join('');
     }).join('\n');
     const month = Math.floor(result.company.shifts / 30);
     quarryCompany.monthlyReports = [...(company.monthlyReports ?? []), { month, summary }].slice(-12);

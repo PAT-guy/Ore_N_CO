@@ -12,7 +12,8 @@ export interface QuarryShiftState extends SiteProduction {
   fractions?: Record<number, Record<string, number>>;
   contract?: GranulateContractId;
   contractProgress?: ContractProgress;
-  lastTicket?: { processed: number; shipped: number; revenue: number; costs: number };
+  lastTicket?: { processed: number; shipped: number; revenue: number; costs: number;
+    waste?: number; exportedSpoil?: number; spoilExportCost?: number };
   serviceShifts?: number;
   trucks?: Record<number, number>;
   spoil?: number;
@@ -78,7 +79,10 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
     ? [...new Set(saved.restored.filter(col => Number.isInteger(col) && col >= 0 && col < NBX * NBY))] : [];
   const ticket = saved?.lastTicket;
   const lastTicket = ticket && [ticket.processed, ticket.shipped, ticket.revenue, ticket.costs].every(valid)
-    ? { processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs } : undefined;
+    ? { processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs,
+      waste: valid(ticket.waste) ? ticket.waste : undefined,
+      exportedSpoil: valid(ticket.exportedSpoil) ? ticket.exportedSpoil : undefined,
+      spoilExportCost: valid(ticket.spoilExportCost) ? ticket.spoilExportCost : undefined } : undefined;
   return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0, outsourceSpoil: saved?.outsourceSpoil === true,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };
