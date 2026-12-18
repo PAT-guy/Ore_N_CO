@@ -195,8 +195,9 @@ export function mountSiteEditor(
       const activeId = quarry.contract;
       const contract = activeId ? GRANULATE_CONTRACTS[activeId] : undefined;
       const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
+      const transportIssues = new Map<number, string>();
       const shipping = quarryShipping(layout, link => view.linkProfile(layout, link),
-        operating ? quarry.trucks : undefined, maintenanceDue);
+        operating ? quarry.trucks : undefined, maintenanceDue, transportIssues);
       const reference = operating ? { ...circuitPlan, marketFactor: operating.marketFactor() } : circuitPlan;
       const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating));
       if (contract && activeId) {
@@ -226,7 +227,12 @@ export function mountSiteEditor(
         card.textContent = `${FACILITIES[depot.kind].name} ${id} · ${formatT(quarry.stocks[id] ?? 0)} → ${formatT(result.next.stocks[id] ?? 0)} en stock sur ${formatT(depotCapacity(depot.kind, depot.size))} · Entrée ${formatT(produced)} · Expédition ${formatT(result.deliveries.get(id) ?? 0)}`
           + (classes ? ' · Classes en fin de poste ' + classes : '')
           + (contract && depot.kind !== 'waste' && result.compatible.has(id) ? (result.compatible.get(id) ? ' · Conforme à la commande.' : ' · Calibre hors commande ou stock non classé.') : '')
-          + (depot.kind !== 'waste' && !shipping.get(id) ? ' · Aucune piste praticable vers une bascule.' : '');
+          + (transportIssues.has(id) ? ' · ' + transportIssues.get(id) : '');
+        const focusDepot = document.createElement('button');
+        focusDepot.type = 'button';
+        focusDepot.textContent = 'Localiser';
+        focusDepot.onclick = () => { view.inspect(depot); view.canvas.scrollIntoView({ block: 'center' }); };
+        card.append(' ', focusDepot);
         if (operating && depot.kind !== 'waste' && getLevel() !== 'decouverte') {
           const label = document.createElement('label');
           label.textContent = ' Camions affectés ';

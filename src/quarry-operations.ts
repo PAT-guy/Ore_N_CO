@@ -74,17 +74,30 @@ export function starterQuarry(): SiteLayout {
 export function quarryShipping(
   layout: SiteLayout, profile: (link: Link) => { slope: number; rotations: number } | undefined,
   trucks: Record<number, number> | undefined, maintenanceDue: boolean,
+  diagnostics?: Map<number, string>,
 ) {
   const shipping = new Map<number, number>();
-  if (maintenanceDue) return shipping;
   const ids = new Map(layout.facilities.map(f => [f.id, f]));
+  const routes = new Map<number, number>();
   for (const link of layout.links.filter(link => link.kind === 'road')) {
     const endpoints = [ids.get(link.from), ids.get(link.to)];
     const depot = endpoints.find(f => f?.kind === 'stock' || f?.kind === 'silos');
     if (!depot || !endpoints.some(f => f?.kind === 'scale')) continue;
     const route = profile(link);
-    const capacity = route ? roadTonnes(route) * (trucks?.[depot.id] ?? 1) : 0;
+    if (!route) continue;
+    routes.set(depot.id, Math.min(routes.get(depot.id) ?? Infinity, route.slope));
+    const capacity = maintenanceDue ? 0 : roadTonnes(route) * (trucks?.[depot.id] ?? 1);
     shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
+  }
+  if (diagnostics) for (const depot of layout.facilities) {
+    if ((depot.kind !== 'stock' && depot.kind !== 'silos') || shipping.get(depot.id)) continue;
+    const slope = routes.get(depot.id);
+    const reason = slope === undefined ? 'Raccorde une piste jusqu’à une bascule.'
+      : slope > .15 ? `Pente trop forte (${(slope * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %). Modifie le tracé pour rester à 15 % ou moins.`
+      : maintenanceDue ? 'Flotte immobilisée. Lance l’entretien.'
+      : trucks?.[depot.id] === 0 ? 'Aucun camion affecté à ce dépôt.'
+      : 'Le trajet ne permet aucune rotation sur un poste.';
+    diagnostics.set(depot.id, reason);
   }
   return shipping;
 }
