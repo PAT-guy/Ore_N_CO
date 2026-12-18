@@ -39,6 +39,16 @@ it('stocke les fractions séparément et valorise uniquement la part expédiée'
   expect(sold.next.stockValue[4] + sold.next.stockValue[5]).toBeCloseTo(9400);
 });
 
+it('valorise le gravier naturel sans cumuler les deux débouchés', () => {
+  const aggregatePlan = { ...plan, model: { ...model, grade: [[0, .5], [0, .8]] } as unknown as BlockModel,
+    gravelPricePerGrade: 20 };
+  const clean = readQuarryShift(undefined, layout);
+  const excavated = { ...clean, removed: { 0: 2400 } };
+  const result = simulateQuarryCircuit(excavated, layout, aggregatePlan, new Map([[4, 800], [5, 800]]));
+  expect(result.shipped).toBeCloseTo(800);
+  expect(result.revenue).toBeCloseTo(800 * 16);
+});
+
 it('bloque l’alimentation avant extraction quand une sortie utile reste libre', () => {
   const incomplete = { ...layout, process: { ...layout.process!, links: layout.process!.links.slice(0, -1) } };
   const shift = simulateQuarryCircuit(readQuarryShift(undefined, layout), incomplete, plan, new Map());

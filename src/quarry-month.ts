@@ -30,6 +30,7 @@ function prepareSite(index: number, save: QuarrySiteSave) {
   const plan: QuarryShiftPlan = {
     model, sequence: designResult.sequence, ore: new Set(designResult.ore),
     pricePerGrade: model.econ.rev[0] * world.province.commodities[0].factor,
+    gravelPricePerGrade: model.econ.rev[1] * world.province.commodities[1].factor,
     marketFactor: 1,
   };
   return { index, layout, plan, profile, state: readQuarryShift(save.quarryShift, layout), save, ran: 0 };

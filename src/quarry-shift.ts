@@ -29,6 +29,7 @@ export interface QuarryShiftPlan {
   ore: ReadonlySet<number>;
   marketFactor: number;
   pricePerGrade: number;
+  gravelPricePerGrade?: number;
 }
 
 export function readQuarryShift(saved: QuarryShiftState | undefined, layout: SiteLayout): QuarryShiftState {
@@ -111,7 +112,10 @@ export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: 
     removed[block] = (removed[block] ?? 0) + tonnes;
     if (ore) {
       oreTonnes += tonnes;
-      value += tonnes * plan.model.grade[0][block] * plan.pricePerGrade;
+      const crushed = plan.model.grade[0][block] * plan.pricePerGrade;
+      const gravel = plan.gravelPricePerGrade === undefined ? 0
+        : plan.model.grade[1][block] * plan.gravelPricePerGrade;
+      value += tonnes * Math.max(crushed, gravel);
     } else waste += tonnes;
     if (tonnes < available) break;
   }

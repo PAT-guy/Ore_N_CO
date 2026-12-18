@@ -2642,6 +2642,7 @@ $('openOperations3d').onclick = async () => {
     const quarryPlan = project?.shell && model?.econ.quarry ? {
       model, sequence: project.sequence, ore: new Set(project.ore),
       marketFactor: marketNow()[0], pricePerGrade: model.econ.rev[0] * COMMODITIES[0].factor,
+      gravelPricePerGrade: model.econ.rev[1] * COMMODITIES[1].factor,
     } : undefined;
     operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null);
     updateOperationsProgress();
