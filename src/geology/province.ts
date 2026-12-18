@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -39,6 +39,8 @@ export interface Province {
   nugget?: boolean;
   /** coûts propres ($/t et $) quand ils diffèrent de ceux des métaux */
   costs?: { mine: number; proc: number; fixed: number; perMt: number };
+  /** province à minerai radioactif (uranium) : fermeture et instruction nettement plus lourdes (voir mine.ts, PERMIT.uranium) */
+  radioactive?: boolean;
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
@@ -87,6 +89,12 @@ const QUARRY_STRAT: StratUnit[] = [
   { rock: Rock.Sandstone, min: 6, max: 9 },
 ];
 
+const GRANITE_STRAT: StratUnit[] = [
+  { rock: Rock.Sandstone, min: 6, max: 9 },
+  { rock: Rock.Shale, min: 4, max: 7 },
+  { rock: Rock.Limestone, min: 5, max: 8 },
+];
+
 const GEM_STRAT: StratUnit[] = [
   { rock: Rock.Schist, min: 6, max: 10 },
   { rock: Rock.Limestone, min: 8, max: 12 },
@@ -96,6 +104,32 @@ const GEM_STRAT: StratUnit[] = [
 ];
 
 export const PROVINCES: Record<ProvinceId, Province> = {
+  granite: {
+    id: 'granite', label: 'Granite à métaux rares (contexte français)', summary: 'Pile sédimentaire sur un granite à plusieurs coupoles : pegmatites à lithium, greisens et skarns à étain-tungstène, filons et épisyénites uranifères.',
+    commodities: [
+      C('li', 'Lithium (spodumène, lépidolite)', '%', 2, 0.4, [195, 120, 215]),
+      C('sn', 'Étain + tungstène', '%', 6, 0.25, [90, 82, 78]),
+      C('u', 'Uranium', '%', 0.6, 0.05, [205, 215, 60]),
+      C('ta', 'Tantale (coltan)', 'g/t', 250, 80, [120, 100, 130]),
+    ],
+    // $ par unité de teneur (comme les autres provinces, pas par tonne de métal) : Li2CO3 ~10 000 $/t (converti depuis le Li métal),
+    // étain ~31 000 $/t, uranium (U3O8) ~85 $/lb, tantale ~220 $/kg ; ordres de grandeur approximatifs, calés pour la jouabilité : voir docs/CONSTANTES.md
+    rev0: [0.6 * 530, 0.5 * 310, 0.5 * 1870, 0.4 * 0.2],
+    phys: { dens: [0, 0.05, 0, 0], mag: [0, 0, 0, 0], ip: [0.1, 0.3, 0, 0] },
+    geochem: { A: [400, 300, 0, 0], bg: [20, 5, 0, 0], units: ['ppm', 'ppm', 'coups/s', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: GRANITE_STRAT, basement: Rock.Schist,
+    fold: { a1: [3, 6], a2: [1, 3], tilt: [-0.04, 0.04], L1: [90, 140] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [1, 2], s0: 62,
+    radioactive: true,
+    types: [
+      { name: 'Lithium des pegmatites', lesson: "Les derniers liquides d'un granite évolué, très riches en lithium, césium et tantale (pegmatites LCT), cristallisent en filons zonés autour de la coupole, un peu comme à Echassières dans l'Allier. Le lithium est porté par le spodumène ou la lépidolite, visibles en filons clairs à cristaux centimétriques. Le tantale (coltan) les accompagne en traces, comme sous-produit.", indices: ["Filons de pegmatite clairs autour du granite", "Cristaux de mica rose (lépidolite) ou de spodumène gris-vert", "Tantale en sous-produit : vérifier les teneurs associées"] },
+      { name: 'Étain-tungstène des greisens', lesson: "Au sommet d'une coupole granitique, les fluides résiduels, riches en fluor et en bore, transforment le granite en greisen : quartz et muscovite, sans feldspath. La cassitérite (étain) et la wolframite ou la scheelite (tungstène) s'y concentrent, comme à Montbelleux ou Abbaretz. Au contact d'un calcaire, un skarn à scheelite peut se former.", indices: ["Greisen (roche claire, sucrée, sans feldspath) au toit du granite", "Filons de quartz à cassitérite noire", "Skarn au contact d'un calcaire, proche du granite"] },
+      { name: 'Uranium des filons et épisyénites', lesson: "Dans le Limousin, l'uranium s'est concentré dans des filons et dans des épisyénites : du granite décalcifié et rendu poreux par des fluides chauds, le long de failles tardives. La roche prend une teinte rougeâtre (hématite) et devient friable. Le signal principal n'est pas chimique mais radioactif : un compteur gamma (radiométrie) détecte le rayonnement du minerai, même sous un mince recouvrement.", indices: ["Épisyénite rougeâtre et poreuse le long d'une faille dans le granite", "Forte anomalie radiométrique (rayonnement gamma)", "Après-mine sensible : résidus et surveillance à très long terme"] },
+      { name: 'Tantale (coltan) associé au lithium', lesson: "Le tantale et le niobium (coltan) accompagnent le lithium dans les pegmatites les plus évoluées. Les teneurs sont faibles, en grammes par tonne, mais la valeur du tantale est élevée : c'est un sous-produit qui peut faire basculer la rentabilité d'un gisement de lithium.", indices: ["Toujours associé au lithium, dans les mêmes filons", "Teneurs en grammes par tonne, à ne pas confondre avec les pourcentages du lithium"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires sur socle schisteux, épaisseur ${m} m ; mise en place d'un granite à plusieurs coupoles, pegmatites, greisens et filons uranifères tardifs.` },
+  },
   gemmes: {
     id: 'gemmes', label: 'Pierres précieuses (socle métamorphique et kimberlite)', summary: 'Socle de schistes, marbres et schistes noirs traversé par un granite à pegmatites et une cheminée de kimberlite : diamant, rubis et saphir, émeraude, tourmaline et béryl.',
     commodities: [
@@ -210,12 +244,13 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   },
 };
 
-export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte', 'carriere', 'gemmes'];
+export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'granite', 'mixte', 'carriere', 'gemmes'];
 
 /** Province tirée de la graine entre les deux provinces magmatiques, sauf si imposée. */
 export function provinceFor(seed: number, forced?: ProvinceId): Province {
   if (forced) return PROVINCES[forced];
-  return PROVINCES[mulberry32(seed * 211 + 17)() < 0.5 ? 'arc' : 'layered'];
+  const r = mulberry32(seed * 211 + 17)();
+  return PROVINCES[r < 1 / 3 ? 'arc' : r < 2 / 3 ? 'layered' : 'granite'];
 }
 
 /** Active les définitions de substances de la province (état global pour l'interface). */

@@ -204,3 +204,6 @@ Palette des roches unifiée entre schémas et jeu (src/litho.ts). Figurés litho
 
 ## V0.41
 Poignées visibles : coin de la carte pour l agrandir ou la réduire (x0,4 à x3), barre verticale pour la largeur du volet (260 px à 60 % de l écran). Double-clic pour revenir par défaut, réglages mémorisés. Désactivées sur téléphone.
+
+## V0.42
+Province granite à métaux rares (contexte français) : pegmatites à lithium et tantale, greisens et skarns à étain-tungstène, filons et épisyénites uranifères sur les failles tardives (type Echassières, Montbelleux, Abbaretz, Limousin). Levé radiométrique dédié à l uranium : ne lit que la roche exposée, presque entièrement bloqué par un recouvrement (alluvions, végétation), contrairement à la géochimie des sols. Permis d exploitation plus lourd pour l uranium (instruction, coût du dossier et fermeture nettement supérieurs). Choisie au hasard avec arc et intrusion litée, ou forcée.

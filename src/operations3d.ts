@@ -1,0 +1,325 @@
+import { quarryTerrain } from './quarry-terrain';
+import { excavationProgress } from './excavation-progress';
+import { facilityModel } from './facility-models';
+import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout, type NetworkKind } from './site-layout';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
+import { CELL_M, NX, NY, idx, type World } from './geology/engine';
+import { Rock, ROCK_INFO } from './geology/rocks';
+import type { Hole } from './drill';
+
+export function showOperations3d(
+  host: HTMLElement, world: World, holes: Hole[], shell: Uint8Array | null,
+) {
+  const renderer = new THREE.WebGLRenderer({ antialias: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+  host.replaceChildren(renderer.domElement);
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color('#aebfba');
+  const camera = new THREE.PerspectiveCamera(42, 1, 5, 8000);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI / 2.12;
+  controls.minDistance = 70;
+  controls.maxDistance = 3200;
+  const sun = new THREE.DirectionalLight('#fff0d3', 2);
+  sun.position.set(-600, 1100, 360);
+  scene.add(sun, new THREE.HemisphereLight('#e9f8ff', '#827464', 1.6));
+  const planned = new Map<number, number>();
+  if (shell) for (let k = 0; k < NBZ; k++) {
+    for (let j = 0; j < NBY; j++) for (let i = 0; i < NBX; i++) {
+      const col = j * NBX + i;
+      if (shell[bidx(i, j, k)] && !planned.has(col)) planned.set(col, k * BZ * CELL_M);
+    }
+  }
+
+  const { natural, corner, height } = quarryTerrain(world.topZ);
+
+  let excavated = new Map<number, number>();
+  let landscaped = new Set<number>();
+  let terrainMode: 'initial' | 'project' | 'progress' = 'initial';
+  const exposedRocks = new Set<number>();
+  const rockColors = ROCK_INFO.map(rock => new THREE.Color().setRGB(
+    rock.color[0] / 255, rock.color[1] / 255, rock.color[2] / 255, THREE.SRGBColorSpace));
+  function terrain() {
+    exposedRocks.clear();
+    const positions: number[] = [];
+    const colors: number[] = [];
+    const floor = (x: number, y: number) => terrainMode === 'progress'
+      ? excavated.get(y * NX + x) ?? Infinity
+      : terrainMode === 'project'
+        ? planned.get(Math.floor(y / BY) * NBX + Math.floor(x / BX)) ?? Infinity : Infinity;
+    const point = (x: number, y: number, ceiling: number) =>
+      [x * CELL_M, Math.min(corner(x, y), ceiling), y * CELL_M];
+    const excavation = new THREE.Color(terrainMode === 'progress' ? '#c5905d' : '#a49a87');
+    const recovered = new THREE.Color('#738c48');
+    const quad = (a: number[], b: number[], c: number[], d: number[], color: THREE.Color) => {
+      for (const p of [a, b, d, b, c, d]) { positions.push(...p); colors.push(color.r, color.g, color.b); }
+    };
+    const exposedColor = (x: number, y: number, k: number) => {
+      const rock = k >= 0 ? world.rock[idx(x, y, k)] : Rock.Air;
+      if (!rock) return excavation;
+      exposedRocks.add(rock);
+      return rockColors[rock];
+    };
+    const wall = (a: number[], b: number[], c: number[], d: number[], x: number, y: number) => {
+      const low = Math.min(a[1], b[1], c[1], d[1]);
+      const high = Math.max(a[1], b[1], c[1], d[1]);
+      const at = (p: number[], q: number[], z: number) =>
+        [p[0], Math.max(Math.min(p[1], q[1]), Math.min(z, Math.max(p[1], q[1]))), p[2]];
+      for (let k = Math.floor(low / CELL_M); k * CELL_M < high; k++) {
+        const bottom = k * CELL_M, top = bottom + CELL_M;
+        quad(at(a, d, bottom), at(b, c, bottom), at(b, c, top), at(a, d, top), exposedColor(x, y, k));
+      }
+    };
+    for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
+      const z = floor(x, y);
+      const a = point(x, y, z), b = point(x, y + 1, z);
+      const c = point(x + 1, y + 1, z), d = point(x + 1, y, z);
+      const rock = ROCK_INFO[world.rock[idx(x, y, world.topZ[y * NX + x])]];
+      const color = new THREE.Color();
+      color.setRGB(...rock.color.map(value => value / 255) as [number, number, number], THREE.SRGBColorSpace);
+      if (world.river[y * NX + x] >= 100) color.lerp(new THREE.Color('#427e8c'), .6);
+      if (world.veg[y * NX + x] > 0) color.lerp(new THREE.Color('#657942'), world.veg[y * NX + x] / 510);
+      const restored = terrainMode === 'progress' && landscaped.has(Math.floor(y / BY) * NBX + Math.floor(x / BX));
+      quad(a, b, c, d, z < natural(x, y) ? restored ? recovered : exposedColor(x, y, Math.ceil(z / CELL_M) - 1) : color);
+      if (x + 1 < NX && z !== floor(x + 1, y)) {
+        const neighbor = floor(x + 1, y);
+        wall(d, c, point(x + 1, y + 1, neighbor), point(x + 1, y, neighbor), z < neighbor ? x : x + 1, y);
+      }
+      if (y + 1 < NY && z !== floor(x, y + 1)) {
+        const neighbor = floor(x, y + 1);
+        wall(b, c, point(x + 1, y + 1, neighbor), point(x, y + 1, neighbor), x, z < neighbor ? y : y + 1);
+      }
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    geometry.computeVertexNormals();
+    return geometry;
+  }
+
+  const ground = new THREE.Mesh(terrain(), new THREE.MeshStandardMaterial({
+    vertexColors: true, side: THREE.DoubleSide,
+  }));
+  scene.add(ground);
+  const collars = new THREE.InstancedMesh(
+    new THREE.CylinderGeometry(4, 7, 18, 8),
+    new THREE.MeshStandardMaterial({ color: '#18d3bb' }), holes.length,
+  );
+  const matrix = new THREE.Matrix4();
+  const segments: number[] = [], sampleColors: number[] = [];
+  holes.forEach((hole, index) => {
+    const x = (hole.x + .5) * CELL_M, y = (hole.y + .5) * CELL_M;
+    const top = (world.topZ[hole.y * NX + hole.x] + 1) * CELL_M;
+    collars.setMatrixAt(index, matrix.makeTranslation(x, top + 8, y));
+    let previous = [x, top, y];
+    hole.rock.forEach((rock, i) => {
+      const next = [hole.px[i] * CELL_M, (hole.pz[i] + .5) * CELL_M, hole.py[i] * CELL_M];
+      segments.push(...previous, ...next);
+      const [r, g, b] = ROCK_INFO[rock].color;
+      const color = new THREE.Color().setRGB(r / 255, g / 255, b / 255, THREE.SRGBColorSpace);
+      sampleColors.push(color.r, color.g, color.b, color.r, color.g, color.b);
+      previous = next;
+    });
+  });
+  scene.add(collars);
+  const traceGeometry = new THREE.BufferGeometry();
+  traceGeometry.setAttribute('position', new THREE.Float32BufferAttribute(segments, 3));
+  traceGeometry.setAttribute('color', new THREE.Float32BufferAttribute(sampleColors, 3));
+  const traces = new THREE.LineSegments(traceGeometry, new THREE.LineBasicMaterial({
+    vertexColors: true, depthTest: false,
+  }));
+  traces.renderOrder = 2;
+  traces.visible = false;
+  scene.add(traces);
+  const layoutGroup = new THREE.Group();
+  const flowGroup = new THREE.Group();
+  const networks = { road: new THREE.Group(), belt: new THREE.Group(), pipe: new THREE.Group() };
+  scene.add(layoutGroup);
+  const disposeLayout = () => {
+    layoutGroup.traverse(object => {
+      if (object instanceof THREE.Mesh) {
+        object.geometry.dispose();
+        object.material.dispose();
+      }
+    });
+    flowGroup.clear();
+    Object.values(networks).forEach(group => group.clear());
+    layoutGroup.clear();
+  };
+  const draw = () => renderer.render(scene, camera);
+  function renderLayout(layout: SiteLayout, selected: number, draft?: Link) {
+    disposeLayout();
+    const material = (color: string) => new THREE.MeshStandardMaterial({ color });
+    for (const f of layout.facilities) {
+      const group = facilityModel(f, f.id === selected);
+      group.position.set(f.x, height(f.x, f.z), f.z);
+      group.scale.setScalar(SIZES[f.size]);
+      layoutGroup.add(group);
+    }
+    layoutGroup.add(...Object.values(networks));
+    for (const link of layout.links) {
+      const start = layout.facilities.find(f => f.id === link.from)!;
+      const end = layout.facilities.find(f => f.id === link.to)!;
+      const { points: profile } = traceLink(link, start, end, height);
+      if (profile.length < 2) continue;
+      const points = profile.map(({ x, y, z }) => new THREE.Vector3(x, y + (link.kind === 'belt' ? 8 : 3), z));
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
+      (link === draft ? layoutGroup : networks[link.kind]).add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
+        material(link === draft ? '#ffb841' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+    }
+    layoutGroup.add(flowGroup);
+    const outletColors = { product: '#f0d26c', passing: '#75d9bb', oversize: '#d098ef' };
+    const byId = new Map(layout.facilities.map(f => [f.id, f]));
+    for (const link of layout.process?.links ?? []) {
+      const start = byId.get(link.from), end = byId.get(link.to);
+      if (!start || !end) continue;
+      const { points } = traceLink({ ...link, kind: 'belt' }, start, end, height);
+      if (points.length < 2) continue;
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      const nodes = points.map(({ x, y, z }) => new THREE.Vector3(x, y + 14, z));
+      for (let i = 1; i < nodes.length; i++) path.add(new THREE.LineCurve3(nodes[i - 1], nodes[i]));
+      const color = outletColors[link.outlet];
+      flowGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, nodes.length * 2, 1.5, 5), material(color)));
+      const marker = new THREE.Mesh(new THREE.ConeGeometry(3.3, 10, 5), material(color));
+      marker.position.copy(path.getPointAt(.72));
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), path.getTangentAt(.72));
+      flowGroup.add(marker);
+    }
+    for (const point of draft?.via ?? []) {
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 6), material('#ffb841'));
+      pin.position.set(point.x, height(point.x, point.z) + 10, point.z);
+      layoutGroup.add(pin);
+    }
+    draw();
+  }
+  function focus(pit: boolean) {
+    let x = NX * CELL_M / 2, z = NY * CELL_M / 2, distance = 1150;
+    const progress = terrainMode === 'progress';
+    const target = progress ? excavated : planned;
+    if (pit && target.size) {
+      const rowWidth = progress ? NX : NBX;
+      const cellWidth = CELL_M * (progress ? 1 : BX);
+      const cellDepth = CELL_M * (progress ? 1 : BY);
+      let minX = Infinity, minZ = Infinity, maxX = 0, maxZ = 0;
+      for (const id of target.keys()) {
+        const i = id % rowWidth, j = Math.floor(id / rowWidth);
+        minX = Math.min(minX, i); maxX = Math.max(maxX, i);
+        minZ = Math.min(minZ, j); maxZ = Math.max(maxZ, j);
+      }
+      x = (minX + maxX + 1) * cellWidth / 2;
+      z = (minZ + maxZ + 1) * cellDepth / 2;
+      distance = Math.max(170, (maxX - minX + 1) * cellWidth, (maxZ - minZ + 1) * cellDepth);
+    }
+    const altitude = world.topZ[Math.min(NY - 1, Math.floor(z / CELL_M)) * NX + Math.min(NX - 1, Math.floor(x / CELL_M))] * CELL_M;
+    controls.target.set(x, altitude, z);
+    camera.position.copy(controls.target).add(new THREE.Vector3(.55, .88, .8).multiplyScalar(distance));
+    controls.update();
+    draw();
+  }
+  controls.addEventListener('change', draw);
+  const resize = () => {
+    if (!host.clientWidth || !host.clientHeight) return;
+    camera.aspect = host.clientWidth / host.clientHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(host.clientWidth, host.clientHeight);
+    draw();
+  };
+  const observer = new ResizeObserver(resize);
+  observer.observe(host);
+  focus(false);
+  resize();
+  return {
+    canvas: renderer.domElement,
+    inspect(facility: Facility) {
+      const direction = camera.position.clone().sub(controls.target).normalize();
+      controls.target.set(facility.x, height(facility.x, facility.z) + 6, facility.z);
+      camera.position.copy(controls.target).addScaledVector(direction, 110 * SIZES[facility.size]);
+      controls.update();
+      draw();
+    },
+    renderLayout,
+    linkProfile(layout: SiteLayout, link: Link) {
+      const start = layout.facilities.find(f => f.id === link.from);
+      const end = layout.facilities.find(f => f.id === link.to);
+      return start && end ? traceLink(link, start, end, height) : undefined;
+    },
+    exposedSample(x: number, z: number) {
+      if (terrainMode !== 'progress') return;
+      const i = Math.floor(x / CELL_M), j = Math.floor(z / CELL_M);
+      if (landscaped.has(Math.floor(j / BY) * NBX + Math.floor(i / BX))) return;
+      const floor = excavated.get(j * NX + i);
+      if (floor === undefined || floor <= 0) return;
+      const k = Math.ceil(floor / CELL_M) - 1;
+      const index = idx(i, j, k);
+      const rock = ROCK_INFO[world.rock[index]];
+      if (!rock || !world.rock[index]) return;
+      return { x: i * CELL_M, z: j * CELL_M, altitude: floor, rock: rock.name,
+        value: world.grade[0][index] / 255,
+        block: bidx(Math.floor(i / BX), Math.floor(j / BY), Math.floor(k / BZ)) };
+    },
+    groundPoint(event: PointerEvent) {
+      const rect = renderer.domElement.getBoundingClientRect();
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
+        1 - (event.clientY - rect.top) / rect.height * 2), camera);
+      return ray.intersectObject(ground)[0]?.point;
+    },
+    placementError(f: Facility, layout: SiteLayout) {
+      const radius = FACILITIES[f.kind].radius * SIZES[f.size];
+      if (f.x - radius < 0 || f.z - radius < 0 || f.x + radius >= NX * CELL_M || f.z + radius >= NY * CELL_M)
+        return 'L’installation dépasse la limite de la concession.';
+      if (layout.facilities.some(other => other.id !== f.id &&
+        Math.hypot(other.x - f.x, other.z - f.z) < radius + FACILITIES[other.kind].radius * SIZES[other.size]))
+        return 'L’emprise chevauche une installation.';
+      for (let z = f.z - radius; z <= f.z + radius + CELL_M; z += CELL_M) {
+        for (let x = f.x - radius; x <= f.x + radius + CELL_M; x += CELL_M) {
+          const i = Math.floor(Math.min(x, f.x + radius) / CELL_M);
+          const j = Math.floor(Math.min(z, f.z + radius) / CELL_M);
+          if (excavated.has(j * NX + i)) return 'L’emprise recoupe une zone décapée.';
+          if (planned.has(Math.floor(j / BY) * NBX + Math.floor(i / BX))) return 'L’emprise recoupe la fosse projetée.';
+          if (world.river[j * NX + i] >= 100) return 'L’emprise recoupe un cours d’eau.';
+        }
+      }
+      return '';
+    },
+    columns: planned.size,
+    exposedLithologies: () => [...exposedRocks].sort((a, b) => a - b).map(rock => ROCK_INFO[rock]),
+    focus,
+    setTerrain(mode: typeof terrainMode) {
+      terrainMode = mode;
+      ground.geometry.dispose();
+      ground.geometry = terrain();
+      draw();
+    },
+    setExcavation(removed: Readonly<Record<number, number>>, restored: readonly number[] = []) {
+      landscaped = new Set(restored);
+      excavated = excavationProgress(world.topZ, removed);
+      if (terrainMode === 'progress') {
+        ground.geometry.dispose();
+        ground.geometry = terrain();
+        draw();
+      }
+      return excavated.size > 0;
+    },
+    filterNetwork(filter: NetworkKind | '') {
+      for (const kind of Object.keys(networks) as NetworkKind[]) networks[kind].visible = !filter || kind === filter;
+      draw();
+    },
+    showFlow(active: boolean) { flowGroup.visible = active; draw(); },
+    showTraces(active: boolean) { traces.visible = active; draw(); },
+    dispose() {
+      observer.disconnect();
+      disposeLayout();
+      controls.dispose();
+      ground.geometry.dispose(); ground.material.dispose();
+      traceGeometry.dispose(); traces.material.dispose();
+      collars.geometry.dispose(); collars.material.dispose(); collars.dispose();
+      renderer.dispose();
+      renderer.forceContextLoss();
+      host.replaceChildren();
+    },
+  };
+}

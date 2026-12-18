@@ -17,6 +17,7 @@ export interface DebriefInput {
   plan: Plan;
   /** la mine a été exploitée (sinon abandon) */
   played: boolean;
+  sold?: boolean;
   outcome: Outcome | null;
   potentialNpv: number;
   potentialPlan: Plan | null;
@@ -235,7 +236,8 @@ export function openSheets(world: World, locs: Record<string, string> | null) {
   list.innerHTML = keys.map((k) => `<button data-k="${k}"><b>${typeInfo(world, k).name}</b><small>${world.province.label}</small></button>`).join('');
   list.querySelectorAll<HTMLButtonElement>('button').forEach((b) => (b.onclick = () => show((b.dataset.k === 'placer' ? 'placer' : Number(b.dataset.k)) as TypeKey)));
   show(keys[0]);
-  document.getElementById('sheets')!.style.display = '';
+  const dialog = document.querySelector<HTMLDialogElement>('#sheets')!;
+  if (!dialog.open) dialog.showModal();
 }
 
 export interface DebriefActions { sheets: (locs: Record<string, string>) => void; replay: () => void }
@@ -243,7 +245,7 @@ export interface DebriefActions { sheets: (locs: Record<string, string>) => void
 export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: DebriefActions) {
   const a = analyse(inp);
   const shade = hillshade(inp.world);
-  root.innerHTML = '';
+  root.replaceChildren();
   const section = (title: string, extra = '') => {
     const sec = document.createElement('section');
     sec.className = 'dsec';
@@ -256,6 +258,19 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
   const hero = document.createElement('div');
   hero.className = 'dhero';
   hero.innerHTML = `<div class="dsub">Graine ${inp.world.seed.toLocaleString('fr-FR')} · ${inp.world.province.label} · ${inp.world.env.label}</div>${inp.note !== undefined ? `<div class="dnote">Note finale : <b>${inp.note.toFixed(1)} / 20</b></div>` : ''}`;
+  const decision = inp.sold ? 'Vente de la concession' : inp.played ? 'Exploitation du gisement' : 'Abandon du projet';
+  const changes = a.waterfall?.slice(1).map((entry, i) => ({ label: entry.label, delta: entry.npv - a.waterfall![i].npv })) ?? [];
+  const mainChange = changes.reduce<(typeof changes)[number] | null>((largest, item) =>
+    !largest || Math.abs(item.delta) > Math.abs(largest.delta) ? item : largest, null);
+  const takeaway = !inp.holes.length
+    ? 'Lors d’une prochaine partie, vérifie au moins une cible par forage avant de décider.'
+    : a.tonnes[3] > a.tonnes[2]
+      ? 'Lors d’une prochaine partie, compare les indices autour des zones peu forées pour vérifier si la minéralisation se prolonge.'
+      : 'Lors d’une prochaine partie, vérifie les limites du minerai avec un forage ciblé avant d’engager l’investissement.';
+  const tested = inp.preds?.accuracy != null
+    ? `${Math.round(100 * inp.preds.accuracy)} % de justesse sur les prédictions faites avant forage.`
+    : `${inp.holes.length} forage(s) pour vérifier tes hypothèses de terrain.`;
+  hero.innerHTML += `<div class="dsec"><h2>L’essentiel</h2><p><b>${decision}</b> · ${tested}</p>${mainChange ? `<p>Plus grand écart dans la simulation · ${mainChange.label} (${mainChange.delta >= 0 ? '+' : ''}${mm(mainChange.delta)}).</p>` : ''}<p>${takeaway}</p></div>`;
   root.appendChild(hero);
 
   // prévision contre réalité : modèle estimé et modèle vrai côte à côte
@@ -301,7 +316,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     const info = document.createElement('p');
     info.innerHTML = tr.length || ms.length
       ? `Contacts tracés : ${pc(sc.contactOk, sc.contactPts)} à moins de 30 m d'un vrai contact. Failles tracées : ${pc(sc.faultOk, sc.faultPts)} justes ; ${sc.faultsFound} faille${sc.faultsFound > 1 ? 's' : ''} sur ${sc.faultsTotal} reconnue${sc.faultsFound > 1 ? 's' : ''}. Coupes : ${pc(sc.secOk, sc.secPts)}. Mesures de pendage : ${sc.measures}. ${sc.faultsTotal > sc.faultsFound ? 'Une faille non tracée est une structure que tu n\'as pas vue : cherche les contacts décalés et les alignements de vallées.' : ''}`
-      : 'Tu n\'as rien interprété sur la carte. Les outils « Mesurer » et « Tracer » permettent de construire ta propre carte géologique : c\'est l\'exercice central du géologue, et il oriente les forages.';
+      : 'Tu n\'as rien interprété sur la carte. Relève les pendages avec « Inspecter » et dessine les contacts avec « Tracer ». Ta carte géologique t’aide ensuite à choisir les forages.';
     sec.appendChild(info);
     const cv = canvas(NX * 3, NY * 3);
     sec.appendChild(cv);
@@ -341,7 +356,8 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     const parts: string[] = [];
     if (inp.note !== undefined) parts.push(`<p class="hint">Note : 10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
     if (inp.preds) parts.push(predHtml(inp.preds));
-    if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
+    if (inp.sold) parts.push('<p>Concession vendue à partir de la VAN prudente du plan étudié.</p>');
+    else if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {
       const max = Math.max(...a.waterfall.map((s) => Math.abs(s.npv)), 1);
       parts.push('<h3>Pourquoi le résultat diffère de la prévision</h3>' + a.waterfall.map((s, i) => {
@@ -395,9 +411,10 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     hist.className = 'hint';
     hist.innerHTML = '<b>Histoire géologique de ce monde</b><br>' + inp.world.history.join('<br>');
     body.appendChild(hist);
+    const present = new Set(inp.world.rock);
     const leg = document.createElement('div');
     leg.className = 'hint';
-    leg.innerHTML = ROCK_INFO.slice(1).map((r) => `<span style="margin-right:10px"><i style="display:inline-block;width:10px;height:10px;background:rgb(${r.color.join(',')})"></i> ${r.name}</span>`).join('');
+    leg.innerHTML = ROCK_INFO.slice(1).map((r, i) => [r, i + 1] as const).filter(([, i]) => present.has(i)).map(([r]) => `<span style="margin-right:10px;white-space:nowrap"><i style="display:inline-block;width:10px;height:10px;background:rgb(${r.color.join(',')})"></i> ${r.name}</span>`).join('');
     body.appendChild(leg);
   }
 

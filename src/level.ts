@@ -1,9 +1,9 @@
 /** Niveau de jeu : Découverte (lycée, grand public) ou Étudiant (L2-L3). Choisi sur l'accueil, gardé entre les sessions. */
-export type Level = 'decouverte' | 'etudiant';
+export type Level = 'decouverte' | 'etudiant' | 'expert';
 const KEY = 'orenco-level';
 
 export function getLevel(): Level {
-  try { return localStorage.getItem(KEY) === 'decouverte' ? 'decouverte' : 'etudiant'; } catch { return 'etudiant'; }
+  try { const stored = localStorage.getItem(KEY); return stored === 'decouverte' || stored === 'expert' ? stored : 'etudiant'; } catch { return 'etudiant'; }
 }
 
 export function setLevel(l: Level) {
@@ -18,5 +18,6 @@ export function applyLevel() {
 
 export const LEVEL_INFO: Record<Level, { name: string; text: string }> = {
   decouverte: { name: 'Découverte', text: 'Lycée et grand public : interface allégée, réglages de mine automatiques, budget confortable.' },
-  etudiant: { name: 'Étudiant', text: 'Licence de géologie : tous les réglages, cours du marché, estimation et économie détaillées.' },
+  etudiant: { name: 'Exploitant', text: 'Gestion des réglages, des camions, du marché et de la production.' },
+  expert: { name: 'Expert', text: 'Gestion complète et entretien périodique de la flotte en exploitation.' },
 };

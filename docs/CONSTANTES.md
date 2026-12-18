@@ -95,3 +95,22 @@ Tronc commun à toutes les exploitations, montants différents (src/mine.ts, PER
 Le capex est dépensé pendant la dernière année d'instruction, la production démarre ensuite : l'attente pèse par l'actualisation à 10 %. Surface touchée = colonnes de blocs exploitées × 0,16 ha.
 
 Carrière seulement : un bloc à moins de 200 m (NUISANCE_CELLS = 20) de la zone interdite du village coûte 15 % de plus à exploiter (tirs limités, arrosage, merlons) et ajoute un an d'instruction.
+
+## Granite à métaux rares (V0.42)
+
+Nouvelle province (src/geology/province.ts, PROVINCES.granite) : pegmatites à lithium et tantale, greisens et skarns à étain-tungstène, filons et épisyénites uranifères, sur le modèle de gîtes français (Echassières/Allier, Montbelleux, Abbaretz, Limousin).
+
+| Grandeur | Jeu | Repère publié | Statut |
+|---|---|---|---|
+| Lithium (rev0) | 318 $ par 1 % de teneur et par tonne (0,6 × 530) | Li2CO3 environ 10 000 $/t ; converti en équivalent Li métal puis décoté (récupération 0,6) | simplifié, ordre de grandeur |
+| Étain + tungstène (rev0) | 155 $ par 1 % et par tonne (0,5 × 310) | Étain LME environ 31 000 $/t, tungstène (APT) environ 310 $/mtu ; commodité combinée, pas de distinction Sn/W dans le modèle | simplifié |
+| Uranium (rev0) | 935 $ par 1 % et par tonne (0,5 × 1870) | U3O8 environ 85 $/lb (187 $/kg) ; teneur de coupure basse (0,05 %) reflète la richesse réelle des filons du Limousin | simplifié |
+| Tantale, coltan (rev0) | 0,08 $ par g/t et par tonne (0,4 × 0,2) | Tantale environ 220 $/kg contenu ; sous-produit à faible teneur (g/t) | simplifié |
+| Dureté greisen | 0,95 | Quartz et muscovite, roche compétente comme le granite sain | simplifié |
+| Dureté épisyénite | 0,35 | Granite décalcifié et poreux, s'érode plus vite que le granite sain | simplifié |
+| Radiométrie (uranium) | signal lu sur la seule cellule exposée, x0,08 sous alluvion, x(1-0,85×végétation) | La radiométrie gamma ne pénètre que quelques décimètres de roche, contrairement à la géochimie des sols qui intègre sur plusieurs mètres | aligné (principe physique) |
+| Permis uranium | 5 ans, 15 M$, fermeture 1,2 M$/ha (10 M$ souterrain 60 M$) | Sûreté radiologique et surveillance des résidus sur le très long terme (cas du Limousin) ; montants non sourcés précisément | ajusté, surcharge volontaire |
+
+Décision : la surtaxe de fermeture/instruction de l'uranium (PERMIT.uranium) s'applique à toute mine de la province, pas seulement à la part du gisement réellement uranifère — simplification pédagogique assumée (toute exploitation y gère des stériles potentiellement radioactifs). Les prix du marché réel (src/market.ts) pour lithium, étain-tungstène et uranium sont affichés en texte informatif seulement (`realPerUnit: null`) : convertir un cours de métal en $ par unité de teneur minerai, en particulier pour une commodité combinée Sn+W, demandait des hypothèses de stœchiométrie et de récupération que je n'étais pas en mesure de sourcer avec assez de confiance pour les afficher comme un écart chiffré fiable.
+
+Mesure sur 12 mondes (grille de forage fixe, connaissance parfaite) : résultats dans le même ordre de grandeur que les autres provinces (centaines de millions de $ de VAN, positifs ou négatifs selon si le gisement est atteint), pas d'explosion ni de rentabilité systématique.

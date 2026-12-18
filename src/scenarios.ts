@@ -17,6 +17,10 @@ export interface ScenarioState {
   closed: boolean;
   note: number | null;
   interp: () => InterpScore;
+  /** outils et onglets déjà utilisés dans la partie en cours */
+  toolsUsed: number;
+  tabsUsed: number;
+  deliveries?: { sand: number; gravel: number };
 }
 
 export interface Scenario {
@@ -35,6 +39,10 @@ export interface Scenario {
   freeSurveys?: SurveyKind[];
   /** forages déjà en place au départ : grille (pas en cellules) et zone */
   preHoles?: { x0: number; y0: number; x1: number; y1: number; step: number; len: number };
+  /** Chantier école déjà implanté pour les premières commandes. */
+  deliveryTutorial?: boolean;
+  /** Dernier forage que le joueur prépare et valide lui-même dans le tutoriel. */
+  launchTarget?: { x: number; y: number; cells: number };
   /** texte de l'objectif et mesure de progression (0 à 1) */
   goal: string;
   progress: (s: ScenarioState) => { value: number; label: string };
@@ -120,8 +128,33 @@ export const MISSIONS: Scenario[] = [
 
 export const ATELIERS: Scenario[] = [
   {
+    id: 'a12', kind: 'atelier', title: 'Livrer ses premiers granulats', skill: 'Production, stocks et commandes',
+    intro: 'La carrière école a déjà ses sondages, ses installations et un premier lot de sable. Ouvre Exploiter puis la vue 3D pour mettre le chantier en service. Les deux commandes t’apprennent à expédier un stock puis à changer de calibre.',
+    seed: 13, province: 'carriere', ctx: 'plaine', diff: 0, freeDrill: true, deliveryTutorial: true,
+    preHoles: { x0: 110, y0: 38, x1: 118, y1: 46, step: 4, len: 20 },
+    goal: 'Livrer une première commande en 0/4, puis transformer le circuit pour produire du 4/8.',
+    progress: (s) => {
+      const completed = Number((s.deliveries?.sand ?? 0) >= 300 - 1e-6) + Number((s.deliveries?.gravel ?? 0) >= 450 - 1e-6);
+      return { value: completed / 2, label: `${completed} / 2 commandes livrées` };
+    },
+    endOnSuccess: false,
+  },
+
+  {
+    id: 'a11', kind: 'atelier', title: 'Lancer sa première carrière', skill: 'Du forage au lancement',
+    intro: 'Huit forages sont déjà disponibles. Ouvre « Exploiter » et suis le tutoriel pour compléter l’étude, lire les blocs estimés et lancer ta carrière.',
+    seed: 13, province: 'carriere', ctx: 'plaine', diff: 0, freeDrill: true,
+    preHoles: { x0: 110, y0: 38, x1: 118, y1: 46, step: 4, len: 20 },
+    launchTarget: { x: 114, y: 42, cells: 20 },
+    goal: 'Préparer un dernier forage, concevoir la fosse et lancer l’exploitation.',
+    progress: (s) => ({ value: s.closed ? 1 : s.holes.length >= 9 ? .5 : 0,
+      label: s.closed ? 'Exercice terminé · consulte le débriefing' : 'Suis les étapes dans Exploiter' }),
+    endOnSuccess: false,
+  },
+
+  {
     id: 'a5', kind: 'atelier', title: 'Cartographier', skill: 'Mesures de pendage et tracé des structures',
-    intro: "Désert, roche à nu. Avec l'outil « Mesurer », relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",
+    intro: "Désert, roche à nu. Avec « Inspecter », examine les affleurements puis relève la direction et le pendage des couches sur plusieurs affleurements : le symbole s'affiche sur la carte. Repère où les couches sont décalées, puis trace la faille avec l'outil « Tracer » (type Faille). Double-clic ou Entrée pour terminer un tracé.",
     seed: 3, province: 'arc', ctx: 'desert', diff: 0, freeDrill: true,
     goal: 'Faire 5 mesures et reconnaître au moins une faille.',
     progress: (s) => {
@@ -165,6 +198,60 @@ export const ATELIERS: Scenario[] = [
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : concevoir, puis lancer' }),
     endOnSuccess: false,
   },
+  {
+    id: 'a6', kind: 'atelier', title: 'Repérer les commandes', skill: 'Se servir de l\'interface sans aide',
+    intro: "Une carte déjà explorée, sans enjeu de budget. Avant de jouer une vraie partie seul, utilise au moins une fois chacun des 4 outils de la barre du bas (Inspecter, Forer, Lever, Tracer) et chacun des 4 onglets de droite (Explorer, Estimer, Exploiter, Monde). Regarde où chaque commande se trouve et ce qu'elle affiche : c'est tout ce qu'il faut pour être autonome sur n'importe quelle autre partie ensuite.",
+    seed: 9, province: 'arc', ctx: 'plaine', diff: 0, freeDrill: true,
+    goal: 'Utiliser les 4 outils et les 4 onglets au moins une fois chacun.',
+    progress: (s) => ({
+      value: Math.min(1, s.toolsUsed / 4) * 0.5 + Math.min(1, s.tabsUsed / 4) * 0.5,
+      label: `${Math.min(4, s.toolsUsed)} / 4 outils · ${Math.min(4, s.tabsUsed)} / 4 onglets`,
+    }),
+    endOnSuccess: true,
+  },
+  {
+    id: 'a7', kind: 'atelier', title: 'Roche et ressource', skill: 'Associer chaque roche au type de ressource qu\'elle porte',
+    intro: "Ici, 4 ressources différentes sont portées par 4 roches bien distinctes : le cuivre dans le porphyre, l'or sur les failles, le zinc et le plomb dans le skarn, le fer dans la formation ferrifère. Avant chaque forage gratuit, prédis la roche ET la minéralisation : le but n'est pas de deviner juste une fois, mais de reconnaître la règle (quelle roche porte quelle ressource) pour t'en servir seul sur une autre carte.",
+    seed: 15, province: 'mixte', diff: 0, freeDrill: true,
+    goal: 'Faire 6 prédictions avec au moins 60 % de roches justes et 50 % de minéralisations justes.',
+    progress: (s) => {
+      const n = Math.min(1, s.preds.n / 6);
+      const acc = (s.preds.rockRate ?? 0) >= 0.6 && (s.preds.mineralRate ?? 0) >= 0.5 ? 1 : 0.5;
+      return {
+        value: s.preds.n >= 6 ? acc : n * 0.5,
+        label: `${s.preds.n} / 6 prédictions · roches justes ${Math.round(100 * (s.preds.rockRate ?? 0))} % · minéralisations justes ${Math.round(100 * (s.preds.mineralRate ?? 0))} %`,
+      };
+    },
+    endOnSuccess: true,
+    failed: (s) => s.preds.n >= 6 && !((s.preds.rockRate ?? 0) >= 0.6 && (s.preds.mineralRate ?? 0) >= 0.5),
+  },
+  {
+    id: 'a8', kind: 'atelier', title: 'Granite sous couverture', skill: 'Comparer radiométrie et géochimie',
+    intro: 'La radiométrie indique surtout les roches exposées. Compare la radiométrie et la géochimie du même secteur, puis réalise quatre forages. Observe ce que les couvertures masquent dans les deux levés.',
+    seed: 11, province: 'granite', ctx: 'plaine', diff: 0, freeDrill: true, freeSurveys: ['gc2', 'gc1'],
+    goal: 'Vérifier quatre points après avoir comparé les indices.',
+    progress: (s) => ({ value: Math.min(1, s.holes.length / 4), label: `${s.holes.length} / 4 forages` }),
+    endOnSuccess: true,
+  },
+  {
+    id: 'a9', kind: 'atelier', title: 'Gemmes et effet pépite', skill: 'Vérifier les teneurs par un échantillon en vrac',
+    intro: 'Une carotte de petite taille peut manquer les pierres. Fore dans deux zones, puis prélève un échantillon en vrac sur un forage pour comparer les résultats.',
+    seed: 5, province: 'gemmes', diff: 0, freeDrill: true,
+    goal: 'Réaliser deux forages et un prélèvement en vrac.',
+    progress: (s) => {
+      const bulk = s.holes.some((h) => h.bulk);
+      return { value: Math.min(1, s.holes.length / 2) * 0.5 + (bulk ? 0.5 : 0), label: `${s.holes.length} / 2 forages · Vrac ${bulk ? 'réalisé' : 'à faire'}` };
+    },
+    endOnSuccess: true,
+  },
+  {
+    id: 'a10', kind: 'atelier', title: 'Budget serré en montagne', skill: 'Choisir les travaux qui réduisent le plus le risque',
+    intro: 'Le relief renchérit les forages. Tu disposes du budget Difficile. Inspecte gratuitement les affleurements, cible les leviers qui apportent de l’information et décide avant d’épuiser le budget.',
+    seed: 6, province: 'arc', ctx: 'montagne', diff: 2,
+    goal: 'Terminer le projet et obtenir au moins 10 / 20.',
+    progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Décision en attente' : `${s.note.toFixed(1)} / 20` }),
+    endOnSuccess: false,
+  },
 ];
 
 const KEY = 'orenco-campaign';
@@ -186,7 +273,7 @@ export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[
 
 // ------------------------------------------------------------------ codes de classe
 
-const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
 const DL = ['F', 'N', 'D'];
 
 /** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */
@@ -196,7 +283,7 @@ export function makeClassCode(province: ProvinceId | undefined, diff: number, se
 }
 
 export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
-  const m = code.trim().toUpperCase().match(/^([ALMCGX])([FND])-(\d{1,9})$/);
+  const m = code.trim().toUpperCase().match(/^([ALNMCGX])([FND])-(\d{1,9})$/);
   if (!m) return null;
   return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
 }

@@ -50,10 +50,16 @@ export interface RenderOpts {
   overlay: number; // -1 aucun, sinon indice de substance
   survey?: SurveyLayer;
   blocks?: BlockModel;
+  uncertainty?: boolean;
   /** masque la végétation (debug) */
   hideVeg?: boolean;
   /** échantillons de forage connus, pour la coupe interprétative */
   samples?: { px: number[]; py: number[]; pz: number[]; rock: number[] }[];
+}
+
+export function uncertaintyColor(value: number): [number, number, number] {
+  const v = Math.max(0, Math.min(1, value));
+  return [49 + 186 * v, 163 - 26 * v, 188 - 130 * v];
 }
 
 const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
@@ -107,6 +113,18 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         if (Number.isNaN(v)) put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.32);
         else put(col, colormap((v - lo) / (hi - lo || 1)), 0.55 + 0.45 * shade[col]);
       }
+    }
+  } else if (o.uncertainty && o.blocks) {
+    const model = o.blocks;
+    const section = o.mode === 'blocksSec';
+    for (let row = 0; row < H; row++) for (let x = 0; x < NX; x++) {
+      const y = section ? o.pos : row;
+      const z = section ? NZ - 1 - row : o.pos;
+      const p = row * NX + x;
+      if (z > w.topZ[y * NX + x]) { put(p, [24, 31, 44]); continue; }
+      const b = bidx(Math.floor(x / BX), Math.floor(y / BY), Math.floor(z / BZ));
+      const color: [number, number, number] = model.hasEstimate[b] ? uncertaintyColor(model.relVar[b]) : [83, 91, 107];
+      put(p, color, x % BX === 0 || (section ? z % BZ === 0 : y % BY === 0) ? 0.82 : 1);
     }
   } else if (o.mode === 'blocks' && o.blocks) {
     const m = o.blocks;

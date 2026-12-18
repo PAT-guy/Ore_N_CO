@@ -1,6 +1,7 @@
 import { COMMODITIES } from './geology/rocks';
+import { CELL_M } from './geology/engine';
 import { mulberry32 } from './rng';
-import { CAT_INDICATED, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
+import { CAT_INDICATED, BX, BY, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
 
 export type Method = 'pit' | 'ug';
 export interface Plan {
@@ -11,6 +12,42 @@ export interface Plan {
   capacity: number;
   /** chemin de fer : seul moyen d'exporter le fer */
   rail?: boolean;
+  /** Phase initiale limitée aux blocs du minerai situés à moins de 100 m. */
+  shallowFirst?: boolean;
+  /** Traitement renforcé pour les minerais autres que le fer, les granulats et les gemmes. */
+  enhancedProcessing?: boolean;
+  pitGeometry?: PitGeometry;
+  startBySector?: boolean;
+}
+
+export interface PitGeometry {
+  depth: number;
+  levelsPerSetback: number;
+  eastMin: number;
+  eastMax: number;
+  northMin: number;
+  northMax: number;
+}
+
+export const DEFAULT_PIT_GEOMETRY: PitGeometry = {
+  depth: 0, levelsPerSetback: 2, eastMin: 0, eastMax: NBX * BX * CELL_M,
+  northMin: 0, northMax: NBY * BY * CELL_M,
+};
+
+export function readPitGeometry(value?: PitGeometry): PitGeometry {
+  const clean = (key: keyof PitGeometry, step: number, max: number) => {
+    const n = value?.[key];
+    return typeof n === 'number' && Number.isFinite(n)
+      ? Math.min(max, Math.max(0, Math.round(n / step) * step)) : DEFAULT_PIT_GEOMETRY[key];
+  };
+  return {
+    depth: clean('depth', 20, 720),
+    levelsPerSetback: value?.levelsPerSetback === 1 ? 1 : 2,
+    eastMin: clean('eastMin', BX * CELL_M, DEFAULT_PIT_GEOMETRY.eastMax),
+    eastMax: clean('eastMax', BX * CELL_M, DEFAULT_PIT_GEOMETRY.eastMax),
+    northMin: clean('northMin', BY * CELL_M, DEFAULT_PIT_GEOMETRY.northMax),
+    northMax: clean('northMax', BY * CELL_M, DEFAULT_PIT_GEOMETRY.northMax),
+  };
 }
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
@@ -33,7 +70,6 @@ const TAX = 0.3;
 const ROYALTY = 0.03;
 const DEPRECIATION_YEARS = 10;
 const MAX_YEARS = 40;
-const PIT_SLOPE = 2; // 1 bloc de recul horizontal par 2 blocs de profondeur
 
 export interface YearRow { year: number; oreT: number; wasteT: number; revenue: number; cost: number; tax: number; cashflow: number }
 export interface Risk { dilution: number; recovery: number; opexMult: number; capexMult: number }
@@ -80,6 +116,8 @@ export interface Outcome {
 export const PERMIT = {
   mine: { years: 3, cost: 8e6, closurePerHa: 200_000, closureUg: 15e6 },
   quarry: { years: 2, cost: 0.6e6, closurePerHa: 20_000, closureUg: 1.5e6 },
+  /** mine d'uranium : sûreté radiologique, gestion et surveillance des résidus sur le très long terme. */
+  uranium: { years: 5, cost: 15e6, closurePerHa: 1_200_000, closureUg: 60e6 },
 };
 /** Carrière : au-delà de la zone interdite et jusqu'à 200 m de plus, nuisances (tirs, poussières, bruit) : surcoût et instruction plus longue. */
 export const NUISANCE_CELLS = 20, NUISANCE_OPEX = 0.15;
@@ -97,8 +135,11 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
 };
 
 /** Marge par tonne d'un bloc : `est` fournit l'identification (fer) et les coûts, `source` les teneurs. */
-export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan: Plan): number =>
-  blockRevenue(est, b, source.grade, plan) - blockCost(est, b, plan.method);
+export const blockMargin = (est: BlockModel, source: BlockModel, b: number, plan: Plan): number => {
+  const enhanced = canEnhance(est, b, plan);
+  return blockRevenue(est, b, source.grade, plan) * (enhanced ? 1.03 : 1)
+    - productionBlockCost(est, b, plan, enhanced);
+};
 
 /** Contribution de chaque substance au revenu par tonne d'un bloc (fer seul pour un bloc ferrifère). */
 export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[] =>
@@ -137,34 +178,84 @@ const blockCost = (m: BlockModel, b: number, method: Method) => {
   return (c + dewatering(m, b)) * m.econ.envOpex;
 };
 
+const canEnhance = (m: BlockModel, b: number, plan: Plan) =>
+  !!plan.enhancedProcessing && !m.econ.quarry && !m.econ.costs && !isIron(m, b);
+
+function productionBlockCost(m: BlockModel, b: number, plan: Plan, enhanced: boolean): number {
+  const extra = enhanced ? 0.1 * meth(m, plan.method).proc * m.econ.envOpex : 0;
+  return blockCost(m, b, plan.method) + extra;
+}
+
 interface Design { shell: Uint8Array | null; ore: number[]; sequence: number[] }
 
 /** Choix des blocs à exploiter, sur la base du modèle estimé. */
 export function design(est: BlockModel, plan: Plan): Design {
   const size = NBX * NBY * NBZ;
   let ore: number[] = [];
+  const geometry = readPitGeometry(plan.method === 'pit' ? plan.pitGeometry : undefined);
+  const x0 = geometry.eastMin / (BX * CELL_M), x1 = geometry.eastMax / (BX * CELL_M);
+  const y0 = geometry.northMin / (BY * CELL_M), y1 = geometry.northMax / (BY * CELL_M);
+  const bounded = x0 > 0 || y0 > 0 || x1 < NBX || y1 < NBY;
+  const fits = (b: number) => {
+    const i = b % NBX, j = Math.floor(b / NBX) % NBY, k = Math.floor(b / (NBX * NBY));
+    if (i < x0 || i >= x1 || j < y0 || j >= y1) return false;
+    for (let level = k + 1; level < NBZ; level++) {
+      const r = Math.floor((level - k) / geometry.levelsPerSetback);
+      if (i - r >= x0 && i + r < x1 && j - r >= y0 && j + r < y1) continue;
+      for (let y = Math.max(0, j - r); y <= Math.min(NBY - 1, j + r); y++) {
+        for (let x = Math.max(0, i - r); x <= Math.min(NBX - 1, i + r); x++) {
+          if ((x < x0 || x >= x1 || y < y0 || y >= y1) && est.tonnes[bidx(x, y, level)] > 0) return false;
+        }
+      }
+    }
+    return true;
+  };
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
     if (est.econ.forbidden?.[b % (NBX * NBY)]) continue; // carrière : habitations et rivière
-    if (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, plan.method) >= plan.cutoff) ore.push(b);
+    if (geometry.depth && est.depthM[b] > geometry.depth) continue;
+    if (blockMargin(est, est, b, plan) >= plan.cutoff && (!bounded || fits(b))) ore.push(b);
   }
   if (plan.method === 'ug') {
-    const margin = (b: number) => blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'ug');
+    const margin = (b: number) => blockMargin(est, est, b, plan);
     ore.sort((a, b) => margin(b) - margin(a));
     return { shell: null, ore, sequence: ore };
   }
   // fosse : on retire le niveau de minerai le plus bas tant que la coque ne paie pas son découverture
   for (let guard = 0; guard < NBZ; guard++) {
     if (!ore.length) return { shell: null, ore, sequence: [] };
-    const shell = pitShell(est, ore);
+    const shell = pitShell(est, ore, geometry.levelsPerSetback);
     let value = 0;
     const oreSet = new Set(ore);
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
-      if (oreSet.has(b)) value += est.tonnes[b] * (blockRevenue(est, b, est.grade, plan) - blockCost(est, b, 'pit'));
+      if (oreSet.has(b)) value += est.tonnes[b] * blockMargin(est, est, b, plan);
       else value -= est.tonnes[b] * meth(est, 'pit').mine * est.econ.envOpex;
     }
-    if (value >= 0) return { shell, ore, sequence: pitSequence(shell) };
+    if (value >= 0) {
+      const sequence = pitSequence(shell);
+      if (plan.startBySector && ore.length > 1) {
+        let starterShell = shell, leastWaste = Infinity;
+        const options = [...ore].sort((a, b) => est.depthM[a] - est.depthM[b]).slice(0, 24);
+        for (const candidate of options) {
+          const sector = pitShell(est, [candidate], geometry.levelsPerSetback);
+          let waste = 0;
+          for (const block of pitSequence(sector)) {
+            if (oreSet.has(block)) break;
+            waste += est.tonnes[block];
+          }
+          if (waste < leastWaste) { starterShell = sector; leastWaste = waste; }
+          if (!waste) break;
+        }
+        return { shell, ore, sequence: [...pitSequence(starterShell), ...sequence.filter(b => !starterShell[b])] };
+      }
+      const shallow = plan.shallowFirst ? ore.filter((b) => est.depthM[b] <= 100) : [];
+      if (shallow.length > 0 && shallow.length < ore.length) {
+        const firstShell = pitShell(est, shallow, geometry.levelsPerSetback);
+        return { shell, ore, sequence: [...pitSequence(firstShell), ...sequence.filter((b) => !firstShell[b])] };
+      }
+      return { shell, ore, sequence };
+    }
     const kOf = (b: number) => Math.floor(b / (NBX * NBY));
     const lowest = Math.min(...ore.map(kOf));
     ore = ore.filter((b) => kOf(b) !== lowest);
@@ -172,14 +263,14 @@ export function design(est: BlockModel, plan: Plan): Design {
   return { shell: null, ore: [], sequence: [] };
 }
 
-function pitShell(est: BlockModel, ore: number[]): Uint8Array {
+function pitShell(est: BlockModel, ore: number[], levelsPerSetback: number): Uint8Array {
   const shell = new Uint8Array(NBX * NBY * NBZ);
   // du plus profond au plus haut : un bloc déjà dans la coque a son cône inclus dans celui d'un bloc plus profond
   for (const b of [...ore].sort((a, c) => a - c)) {
     if (shell[b]) continue;
     const i = b % NBX, j = Math.floor(b / NBX) % NBY, k = Math.floor(b / (NBX * NBY));
     for (let k2 = k; k2 < NBZ; k2++) {
-      const r = Math.floor((k2 - k) / PIT_SLOPE);
+      const r = Math.floor((k2 - k) / levelsPerSetback);
       for (let dj = -r; dj <= r; dj++)
         for (let di = -r; di <= r; di++) {
           const ii = i + di, jj = j + dj;
@@ -234,7 +325,7 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   // carrière : le marché local (rayon de livraison en camion) absorbe au plus QUARRY_MARKET_MT par an
   const capT = (est.econ.quarry ? Math.min(plan.capacity, QUARRY_MARKET_MT) : plan.capacity) * 1e6;
   const rows: YearRow[] = [];
-  const P = est.econ.quarry ? PERMIT.quarry : PERMIT.mine;
+  const P = est.econ.quarry ? PERMIT.quarry : est.econ.uranium ? PERMIT.uranium : PERMIT.mine;
   const v = est.econ.quarry?.village;
   const nearV = (b: number) => {
     if (!v) return false;
@@ -258,8 +349,10 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     const t = est.tonnes[b];
     if (oreSet.has(b)) {
       const p = path ? path.map((s) => s[Math.min(year - permitYears, MAX_YEARS)]) : undefined;
-      rev += t * blockRevenue(est, b, source.grade, plan, p) * risk.recovery;
-      cost += t * blockCost(est, b, plan.method) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
+      const enhanced = canEnhance(est, b, plan);
+      const recovery = Math.min(1, risk.recovery * (enhanced ? 1.03 : 1));
+      rev += t * blockRevenue(est, b, source.grade, plan, p) * recovery;
+      cost += t * productionBlockCost(est, b, plan, enhanced) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
       oreT += t; totalOre += t;
     } else {
       cost += t * meth(est, plan.method).mine * est.econ.envOpex * risk.opexMult;
@@ -296,6 +389,12 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
 /** Prévision sur le modèle estimé, cours constants, aléas nominaux. */
 export function forecast(est: BlockModel, plan: Plan): Outcome {
   return simulate(est, est, plan, design(est, plan), undefined, nominalRisk(plan.method));
+}
+
+/** Sensibilité des flux à un autre niveau de cours, avec les mêmes blocs et le même plan. */
+export function forecastAtPrices(est: BlockModel, plan: Plan, factor: number): Outcome {
+  const path = COMMODITIES.map(() => Array<number>(MAX_YEARS + 1).fill(factor));
+  return simulate(est, est, plan, design(est, plan), path, nominalRisk(plan.method));
 }
 
 /** Scénario prudent : dilution x1,5, récupération -3 points, coûts +10 %, capex +25 %, cours constants. */
