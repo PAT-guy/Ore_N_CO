@@ -81,7 +81,7 @@ export function starterQuarry(): SiteLayout {
 export function quarryShipping(
   layout: SiteLayout, profile: (link: Link) => { slope: number; rotations: number } | undefined,
   trucks: Record<number, number> | undefined, maintenanceDue: boolean,
-  diagnostics?: Map<number, string>,
+  diagnostics?: Map<number, string>, selectedRoutes?: Map<number, Link>,
 ) {
   const shipping = new Map<number, number>();
   const ids = new Map(layout.facilities.map(f => [f.id, f]));
@@ -94,6 +94,7 @@ export function quarryShipping(
     if (!route) continue;
     routes.set(depot.id, Math.min(routes.get(depot.id) ?? Infinity, route.slope));
     const capacity = maintenanceDue ? 0 : roadTonnes(route) * (trucks?.[depot.id] ?? 1);
+    if (capacity > (shipping.get(depot.id) ?? 0)) selectedRoutes?.set(depot.id, link);
     shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
   }
   if (diagnostics) for (const depot of layout.facilities) {

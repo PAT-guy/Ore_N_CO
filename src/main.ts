@@ -2643,6 +2643,7 @@ $('openOperations3d').onclick = async () => {
       model, sequence: project.sequence, ore: new Set(project.ore),
       marketFactor: marketNow()[0], pricePerGrade: model.econ.rev[0] * COMMODITIES[0].factor,
       gravelPricePerGrade: model.econ.rev[1] * COMMODITIES[1].factor,
+      sectorSetback: quarryCompany?.active === 1 ? readPitGeometry(plan.pitGeometry).levelsPerSetback : undefined,
     } : undefined;
     operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null);
     updateOperationsProgress();

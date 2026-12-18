@@ -283,6 +283,10 @@ function pitShell(est: BlockModel, ore: number[], levelsPerSetback: number): Uin
   return shell;
 }
 
+export function pitSectorSequence(model: BlockModel, target: number, levelsPerSetback: number) {
+  return pitSequence(pitShell(model, [target], levelsPerSetback));
+}
+
 function pitSequence(shell: Uint8Array): number[] {
   const seq: number[] = [];
   for (let k = NBZ - 1; k >= 0; k--)

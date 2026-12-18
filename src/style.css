@@ -459,3 +459,11 @@ body.lvl-decouverte .adv { display: none !important; }
 [data-network-color="road"]::before { background: #e4bc83; }
 [data-network-color="belt"]::before { background: #313e47; }
 [data-network-color="pipe"]::before { background: #32b5c6; }
+
+#operationsEditor [data-objective] { font-weight: 600; color: #ffce91; }
+#operationsEditor [data-sectors] { margin-top: .8rem; }
+#operationsEditor [data-sector-options] p, #operationsEditor [data-inspection]:not([hidden]),
+#operationsEditor [data-diagnostic]:not([hidden]), #operationsEditor [data-post-diagnostic]:not([hidden]) {
+  border-inline-start: 2px solid #947747; padding: .25rem .55rem;
+}
+#operationsEditor [data-sector-options] button { margin-block: .2rem; }

@@ -1,7 +1,7 @@
 import { estimateModel } from './blocks';
 import { bulkSample, drillHole } from './drill';
 import { generateWorld } from './geology/engine';
-import { design, marketIndex } from './mine';
+import { design, marketIndex, readPitGeometry } from './mine';
 import { simulateQuarryCircuit } from './quarry-circuit';
 import { quarryShipping, recordOperatingTicket, SERVICE_INTERVAL, type QuarryCompany, type QuarrySiteSave } from './quarry-operations';
 import { readQuarryShift, type QuarryShiftPlan } from './quarry-shift';
@@ -32,6 +32,7 @@ function prepareSite(index: number, save: QuarrySiteSave) {
     pricePerGrade: model.econ.rev[0] * world.province.commodities[0].factor,
     gravelPricePerGrade: model.econ.rev[1] * world.province.commodities[1].factor,
     marketFactor: 1,
+    sectorSetback: index === 1 ? readPitGeometry(save.plan.pitGeometry).levelsPerSetback : undefined,
   };
   return { index, layout, plan, profile, state: readQuarryShift(save.quarryShift, layout), save, ran: 0 };
 }
@@ -69,6 +70,7 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       const dispatchIssue = [...issues].find(([id]) => (state.stocks[id] ?? 0) > 0 && result.compatible.get(id) !== false);
       const blocked = result.costs > cash + 1e-6 ? 'Trésorerie insuffisante'
         : result.processed || result.shipped || result.waste ? undefined
+        : result.sectorPending ? 'Prochain secteur à choisir dans le chantier'
         : result.waterBlocked ? 'Alimentation du lavage à raccorder'
         : maintenanceDue ? 'Flotte à entretenir'
         : dispatchIssue ? `Dépôt ${dispatchIssue[0]} · ${dispatchIssue[1]}`

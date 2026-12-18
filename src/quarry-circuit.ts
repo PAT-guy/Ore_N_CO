@@ -1,7 +1,7 @@
 import { TRUCK_SHIFT_COST } from './quarry-operations';
 import { contractAccepts, GRANULATE_CONTRACTS } from './granulate-contracts';
 import { granulateFlow } from './granulate-flow';
-import { depotCapacity, ROCK_PER_SHIFT, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
+import { depotCapacity, ROCK_PER_SHIFT, quarrySector, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { FACILITIES, type SiteLayout } from './site-layout';
 
 const HOURS = 8;
@@ -95,7 +95,11 @@ export function simulateQuarryCircuit(
   const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
     .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
   const wasteLimit = operating ? Math.max(0, Math.floor(wasteCapacity - spoil - wasteFromCircuit)) : Infinity;
-  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, plan, operating && state.outsourceSpoil ? Infinity : wasteLimit);
+  const manualSectors = operating && plan.sectorSetback && state.dispatched > 1e-6;
+  const sector = manualSectors && state.sectorTarget !== undefined ? quarrySector(state, plan, state.sectorTarget) : undefined;
+  const sectorPending = Boolean(manualSectors && !sector);
+  const extraction = manualSectors ? { ...plan, sequence: sector?.sequence ?? [] } : plan;
+  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, extraction, operating && state.outsourceSpoil ? Infinity : wasteLimit);
   const exportedSpoil = operating && state.outsourceSpoil ? Math.max(0, waste - wasteLimit) : 0;
   const flow = granulateFlow(layout, oreTonnes / HOURS);
   const stocks = { ...state.stocks }, stockValue = { ...state.stockValue }, fractions = { ...state.fractions };
@@ -132,5 +136,5 @@ export function simulateQuarryCircuit(
     ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste - exportedSpoil : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit, exportedSpoil, spoilExportCost, wasteMiningCost };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit, exportedSpoil, spoilExportCost, wasteMiningCost, sectorPending };
 }

@@ -1,6 +1,8 @@
+import { pitSectorSequence } from './mine';
+import { CELL_M } from './geology/engine';
 import { SERVICE_INTERVAL, TRUCK_MAX } from './quarry-operations';
 import { GRANULATE_CONTRACTS, contractComplete, isContractId, type ContractProgress, type GranulateContractId } from './granulate-contracts';
-import { NBX, NBY, NBZ, type BlockModel } from './blocks';
+import { BX, BY, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import { readSiteProduction, simulateSiteShift, STOCK_CAPACITY, type ProductionLine, type SiteProduction } from './site-production';
 import type { FacilityKind, FacilitySize, SiteLayout } from './site-layout';
 
@@ -18,6 +20,7 @@ export interface QuarryShiftState extends SiteProduction {
   trucks?: Record<number, number>;
   spoil?: number;
   outsourceSpoil?: boolean;
+  sectorTarget?: number;
   restored?: number[];
   revenue: number;
   costs: number;
@@ -30,6 +33,7 @@ export interface QuarryShiftPlan {
   marketFactor: number;
   pricePerGrade: number;
   gravelPricePerGrade?: number;
+  sectorSetback?: number;
 }
 
 export function readQuarryShift(saved: QuarryShiftState | undefined, layout: SiteLayout): QuarryShiftState {
@@ -87,6 +91,7 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
       spoilExportCost: valid(ticket.spoilExportCost) ? ticket.spoilExportCost : undefined,
       wasteMiningCost: valid(ticket.wasteMiningCost) ? ticket.wasteMiningCost : undefined } : undefined;
   return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0, outsourceSpoil: saved?.outsourceSpoil === true,
+    sectorTarget: valid(saved?.sectorTarget) && Number.isInteger(saved.sectorTarget) && saved.sectorTarget < NBX * NBY * NBZ ? saved.sectorTarget : undefined,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };
 }
@@ -96,6 +101,47 @@ export function depotCapacity(kind: FacilityKind, size: FacilitySize) {
   if (kind === 'silos') return [200, 500, 1000][size];
   if (kind === 'waste') return [1000, 2500, 5000][size];
   return 0;
+}
+
+export function quarrySector(state: QuarryShiftState, plan: QuarryShiftPlan, target: number) {
+  const column = target % (NBX * NBY);
+  if (!plan.sectorSetback || !plan.ore.has(target) || state.restored?.includes(column)
+    || (state.removed[target] ?? 0) >= Math.floor(plan.model.tonnes[target])) return;
+  const sequence = pitSectorSequence(plan.model, target, plan.sectorSetback);
+  const approved = new Set(plan.sequence);
+  if (sequence.some(block => !approved.has(block) || state.restored?.includes(block % (NBX * NBY)))) return;
+  let waste = 0;
+  let ore = 0;
+  for (const block of sequence) {
+    const remaining = Math.max(0, Math.floor(plan.model.tonnes[block]) - (state.removed[block] ?? 0));
+    if (plan.ore.has(block)) ore += remaining;
+    else if (!ore) waste += remaining;
+  }
+  return { target, sequence, waste, ore, depth: plan.model.depthM[target],
+    x: (column % NBX + .5) * BX * CELL_M, z: (Math.floor(column / NBX) + .5) * BY * CELL_M };
+}
+
+export function quarrySectorOptions(state: QuarryShiftState, plan: QuarryShiftPlan) {
+  const selected = state.sectorTarget === undefined ? undefined : quarrySector(state, plan, state.sectorTarget);
+  const candidates = [...plan.ore]
+    .filter(b => (state.removed[b] ?? 0) < Math.floor(plan.model.tonnes[b]))
+    .sort((a, b) => plan.model.depthM[a] - plan.model.depthM[b]);
+  const columns = new Set<number>();
+  const options = [];
+  if (selected) {
+    options.push(selected);
+    columns.add(selected.target % (NBX * NBY));
+  }
+  for (const block of candidates) {
+    const column = block % (NBX * NBY);
+    if (columns.has(column)) continue;
+    const sector = quarrySector(state, plan, block);
+    if (!sector) continue;
+    columns.add(column);
+    options.push(sector);
+    if (options.length >= 5) break;
+  }
+  return options.sort((a, b) => a.waste - b.waste);
 }
 
 export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: QuarryShiftPlan, wasteLimit = Infinity) {

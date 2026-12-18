@@ -17,6 +17,7 @@ const layout: SiteLayout = {
   ] },
 };
 const model = {
+  depthM: [0, 0],
   tonnes: [2400, 1000], grade: [[0, .5]],
   econ: { quarry: { mine: 2.5, proc: 3.5, transport: 1 }, envOpex: 1 },
 } as unknown as BlockModel;
@@ -47,6 +48,19 @@ it('valorise le gravier naturel sans cumuler les deux débouchés', () => {
   const result = simulateQuarryCircuit(excavated, layout, aggregatePlan, new Map([[4, 800], [5, 800]]));
   expect(result.shipped).toBeCloseTo(800);
   expect(result.revenue).toBeCloseTo(800 * 16);
+});
+
+it('attend un secteur après la première vente sur un chantier phasé', () => {
+  const clean = readQuarryShift(undefined, layout);
+  const started = { ...clean, dispatched: 320 };
+  const result = simulateQuarryCircuit(started, layout, { ...plan, sectorSetback: 2 }, new Map(), true);
+  expect(result).toMatchObject({ sectorPending: true, waste: 0, processed: 0, costs: 0 });
+  expect(result.next.removed).toEqual(started.removed);
+  const controlled = simulateQuarryCircuit({ ...started, sectorTarget: 1 }, layout,
+    { ...plan, sectorSetback: 2 }, new Map([[4, 800], [5, 800]]), true);
+  expect(controlled).toMatchObject({ sectorPending: false, waste: 0, processed: 800, shipped: 800 });
+  expect(controlled.next.removed).toEqual({ 1: 800 });
+  expect(readQuarryShift(controlled.next, layout).sectorTarget).toBe(1);
 });
 
 it('bloque l’alimentation avant extraction quand une sortie utile reste libre', () => {

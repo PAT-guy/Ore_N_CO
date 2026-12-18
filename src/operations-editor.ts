@@ -2,8 +2,9 @@ import { equipmentPrice, MOVE_RATE, networkCost, quarryShipping, recordOperating
 import { getLevel } from './level';
 import { GRANULATE_CONTRACTS, contractComplete, isContractId } from './granulate-contracts';
 import { simulateQuarryCircuit, SPOIL_EXPORT_RATE } from './quarry-circuit';
+import { granulateFlow } from './granulate-flow';
 import { mountGranulateEditor } from './granulate-editor';
-import { depotCapacity, nextRestorableColumn, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
+import { depotCapacity, nextRestorableColumn, quarrySectorOptions, ROCK_PER_SHIFT, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
@@ -18,11 +19,19 @@ export function mountSiteEditor(
   let quarry = initialQuarry;
   let mode = '';
   let draft: Link | undefined;
+  let activeRoads: ReadonlySet<Link> | undefined;
+  let tutorialTriedCircuit = false;
+  let tutorialHintShown = false;
+  let inspected = 0;
+  let lastDiagnosis: { text: string; facility?: number } | undefined;
   host.innerHTML = `
     <section data-operating hidden>
       <p data-wallet></p>
       <details><summary>Bilan du chantier</summary><p data-ledger></p></details>
+      <p data-objective></p>
       <p data-lesson aria-live="polite"></p><button data-lesson-next type="button" class="primary" hidden></button>
+      <button data-lesson-hint type="button" hidden>Donner un indice</button>
+      <section data-sectors hidden><h3>Prochain secteur à exploiter</h3><div data-sector-options></div></section>
     </section>
     <div class="row">
       <label>Équipement <select data-field="kind"></select></label>
@@ -45,6 +54,7 @@ export function mountSiteEditor(
       <button data-action="unlink">Retirer la liaison</button>
     </div>
     <p data-facility-role></p>
+    <p data-inspection hidden aria-live="polite"></p>
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
     <div data-route-comparison hidden></div>
@@ -61,10 +71,12 @@ export function mountSiteEditor(
         <span data-contract-progress></span>
       </div>
       <p data-estimate></p>
+      <p data-diagnostic role="status" hidden></p>
       <div data-stock-fractions></div>
       <div data-environment hidden><p data-spoil></p><label><input data-spoil-export type="checkbox"> Sous-traiter l’évacuation du surplus · ${SPOIL_EXPORT_RATE} €/t</label> <button data-restore type="button">Réaménager un secteur épuisé</button> <button data-service type="button" hidden>Entretenir la flotte</button></div>
       <p data-balance></p>
       <p data-result role="status"></p>
+      <p data-post-diagnostic hidden></p>
     </details>`;
   const field = (name: string) => host.querySelector<HTMLSelectElement>(`[data-field="${name}"]`)!;
   const message = (value: string) => { host.querySelector('p[role=status]')!.textContent = value; };
@@ -145,6 +157,8 @@ export function mountSiteEditor(
     onChange(layout, production, quarry);
     renderProduction();
   };
+  const hint = host.querySelector<HTMLButtonElement>('[data-lesson-hint]')!;
+  hint.onclick = () => { tutorialHintShown = true; renderOperating(); };
   function renderOperating() {
     operatingPanel.hidden = !operating;
     if (!operating) return;
@@ -158,7 +172,14 @@ export function mountSiteEditor(
       + (ticket.waste ? ` · Découverture ${formatT(ticket.waste)}${ticket.wasteMiningCost === undefined ? '' : ` pour ${eur(ticket.wasteMiningCost)}`}` : '')
       + (ticket.exportedSpoil && ticket.spoilExportCost !== undefined
         ? ` · Évacuées ${formatT(ticket.exportedSpoil)} pour ${eur(ticket.spoilExportCost)}` : '');
-    lessonNext.hidden = true;
+    lessonNext.hidden = hint.hidden = true;
+    const goal = host.querySelector<HTMLElement>('[data-objective]')!;
+    goal.textContent = operating.tutorial ? 'Objectif · honorer les commandes de sable et de gravillon.'
+      : quarryPlan?.sectorSetback ? (quarry.dispatched > 1e-6
+        ? 'Objectif · ouvrir le prochain secteur et limiter la dépense de découverture.'
+        : 'Objectif · atteindre le premier brut et expédier un lot aux Gravières.')
+      : quarry.dispatched > 1e-6 ? 'Objectif atteint · premier lot expédié.'
+        : 'Objectif · trouver une piste praticable et expédier un premier lot.';
     const set = (text: string, label?: string, action?: () => void) => {
       lesson.textContent = text;
       lessonNext.hidden = !action;
@@ -220,22 +241,104 @@ export function mountSiteEditor(
       else set('Première commande · lis le tonnage prévu puis joue un poste. Pour tester un autre trajet, utilise Modifier la piste au stock 5 et compare la capacité avec la livraison prévue.', 'Voir la livraison', () => prepareOrder('sand'));
     } else if ((quarry.contractProgress?.gravel ?? 0) < 450 - 1e-6) {
       const setting = layout.process?.apertures[3] ?? 4;
-      if (setting !== 8) set('Deuxième commande · le client demande du 4/8. Dans le circuit, sélectionne Broyeur 3 et règle sa sortie à 8 mm. Le crible de 4 mm enverra son refus au stock 7.', 'Ouvrir le circuit', () => {
-        circuit.open = true;
-        const machine = host.querySelector<HTMLSelectElement>('[data-flow="from"]')!;
-        machine.value = '3';
-        machine.dispatchEvent(new Event('change'));
-        machine.scrollIntoView({ block: 'center' });
-        machine.focus({ preventScroll: true });
-      });
+      if (setting !== 8) {
+        const flow = granulateFlow(layout, 100);
+        const fractionAt = (id: number) => {
+          const material = flow.sinks.get(id);
+          return material?.tonnes ? `${formatT(material.tonnes)}/h, de ${material.min.toLocaleString('fr-FR')} à ${material.max.toLocaleString('fr-FR')} mm`
+            : 'aucune fraction';
+        };
+        hint.hidden = !tutorialTriedCircuit || tutorialHintShown;
+        const clue = tutorialHintShown ? ' Indice : règle la sortie du broyeur à 8 mm. Le refus du crible de 4 mm ira au stock 7.' : '';
+        set(`Deuxième commande · le client demande 450 t de 4/8. À 100 t/h, le circuit actuel donne au stock 5 ${fractionAt(5)} et au stock 7 ${fractionAt(7)}. Quel réglage permettrait de produire du gravillon ?${clue}`, 'Ouvrir le circuit', () => {
+          tutorialTriedCircuit = true;
+          circuit.open = true;
+          const machine = host.querySelector<HTMLSelectElement>('[data-flow="from"]')!;
+          machine.value = '3';
+          machine.dispatchEvent(new Event('change'));
+          machine.scrollIntoView({ block: 'center' });
+          machine.focus({ preventScroll: true });
+          renderOperating();
+        });
+      }
       else if (!layout.process?.feed) set('Le broyeur est réglé. Démarre l’alimentation et vérifie que les deux fractions suivent les bonnes sorties.', 'Alimenter à 100 t/h', () => {
         if (layout.process) save({ ...layout, process: { ...layout.process, feed: 100 } });
       });
       else set('Deuxième commande · vérifie le stock 7 et joue des postes jusqu’à expédier les 450 t de 4/8.', 'Préparer la livraison 4/8', () => prepareOrder('gravel'));
     } else set('Les deux commandes sont livrées. Retourne dans Exploiter pour acheter une concession ou simuler un mois. Tu pourras revenir à la carrière de départ depuis la liste des sites.');
   }
+  const sectorPanel = host.querySelector<HTMLElement>('[data-sectors]')!;
+  const sectorOptions = host.querySelector<HTMLElement>('[data-sector-options]')!;
+  function renderSectors() {
+    sectorPanel.hidden = !operating || !quarryPlan?.sectorSetback || !(quarry.dispatched > 1e-6);
+    if (sectorPanel.hidden || !quarryPlan) return;
+    const options = quarrySectorOptions(quarry, quarryPlan);
+    const selected = options.find(option => option.target === quarry.sectorTarget);
+    view.markSector(selected);
+    if (!options.length) {
+      sectorOptions.textContent = 'Aucun autre secteur exploitable dans le plan actuel.';
+      return;
+    }
+    const mineRate = quarryPlan.model.econ.quarry!.mine * quarryPlan.model.econ.envOpex;
+    const freeSpoil = Math.max(0, layout.facilities
+      .filter(f => f.kind === 'waste')
+      .reduce((sum, f) => sum + depotCapacity(f.kind, f.size) - (quarry.stocks[f.id] ?? 0), 0) - (quarry.spoil ?? 0));
+    sectorOptions.replaceChildren(...options.map(option => {
+      const row = document.createElement('p');
+      const overflow = Math.max(0, option.waste - freeSpoil);
+      const cost = option.waste * mineRate + (quarry.outsourceSpoil ? overflow * SPOIL_EXPORT_RATE : 0);
+      row.textContent = `E ${option.x} m · N ${option.z} m · ${formatT(option.ore)} de brut · ${formatT(option.waste)} à décaper · ${eur(cost)} estimés · Premier brut au poste ${1 + Math.floor(option.waste / ROCK_PER_SHIFT)} au plus tôt`
+        + (!quarry.outsourceSpoil && overflow > 0 ? ` · Capacité de dépôt manquante ${formatT(overflow)}` : '');
+      const show = document.createElement('button');
+      show.type = 'button';
+      show.textContent = 'Voir sur la fosse';
+      show.onclick = () => { view.markSector(option, true); view.canvas.scrollIntoView({ block: 'center' }); };
+      const choose = document.createElement('button');
+      choose.type = 'button';
+      choose.textContent = option === selected ? 'Secteur en cours' : 'Exploiter ce secteur';
+      choose.disabled = readonly || option === selected;
+      choose.onclick = () => {
+        quarry = { ...quarry, sectorTarget: option.target };
+        onChange(layout, production, quarry);
+        renderProduction();
+        view.markSector(option, true);
+      };
+      row.append(' ', show, ' ', choose);
+      return row;
+    }));
+  }
+  const inspection = host.querySelector<HTMLElement>('[data-inspection]')!;
+  function inspectFacility(id: number, center = false) {
+    inspected = id;
+    field('from').value = String(id);
+    render();
+    const facility = layout.facilities.find(f => f.id === id);
+    if (center && facility) { view.inspect(facility); view.canvas.scrollIntoView({ block: 'center' }); }
+  }
+  function showDiagnostic(element: HTMLElement, entry: { text: string; facility?: number }) {
+    element.textContent = entry.text;
+    const id = entry.facility;
+    if (id === undefined) return;
+    const facility = layout.facilities.find(f => f.id === id);
+    if (!facility) return;
+    const jump = document.createElement('button');
+    jump.type = 'button';
+    jump.textContent = depotCapacity(facility.kind, facility.size) ? 'Voir le stock et sa piste' : `Voir ${FACILITIES[facility.kind].name.toLowerCase()}`;
+    jump.onclick = () => inspectFacility(id, true);
+    element.append(' ', jump);
+  }
   function renderProduction() {
     renderOperating();
+    renderSectors();
+    const diagnostic = host.querySelector<HTMLElement>('[data-diagnostic]')!;
+    diagnostic.hidden = true;
+    diagnostic.replaceChildren();
+    const inspect = layout.facilities.find(f => f.id === inspected);
+    inspection.hidden = !inspect;
+    if (inspect) inspection.textContent = `${FACILITIES[inspect.kind].name} ${inspect.id} · ${FACILITIES[inspect.kind].role}`;
+    const postDiagnostic = host.querySelector<HTMLElement>('[data-post-diagnostic]')!;
+    postDiagnostic.hidden = !lastDiagnosis;
+    if (lastDiagnosis) showDiagnostic(postDiagnostic, lastDiagnosis);
     const routeImpact = host.querySelector<HTMLElement>('[data-route-impact]')!;
     routeImpact.hidden = true;
     outsourceSpoil.checked = quarry.outsourceSpoil === true;
@@ -272,10 +375,37 @@ export function mountSiteEditor(
       const contract = activeId ? GRANULATE_CONTRACTS[activeId] : undefined;
       const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
       const transportIssues = new Map<number, string>();
+      const dispatchRoads = new Map<number, Link>();
       const shipping = quarryShipping(layout, link => view.linkProfile(layout, link),
-        operating ? quarry.trucks : undefined, maintenanceDue, transportIssues);
+        operating ? quarry.trucks : undefined, maintenanceDue, transportIssues, dispatchRoads);
       const reference = operating ? { ...circuitPlan, marketFactor: operating.marketFactor() } : circuitPlan;
       const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating));
+
+      if (inspect) {
+        const inputs = result.flow.inputs.get(inspect.id) ?? 0;
+        const outputs = [...result.flow.edges].reduce((sum, [port, quantity]) =>
+          port.startsWith(inspect.id + '/') ? sum + quantity : sum, 0);
+        const limit = transportIssues.get(inspect.id);
+        const stock = quarry.stocks[inspect.id];
+        inspection.textContent = `${FACILITIES[inspect.kind].name} ${inspect.id} · Entrée prévue ${formatT(inputs)}/h · ${depotCapacity(inspect.kind, inspect.size)
+          ? `Stock ${formatT(stock ?? 0)} · Expédition ${formatT(result.deliveries.get(inspect.id) ?? 0)}`
+          : `Sortie vers le circuit ${formatT(outputs)}/h`}${limit ? ' · ' + limit : ''}`;
+      }
+      const growing = depots.find(f => f.kind !== 'waste'
+        && (result.next.stocks[f.id] ?? 0) > (quarry.stocks[f.id] ?? 0) + .01);
+      const trouble = depots.find(f => transportIssues.has(f.id) && ((quarry.stocks[f.id] ?? 0) > 0 || f === growing));
+      const issue = trouble ?? growing;
+      const limitedMachine = layout.facilities.find(f => (result.inputRestriction ?? result.inputBlocker)
+        ?.includes(`${FACILITIES[f.kind].name} ${f.id}`));
+      const diagnosis = result.sectorPending ? 'Choisis le prochain secteur pour reprendre l’extraction.'
+        : trouble ? `Stock ${trouble.id} · ${transportIssues.get(trouble.id)}`
+        : growing ? `Le stock ${growing.id} se remplit : il reçoit plus de tonnes qu’il n’en expédie sur ce poste.`
+        : result.inputRestriction ?? result.inputBlocker;
+      const diagnosisTarget = result.sectorPending ? undefined : issue?.id ?? limitedMachine?.id;
+      if (diagnosis) {
+        diagnostic.hidden = false;
+        showDiagnostic(diagnostic, { text: diagnosis, facility: diagnosisTarget });
+      }
       if (draft?.kind === 'road') {
         const proposed = withLink(draft);
         const proposedShipping = quarryShipping(proposed, link => view.linkProfile(proposed, link),
@@ -333,13 +463,13 @@ export function mountSiteEditor(
         const focusDepot = document.createElement('button');
         focusDepot.type = 'button';
         focusDepot.textContent = 'Localiser';
-        focusDepot.onclick = () => { view.inspect(depot); view.canvas.scrollIntoView({ block: 'center' }); };
+        focusDepot.onclick = () => inspectFacility(id, true);
         card.append(' ', focusDepot);
         if (!readonly && depot.kind !== 'waste') {
           const bascules = layout.facilities.filter(f => f.kind === 'scale');
           const routes = layout.links.filter(link => link.kind === 'road' && [link.from, link.to].includes(id)
             && bascules.some(scale => [link.from, link.to].includes(scale.id)));
-          const existing = routes.map(link => ({ link, slope: view.linkProfile(layout, link)?.slope ?? Infinity }))
+          const existing = dispatchRoads.get(id) ?? routes.map(link => ({ link, slope: view.linkProfile(layout, link)?.slope ?? Infinity }))
             .sort((a, b) => a.slope - b.slope)[0]?.link;
           const destination = existing ? (existing.from === id ? existing.to : existing.from)
             : [...bascules].sort((a, b) => Math.hypot(a.x - depot.x, a.z - depot.z)
@@ -395,9 +525,13 @@ export function mountSiteEditor(
         if (run.disabled) return;
         if (operating) operating.settle(result.revenue, result.costs);
         quarry = recordOperatingTicket(result, expert);
+        activeRoads = new Set([...dispatchRoads].filter(([id]) => (result.deliveries.get(id) ?? 0) > 0).map(([, link]) => link));
+        const summary = diagnosis ?? (result.shipped > 0 ? `${formatT(result.shipped)} expédiées. Vérifie le coût par tonne du prochain poste avant de poursuivre.`
+          : result.waste > 0 ? `${formatT(result.waste)} décapées. Le front avance vers le brut.` : '');
+        lastDiagnosis = summary ? { text: 'Dernier poste · ' + summary, facility: diagnosisTarget } : undefined;
         onChange(layout, production, quarry);
         host.querySelector('[data-result]')!.textContent = `Poste ${quarry.shifts} · ${movement} · ${finance}`;
-        renderProduction();
+        render();
       };
       return;
     }
@@ -468,7 +602,7 @@ export function mountSiteEditor(
       button.disabled = readonly || (action !== 'place' && !selected)
         || ((action === 'link' || action === 'unlink' || action === 'route') && (!field('to').value || field('to').value === field('from').value));
     }
-    view.renderLayout(draft ? withLink(draft) : layout, selected, draft);
+    view.renderLayout(draft ? withLink(draft) : layout, selected, draft, quarry.stocks, activeRoads);
     showProfile(draft ?? existing);
     renderProduction();
     renderGranulate(layout);
@@ -482,7 +616,7 @@ export function mountSiteEditor(
   for (const button of buttons) button.onclick = () => {
     if (button.dataset.action === 'inspect') {
       const installation = layout.facilities.find(f => f.id === Number(field('from').value));
-      if (installation) view.inspect(installation);
+      if (installation) inspectFacility(installation.id, true);
       return;
     }
     mode = '';
@@ -559,8 +693,13 @@ export function mountSiteEditor(
   let start: { x: number; y: number } | undefined;
   const down = (e: PointerEvent) => { start = e.button === 0 ? { x: e.clientX, y: e.clientY } : undefined; };
   const up = (e: PointerEvent) => {
-    if ((!mode && !draft) || !start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
+    if (!start || Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) return;
     start = undefined;
+    if (!mode && !draft) {
+      const id = view.facilityAt(e);
+      if (id !== undefined) inspectFacility(id);
+      return;
+    }
     if (mode === 'place' && layout.facilities.length >= 100) return message('Le plan a atteint sa limite de 100 installations.');
     const point = view.groundPoint(e);
     if (!point) return message('Choisis un point à l’intérieur de la concession.');

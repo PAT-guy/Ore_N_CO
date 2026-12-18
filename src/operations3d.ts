@@ -135,6 +135,13 @@ export function showOperations3d(
   scene.add(traces);
   const layoutGroup = new THREE.Group();
   const flowGroup = new THREE.Group();
+  const equipment = new Map<number, THREE.Group>();
+  const sectorMarker = new THREE.Mesh(new THREE.RingGeometry(16, 20, 32),
+    new THREE.MeshBasicMaterial({ color: '#ffc34c', side: THREE.DoubleSide, depthTest: false }));
+  sectorMarker.rotation.x = -Math.PI / 2;
+  sectorMarker.visible = false;
+  sectorMarker.renderOrder = 4;
+  scene.add(sectorMarker);
   const networks = { road: new THREE.Group(), belt: new THREE.Group(), pipe: new THREE.Group() };
   scene.add(layoutGroup);
   const disposeLayout = () => {
@@ -147,9 +154,10 @@ export function showOperations3d(
     flowGroup.clear();
     Object.values(networks).forEach(group => group.clear());
     layoutGroup.clear();
+    equipment.clear();
   };
   const draw = () => renderer.render(scene, camera);
-  function renderLayout(layout: SiteLayout, selected: number, draft?: Link) {
+  function renderLayout(layout: SiteLayout, selected: number, draft?: Link, stocks?: Readonly<Record<number, number>>, activeRoads?: ReadonlySet<Link>) {
     disposeLayout();
     const material = (color: string) => new THREE.MeshStandardMaterial({ color });
     for (const f of layout.facilities) {
@@ -157,6 +165,13 @@ export function showOperations3d(
       group.position.set(f.x, height(f.x, f.z), f.z);
       group.scale.setScalar(SIZES[f.size]);
       layoutGroup.add(group);
+      equipment.set(f.id, group);
+      const tonnes = stocks?.[f.id] ?? 0;
+      if (tonnes > 0 && f.kind === 'stock') {
+        const pile = new THREE.Mesh(new THREE.ConeGeometry(8, Math.min(20, 3 + Math.sqrt(tonnes) / 2), 7), material('#ba8f55'));
+        pile.position.set(6, 8, 3);
+        group.add(pile);
+      }
     }
     layoutGroup.add(...Object.values(networks));
     for (const link of layout.links) {
@@ -167,8 +182,10 @@ export function showOperations3d(
       const points = profile.map(({ x, y, z }) => new THREE.Vector3(x, y + (link.kind === 'belt' ? 8 : 3), z));
       const path = new THREE.CurvePath<THREE.Vector3>();
       for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
+      const connected = link.from === selected || link.to === selected;
+      const active = activeRoads?.has(link);
       (link === draft ? layoutGroup : networks[link.kind]).add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
-        material(link === draft ? '#ffb841' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+        material(link === draft || connected ? '#ffb841' : active ? '#74d4ac' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
     }
     layoutGroup.add(flowGroup);
     const outletColors = { product: '#f0d26c', passing: '#75d9bb', oversize: '#d098ef' };
@@ -181,7 +198,7 @@ export function showOperations3d(
       const path = new THREE.CurvePath<THREE.Vector3>();
       const nodes = points.map(({ x, y, z }) => new THREE.Vector3(x, y + 14, z));
       for (let i = 1; i < nodes.length; i++) path.add(new THREE.LineCurve3(nodes[i - 1], nodes[i]));
-      const color = outletColors[link.outlet];
+      const color = link.from === selected || link.to === selected ? '#ffb841' : outletColors[link.outlet];
       flowGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, nodes.length * 2, 1.5, 5), material(color)));
       const marker = new THREE.Mesh(new THREE.ConeGeometry(3.3, 10, 5), material(color));
       marker.position.copy(path.getPointAt(.72));
@@ -231,6 +248,13 @@ export function showOperations3d(
   observer.observe(host);
   focus(false);
   resize();
+  function pointerRay(event: PointerEvent) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
+      1 - (event.clientY - rect.top) / rect.height * 2), camera);
+    return ray;
+  }
   return {
     canvas: renderer.domElement,
     inspect(facility: Facility) {
@@ -241,6 +265,25 @@ export function showOperations3d(
       draw();
     },
     renderLayout,
+    facilityAt(event: PointerEvent) {
+      const hit = pointerRay(event).intersectObjects([...equipment.values()], true)[0];
+      if (!hit) return;
+      for (const [id, group] of equipment) if (group.children.includes(hit.object)) return id;
+    },
+    markSector(point?: { x: number; z: number }, center = false) {
+      sectorMarker.visible = Boolean(point);
+      if (point) {
+        const y = height(point.x, point.z);
+        sectorMarker.position.set(point.x, y + 3, point.z);
+        if (center) {
+          const direction = camera.position.clone().sub(controls.target).normalize();
+          controls.target.set(point.x, y, point.z);
+          camera.position.copy(controls.target).addScaledVector(direction, 230);
+          controls.update();
+        }
+      }
+      draw();
+    },
     linkProfile(layout: SiteLayout, link: Link) {
       const start = layout.facilities.find(f => f.id === link.from);
       const end = layout.facilities.find(f => f.id === link.to);
@@ -261,11 +304,7 @@ export function showOperations3d(
         block: bidx(Math.floor(i / BX), Math.floor(j / BY), Math.floor(k / BZ)) };
     },
     groundPoint(event: PointerEvent) {
-      const rect = renderer.domElement.getBoundingClientRect();
-      const ray = new THREE.Raycaster();
-      ray.setFromCamera(new THREE.Vector2((event.clientX - rect.left) / rect.width * 2 - 1,
-        1 - (event.clientY - rect.top) / rect.height * 2), camera);
-      return ray.intersectObject(ground)[0]?.point;
+      return pointerRay(event).intersectObject(ground)[0]?.point;
     },
     placementError(f: Facility, layout: SiteLayout) {
       const radius = FACILITIES[f.kind].radius * SIZES[f.size];
@@ -315,6 +354,7 @@ export function showOperations3d(
       disposeLayout();
       controls.dispose();
       ground.geometry.dispose(); ground.material.dispose();
+      sectorMarker.geometry.dispose(); sectorMarker.material.dispose();
       traceGeometry.dispose(); traces.material.dispose();
       collars.geometry.dispose(); collars.material.dispose(); collars.dispose();
       renderer.dispose();
