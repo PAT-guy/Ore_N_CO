@@ -287,7 +287,8 @@ export function mountSiteEditor(
       const row = document.createElement('p');
       const overflow = Math.max(0, option.waste - freeSpoil);
       const cost = option.waste * mineRate + (quarry.outsourceSpoil ? overflow * SPOIL_EXPORT_RATE : 0);
-      row.textContent = `E ${option.x} m · N ${option.z} m · ${formatT(option.ore)} de brut · ${formatT(option.waste)} à décaper · ${eur(cost)} estimés · Premier brut au poste ${1 + Math.floor(option.waste / ROCK_PER_SHIFT)} au plus tôt`
+      const opened = (quarry.removed[option.target] ?? 0) > 0 ? 'Front déjà ouvert · ' : '';
+      row.textContent = `${opened}E ${option.x} m · N ${option.z} m · ${formatT(option.ore)} de brut · ${formatT(option.waste)} à décaper · ${eur(cost)} estimés · Premier brut au poste ${1 + Math.floor(option.waste / ROCK_PER_SHIFT)} au plus tôt`
         + (!quarry.outsourceSpoil && overflow > 0 ? ` · Capacité de dépôt manquante ${formatT(overflow)}` : '');
       const show = document.createElement('button');
       show.type = 'button';

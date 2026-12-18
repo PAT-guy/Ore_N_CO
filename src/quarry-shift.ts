@@ -125,7 +125,8 @@ export function quarrySectorOptions(state: QuarryShiftState, plan: QuarryShiftPl
   const selected = state.sectorTarget === undefined ? undefined : quarrySector(state, plan, state.sectorTarget);
   const candidates = [...plan.ore]
     .filter(b => (state.removed[b] ?? 0) < Math.floor(plan.model.tonnes[b]))
-    .sort((a, b) => plan.model.depthM[a] - plan.model.depthM[b]);
+    .sort((a, b) => Number((state.removed[b] ?? 0) > 0) - Number((state.removed[a] ?? 0) > 0)
+      || plan.model.depthM[a] - plan.model.depthM[b]);
   const columns = new Set<number>();
   const options = [];
   if (selected) {
