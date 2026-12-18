@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
 import { bidx, CAT_INDICATED, estimateModel, trueModel } from '../src/blocks';
-import { design, forecast, forecastAtPrices, nominalRisk, simulate, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
+import { DEFAULT_PIT_GEOMETRY, design, forecast, forecastAtPrices, nominalRisk, simulate, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
 
 const w = generateWorld(1, undefined, 'mixte');
 const holes = [];
@@ -91,6 +91,26 @@ describe('phase production', () => {
     expect(standard.sequence).toEqual([overburden, surfaceOre, deepOre]);
     expect(phased.sequence).toEqual([surfaceOre, overburden, deepOre]);
     expect(phased.ore).toEqual(standard.ore);
+  });
+
+  it('applique le recul des gradins et refuse une fosse qui dépasse le périmètre', () => {
+    const model = structuredClone(est);
+    model.tonnes.fill(0);
+    model.cat.fill(0);
+    model.grade.forEach(g => g.fill(0));
+    const ore = bidx(10, 10, 10), offsetWaste = bidx(12, 10, 12);
+    model.tonnes[ore] = 50_000;
+    model.tonnes[offsetWaste] = 2_500;
+    model.depthM[ore] = 60;
+    model.cat[ore] = CAT_INDICATED;
+    model.grade[0][ore] = 1;
+    model.econ.rev[0] = 10_000;
+    const plan: Plan = { method: 'pit', cutoff: 0, capacity: .5 };
+    const geometry = { ...DEFAULT_PIT_GEOMETRY, levelsPerSetback: 1 };
+    expect(design(model, plan).sequence).toEqual([ore]);
+    expect(design(model, { ...plan, pitGeometry: geometry }).sequence).toEqual([offsetWaste, ore]);
+    expect(design(model, { ...plan, pitGeometry: { ...geometry, eastMax: 480 } }).sequence).toEqual([]);
+    expect(design(model, { ...plan, pitGeometry: { ...geometry, depth: 40 } }).sequence).toEqual([]);
   });
 
   it('montre le compromis de traitement et simule un choc de cours sur la même séquence', () => {

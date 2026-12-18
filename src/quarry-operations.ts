@@ -11,9 +11,11 @@ export interface QuarryCompany {
   monthlyReports?: { month: number; summary: string }[];
   sites: { name: string; save?: QuarrySiteSave }[];
 }
-export const QUARRY_CONCESSIONS: ReadonlyArray<{ name: string; seed: number; context: ContextId; price: number }> = [
-  { name: 'Concession des Gravières', seed: 11, context: 'plaine', price: 120_000 },
-  { name: 'Concession du Plateau', seed: 29, context: 'plateau', price: 240_000 },
+export const QUARRY_CONCESSIONS: ReadonlyArray<{ name: string; seed: number; context: ContextId; price: number; brief: string }> = [
+  { name: 'Concession des Gravières', seed: 11, context: 'plaine', price: 120_000,
+    brief: 'Ouvre un premier secteur peu profond, puis équilibre la découverture et la place disponible pour les stériles.' },
+  { name: 'Concession du Plateau', seed: 29, context: 'plateau', price: 240_000,
+    brief: 'Compare les pentes avant de placer le stock et la bascule. Un tracé trop raide peut bloquer les livraisons.' },
 ];
 export const RESTORE_COST = 2500;
 export const TRUCK_SHIFT_COST = 360;

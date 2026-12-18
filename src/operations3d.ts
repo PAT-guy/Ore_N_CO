@@ -1,7 +1,7 @@
 import { quarryTerrain } from './quarry-terrain';
 import { excavationProgress } from './excavation-progress';
 import { facilityModel } from './facility-models';
-import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout } from './site-layout';
+import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout, type NetworkKind } from './site-layout';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
@@ -135,6 +135,7 @@ export function showOperations3d(
   scene.add(traces);
   const layoutGroup = new THREE.Group();
   const flowGroup = new THREE.Group();
+  const networks = { road: new THREE.Group(), belt: new THREE.Group(), pipe: new THREE.Group() };
   scene.add(layoutGroup);
   const disposeLayout = () => {
     layoutGroup.traverse(object => {
@@ -144,6 +145,7 @@ export function showOperations3d(
       }
     });
     flowGroup.clear();
+    Object.values(networks).forEach(group => group.clear());
     layoutGroup.clear();
   };
   const draw = () => renderer.render(scene, camera);
@@ -156,6 +158,7 @@ export function showOperations3d(
       group.scale.setScalar(SIZES[f.size]);
       layoutGroup.add(group);
     }
+    layoutGroup.add(...Object.values(networks));
     for (const link of layout.links) {
       const start = layout.facilities.find(f => f.id === link.from)!;
       const end = layout.facilities.find(f => f.id === link.to)!;
@@ -164,7 +167,7 @@ export function showOperations3d(
       const points = profile.map(({ x, y, z }) => new THREE.Vector3(x, y + (link.kind === 'belt' ? 8 : 3), z));
       const path = new THREE.CurvePath<THREE.Vector3>();
       for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
-      layoutGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
+      (link === draft ? layoutGroup : networks[link.kind]).add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
         material(link === draft ? '#ffb841' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
     }
     layoutGroup.add(flowGroup);
@@ -300,6 +303,10 @@ export function showOperations3d(
         draw();
       }
       return excavated.size > 0;
+    },
+    filterNetwork(filter: NetworkKind | '') {
+      for (const kind of Object.keys(networks) as NetworkKind[]) networks[kind].visible = !filter || kind === filter;
+      draw();
     },
     showFlow(active: boolean) { flowGroup.visible = active; draw(); },
     showTraces(active: boolean) { traces.visible = active; draw(); },

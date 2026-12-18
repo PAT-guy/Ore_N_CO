@@ -76,7 +76,9 @@ export function facilityModel(facility: Facility, selected: boolean) {
       box(24, 1, 3, 18, STEEL, 0, 5);
       break;
     case 'pond':
-      box(21, 2, 16, 2.5, WATER);
+      box(21, 1, 16, 2, WATER);
+      for (const z of [-8, 8]) box(23, 2.5, 2, 2.6, '#9d8a6c', 0, z);
+      for (const x of [-11, 11]) box(2, 2.5, 14, 2.6, '#9d8a6c', x);
       break;
     case 'pump':
       shed(11, 12, 6, WATER, -3);
@@ -105,8 +107,10 @@ export function facilityModel(facility: Facility, selected: boolean) {
       }
       break;
     case 'scale':
-      box(7, .5, 17, 2, STEEL);
+      box(7, .7, 17, 2, STEEL);
+      for (const x of [-3.6, 3.6]) box(.5, .5, 17, 2.5, GOLD, x);
       shed(5, 6, 4, STEEL, 6, -3);
+      box(3.2, 1.4, .4, 3.9, '#76a6aa', 6, .2);
       break;
     case 'gate':
       shed(7, 7, 5, GOLD, -3);

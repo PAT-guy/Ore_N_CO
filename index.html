@@ -96,6 +96,7 @@
             <section id="quarryCompany" hidden aria-label="Entreprise">
               <p id="quarryCompanyBalance"></p>
               <div id="quarryCompanySites" class="row"></div>
+              <p id="quarrySiteBrief" class="hint" hidden></p>
               <button id="quarryAdvanceMonth" type="button">Avancer jusqu’au mois suivant</button>
               <label id="quarryHistoryLabel" hidden>Bilan <select id="quarryHistory"></select></label>
               <p id="quarryMonthReport" role="status"></p>
@@ -112,6 +113,19 @@
             <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>
             <div id="phaseRow" class="row adv"><label><input id="shallowFirst" type="checkbox" /> Fosse en deux phases, commencer par le minerai à moins de 100 m</label></div>
             <div id="treatmentRow" class="row adv"><label><input id="enhancedProcessing" type="checkbox" /> Traitement renforcé, récupération ×1,03 et coût de traitement ×1,10</label></div>
+            <details id="pitGeometry" class="card" hidden>
+              <summary>Dimensionner la fosse</summary>
+              <div class="row"><label>Profondeur maximale (m) <input name="depth" type="number" min="0" max="720" step="20"></label>
+                <label>Recul des gradins <select name="levelsPerSetback"><option value="2">40 m tous les 40 m</option><option value="1">40 m tous les 20 m</option></select></label></div>
+              <div class="row"><label>Est min. (m) <input name="eastMin" type="number" min="0" max="1600" step="40"></label>
+                <label>Est max. (m) <input name="eastMax" type="number" min="0" max="1600" step="40"></label>
+                <label>Nord min. (m) <input name="northMin" type="number" min="0" max="1600" step="40"></label>
+                <label>Nord max. (m) <input name="northMax" type="number" min="0" max="1600" step="40"></label></div>
+              <label><input id="pitStartBySector" type="checkbox"> Ouvrir un premier secteur à faible découverture</label>
+              <p class="hint">Les coordonnées correspondent à la carte. Une profondeur de 0 laisse le modèle choisir la profondeur. Les blocs et leurs gradins doivent tenir dans le périmètre.</p>
+              <p id="pitGeometrySummary" aria-live="polite"></p>
+              <button type="button" id="pitPreview">Voir la fosse projetée</button>
+            </details>
             <div id="forecast" class="hint"></div>
             <p id="decisionHelp" class="hint"></p>
             <details id="planComparison" class="card">
@@ -197,6 +211,7 @@
       <label><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
       <label><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
       <label><input id="operationsFlow" type="checkbox" checked> Flux de granulats</label>
+      <label>Réseaux <select id="operationsNetwork"><option value="">Tous</option><option value="road">Pistes</option><option value="belt">Convoyeurs</option><option value="pipe">Conduites</option></select></label>
       <button id="operationsFocus">Recentrer</button>
       <form method="dialog"><button>Fermer</button></form>
     </div>
@@ -207,6 +222,7 @@
       <div id="operationsEditor"></div>
       <div id="operationsViewport">
         <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
+        <p id="operationsNetworkKey" class="hint" aria-live="polite"></p>
         <p id="operationsFlowKey" class="hint">Flux · <b>Produit</b> <b>Passant</b> <b>Refus</b></p>
         <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>
       </div>

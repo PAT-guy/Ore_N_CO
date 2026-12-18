@@ -452,3 +452,10 @@ body.lvl-decouverte .adv { display: none !important; }
 #operationsFlowKey b:nth-of-type(1) { color: #f0d26c; }
 #operationsFlowKey b:nth-of-type(2) { color: #75d9bb; }
 #operationsFlowKey b:nth-of-type(3) { color: #d098ef; }
+
+#pitGeometry input[type="number"] { width: 5.2rem; }
+#operationsNetworkKey { display: flex; flex-wrap: wrap; gap: .45rem .9rem; }
+[data-network-color]::before { content: ''; display: inline-block; vertical-align: middle; width: .85rem; height: .3rem; margin-right: .25rem; border: 1px solid #989e9e; border-radius: .15rem; }
+[data-network-color="road"]::before { background: #e4bc83; }
+[data-network-color="belt"]::before { background: #313e47; }
+[data-network-color="pipe"]::before { background: #32b5c6; }

@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { BlockModel } from '../src/blocks';
-import { simulateQuarryCircuit } from '../src/quarry-circuit';
+import { simulateQuarryCircuit, SPOIL_EXPORT_RATE } from '../src/quarry-circuit';
 import { readQuarryShift } from '../src/quarry-shift';
 import type { FacilityKind, SiteLayout } from '../src/site-layout';
 
@@ -87,6 +87,17 @@ it('borne la découverture au dépôt disponible dans un chantier en service', (
   expect(shift.waste).toBe(1000);
   expect(shift.next.spoil).toBe(1000);
   expect(simulateQuarryCircuit(shift.next, extended, plan, new Map(), true).waste).toBe(0);
+});
+
+it('facture uniquement le surplus externe et conserve ce qui tient au dépôt', () => {
+  const extended: SiteLayout = { ...layout, facilities: [...layout.facilities,
+    { id: 8, kind: 'waste', size: 0, x: 300, z: 50 }] };
+  const clean = readQuarryShift(undefined, extended);
+  const local = simulateQuarryCircuit(clean, extended, plan, new Map(), true);
+  const exported = simulateQuarryCircuit({ ...clean, outsourceSpoil: true }, extended, plan, new Map(), true);
+  expect(exported).toMatchObject({ waste: 2400, exportedSpoil: 1400, next: { spoil: 1000 } });
+  expect(exported.costs - local.costs).toBeCloseTo(1400 * (2.5 + SPOIL_EXPORT_RATE));
+  expect(readQuarryShift(exported.next, extended).outsourceSpoil).toBe(true);
 });
 
 it('demande une boucle d’eau raccordée pour laver sur un chantier en service', () => {

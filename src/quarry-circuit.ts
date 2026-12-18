@@ -5,6 +5,7 @@ import { depotCapacity, ROCK_PER_SHIFT, takeQuarryFeed, type QuarryShiftPlan, ty
 import { FACILITIES, type SiteLayout } from './site-layout';
 
 const HOURS = 8;
+export const SPOIL_EXPORT_RATE = 4;
 const EPS = 1e-6;
 
 export function simulateQuarryCircuit(
@@ -94,7 +95,8 @@ export function simulateQuarryCircuit(
   const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
     .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
   const wasteLimit = operating ? Math.max(0, Math.floor(wasteCapacity - spoil - wasteFromCircuit)) : Infinity;
-  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, plan, wasteLimit);
+  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, plan, operating && state.outsourceSpoil ? Infinity : wasteLimit);
+  const exportedSpoil = operating && state.outsourceSpoil ? Math.max(0, waste - wasteLimit) : 0;
   const flow = granulateFlow(layout, oreTonnes / HOURS);
   const stocks = { ...state.stocks }, stockValue = { ...state.stockValue }, fractions = { ...state.fractions };
   const deliveries = new Map<number, number>(), compatible = new Map<number, boolean>();
@@ -120,12 +122,12 @@ export function simulateQuarryCircuit(
     sum + (tonnes > EPS ? (state.trucks?.[id] ?? 1) * TRUCK_SHIFT_COST : 0), 0) : 0;
   const waterUsed = operating ? washWater(flow) * HOURS : 0;
   const waterCosts = waterUsed * (.12 / .35);
-  const costs = truckCosts + waterCosts + ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
+  const costs = exportedSpoil * SPOIL_EXPORT_RATE + truckCosts + waterCosts + ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
   const contractProgress = { ...state.contractProgress };
   if (orderId && order) contractProgress[orderId] = Math.min(order.tonnes, deliveredBefore + shipped);
   const next: QuarryShiftState = {
-    ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste : 0), shifts: state.shifts + 1,
+    ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste - exportedSpoil : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit, exportedSpoil };
 }

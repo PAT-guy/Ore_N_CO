@@ -16,6 +16,7 @@ export interface QuarryShiftState extends SiteProduction {
   serviceShifts?: number;
   trucks?: Record<number, number>;
   spoil?: number;
+  outsourceSpoil?: boolean;
   restored?: number[];
   revenue: number;
   costs: number;
@@ -78,7 +79,7 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
   const ticket = saved?.lastTicket;
   const lastTicket = ticket && [ticket.processed, ticket.shipped, ticket.revenue, ticket.costs].every(valid)
     ? { processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs } : undefined;
-  return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0,
+  return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0, outsourceSpoil: saved?.outsourceSpoil === true,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };
 }
@@ -106,6 +107,7 @@ export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: 
       oreTonnes += tonnes;
       value += tonnes * plan.model.grade[0][block] * plan.pricePerGrade;
     } else waste += tonnes;
+    if (tonnes < available) break;
   }
   return { oreTonnes, waste, value, removed };
 }

@@ -1,7 +1,7 @@
 import { equipmentPrice, MOVE_RATE, networkCost, quarryShipping, recordOperatingTicket, RESTORE_COST, SERVICE_COST, SERVICE_INTERVAL, TRUCK_MAX, TRUCK_SHIFT_COST, WASTE_REUSE, type OperatingControls } from './quarry-operations';
 import { getLevel } from './level';
 import { GRANULATE_CONTRACTS, isContractId } from './granulate-contracts';
-import { simulateQuarryCircuit } from './quarry-circuit';
+import { simulateQuarryCircuit, SPOIL_EXPORT_RATE } from './quarry-circuit';
 import { mountGranulateEditor } from './granulate-editor';
 import { depotCapacity, nextRestorableColumn, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
@@ -62,7 +62,7 @@ export function mountSiteEditor(
       </div>
       <p data-estimate></p>
       <div data-stock-fractions></div>
-      <div data-environment hidden><p data-spoil></p><button data-restore type="button">Réaménager un secteur épuisé</button> <button data-service type="button" hidden>Entretenir la flotte</button></div>
+      <div data-environment hidden><p data-spoil></p><label><input data-spoil-export type="checkbox"> Sous-traiter l’évacuation du surplus · ${SPOIL_EXPORT_RATE} €/t</label> <button data-restore type="button">Réaménager un secteur épuisé</button> <button data-service type="button" hidden>Entretenir la flotte</button></div>
       <p data-balance></p>
       <p data-result role="status"></p>
     </details>`;
@@ -139,6 +139,12 @@ export function mountSiteEditor(
   const lessonNext = host.querySelector<HTMLButtonElement>('[data-lesson-next]')!;
   const restore = host.querySelector<HTMLButtonElement>('[data-restore]')!;
   const service = host.querySelector<HTMLButtonElement>('[data-service]')!;
+  const outsourceSpoil = host.querySelector<HTMLInputElement>('[data-spoil-export]')!;
+  outsourceSpoil.onchange = () => {
+    quarry = { ...quarry, outsourceSpoil: outsourceSpoil.checked };
+    onChange(layout, production, quarry);
+    renderProduction();
+  };
   function renderOperating() {
     operatingPanel.hidden = !operating;
     if (!operating) return;
@@ -178,16 +184,21 @@ export function mountSiteEditor(
           circuit.querySelector('select')?.focus();
         });
       } else {
-        const connected = layout.links.some(link => {
+        const dispatchRoads = layout.links.filter(link => {
           if (link.kind !== 'road') return false;
           const from = layout.facilities.find(f => f.id === link.from)?.kind;
           const to = layout.facilities.find(f => f.id === link.to)?.kind;
           return (from === 'scale' && (to === 'stock' || to === 'silos'))
             || (to === 'scale' && (from === 'stock' || from === 'silos'));
         });
-        set(connected
-          ? 'Vérifie la prévision, puis simule un poste. La découverture peut prendre plusieurs postes avant la première livraison.'
-          : 'Dans Production du chantier, trace une piste entre le stock et la bascule, puis vérifie la prévision.', 'Voir la production', () => {
+        const usableRoad = dispatchRoads.some(link => {
+          const profile = view.linkProfile(layout, link);
+          return profile && roadTonnes(profile) > 0;
+        });
+        const guidance = usableRoad ? 'Vérifie la prévision, puis simule un poste. La découverture peut prendre plusieurs postes avant la première livraison.'
+          : dispatchRoads.length ? 'La piste ne permet aucune livraison. Modifie son tracé ou rapproche la bascule sur une zone plus plane.'
+          : 'Trace une piste entre le stock et la bascule, puis vérifie la prévision.';
+        set(guidance, 'Voir la production', () => {
           workshop.open = true;
           workshop.querySelector('summary')?.focus();
         });
@@ -224,6 +235,8 @@ export function mountSiteEditor(
     renderOperating();
     const routeImpact = host.querySelector<HTMLElement>('[data-route-impact]')!;
     routeImpact.hidden = true;
+    outsourceSpoil.checked = quarry.outsourceSpoil === true;
+    outsourceSpoil.disabled = readonly;
     const circuitPlan = layout.process?.hopper ? quarryPlan : undefined;
     host.querySelector<HTMLElement>('[data-environment]')!.hidden = !operating || !circuitPlan;
     lineSelect.closest('label')!.hidden = Boolean(circuitPlan);
@@ -287,7 +300,8 @@ export function mountSiteEditor(
         + (result.waterUsed > 0 ? ` · Eau de lavage ${result.waterUsed.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m³ sur le poste · capacité ${result.flowWater} m³/h.` : '')
         + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
         + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
-        + (operating && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent.' : '')
+        + (result.exportedSpoil > 0 ? ` · ${formatT(result.exportedSpoil)} de stériles évacuées pour ${eur(result.exportedSpoil * SPOIL_EXPORT_RATE)}.` : '')
+        + (operating && !quarry.outsourceSpoil && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent. Ajoute du stockage ou sous-traite l’évacuation du surplus.' : '')
         + (result.inputBlocker ? ' · ' + result.inputBlocker + '.' : '')
         + (result.inputRestriction ? ` · Alimentation réduite à ${formatT(result.inputLimit)} sur le poste. ${result.inputRestriction}.` : '');
       host.querySelector('[data-balance]')!.textContent =

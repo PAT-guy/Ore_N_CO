@@ -1,7 +1,7 @@
 import { QUARRY_CONCESSIONS, readQuarryCompany, starterQuarry, type QuarryCompany } from './quarry-operations';
 import { readQuarryShift } from './quarry-shift';
 import { readSiteProduction } from './site-production';
-import { readSiteLayout } from './site-layout';
+import { NETWORKS, readSiteLayout, type NetworkKind } from './site-layout';
 import { readFieldNotes, type FieldNote } from './field-notes';
 import type { EstimateRequest } from './block-worker';
 import { CAREER_CAPITAL, CAREER_MINIMUM, acceptConcession, careerConcession, careerOffers, careerProceeds, parseCareer, readCareer, settleConcession, writeCareer, type Decision } from './career';
@@ -15,10 +15,10 @@ import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
-import { BY, BZ, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
+import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
-import { design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
+import { readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, BULK_COST, bulkSample, drillHole, holeCost, previewTrace, type Hole } from './drill';
@@ -119,7 +119,7 @@ const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 /** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
 const usedTools = new Set<Tool>();
 const usedTabs = new Set<Tab>();
-const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false };
+const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false };
 const plan = { ...defaultPlan };
 
 function syncPlanControls() {
@@ -129,6 +129,10 @@ function syncPlanControls() {
   $<HTMLInputElement>('rail').checked = !!plan.rail;
   $<HTMLInputElement>('shallowFirst').checked = !!plan.shallowFirst;
   $<HTMLInputElement>('enhancedProcessing').checked = !!plan.enhancedProcessing;
+  $<HTMLInputElement>('pitStartBySector').checked = plan.startBySector === true;
+  for (const [name, value] of Object.entries(readPitGeometry(plan.pitGeometry))) {
+    $<HTMLDetailsElement>('pitGeometry').querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!.value = String(value);
+  }
 }
 
 const cur = () => (typeof world !== 'undefined' && world?.province.currency) || '$';
@@ -375,7 +379,7 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
     else set(3, 'Le plan actuel ne retient aucun minerai. Essaie une méthode ou un seuil de marge adaptés aux données.',
       'Chercher un plan de départ', () => {
         const model = currentEstimate();
-        const base = { ...defaultPlan, cutoff: 0, capacity: .5 };
+        const base = { ...defaultPlan, pitGeometry: plan.pitGeometry, startBySector: plan.startBySector, cutoff: 0, capacity: .5 };
         const candidates: Plan[] = [
           base,
           { ...base, method: 'ug' },
@@ -451,6 +455,9 @@ $('quarryAdvanceMonth').onclick = async () => {
 function renderQuarryCompany() {
   $('quarryCompany').hidden = !quarryCompany;
   if (!quarryCompany) return;
+  const brief = QUARRY_CONCESSIONS[quarryCompany.active - 1]?.brief;
+  $('quarrySiteBrief').hidden = !brief;
+  $('quarrySiteBrief').textContent = brief ?? '';
   $('quarryCompanyBalance').textContent = `Trésorerie de l’entreprise ${money(budget)} · Mois ${1 + Math.floor(quarryCompany.shifts / 30)} · ${quarryCompany.shifts} postes joués`;
   $<HTMLButtonElement>('quarryAdvanceMonth').disabled = quarryMonthRunning || !tutorialOrdersDone()
     || !(quarryOperating || quarryCompany.sites.some(site => site.save?.quarryOperating));
@@ -508,7 +515,7 @@ function switchQuarrySite(index: number) {
   if (existing) restore({ ...existing, budget: cash, quarryCompany: next });
   else if (offer) {
     startFree(offer.seed, 'carriere', offer.context, 0);
-    Object.assign(plan, { cutoff: 0, capacity: .5 });
+    Object.assign(plan, { cutoff: 0, capacity: .5, startBySector: true });
     syncPlanControls();
     budget = cash;
     quarryCompany = next;
@@ -544,12 +551,32 @@ function updateProduction() {
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('abandon').disabled = closed;
   $('phaseRow').hidden = plan.method !== 'pit';
+  const geometryPanel = $<HTMLDetailsElement>('pitGeometry');
+  geometryPanel.hidden = plan.method !== 'pit';
+  geometryPanel.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach(field => {
+    field.disabled = closed || quarryOperating;
+  });
   $('treatmentRow').hidden = !!world.province.costs || !!world.province.quarry;
   for (const id of ['method', 'cutoff', 'capacity', 'rail', 'shallowFirst', 'enhancedProcessing']) $<HTMLInputElement>(id).disabled = closed;
   if (quarryOperating) $<HTMLSelectElement>('method').disabled = true;
   const model = currentEstimate();
   const f = forecast(model, plan);
   const pr = prudent(model, plan);
+  if (!geometryPanel.hidden && geometryPanel.open) {
+    const { ore, sequence } = design(model, plan);
+    const columns = new Set(sequence.map(b => b % (NBX * NBY)));
+    const depth = sequence.reduce((max, b) => Math.max(max, model.depthM[b]), 0);
+    const oreBlocks = new Set(ore);
+    let initialWaste = 0;
+    for (const b of sequence) {
+      if (oreBlocks.has(b)) break;
+      initialWaste += model.tonnes[b];
+    }
+    $('pitGeometrySummary').textContent = sequence.length
+      ? `Emprise excavée ${(columns.size * BX * BY * CELL_M ** 2 / 10_000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} ha · Profondeur estimée ${Math.round(depth)} m · Brut ${fmtT(f.oreT)} · Stériles ${fmtT(f.wasteT)}, dont ${fmtT(initialWaste)} avant le premier brut.`
+      : 'Aucune fosse exploitable dans ces limites.';
+    $<HTMLButtonElement>('pitPreview').disabled = !sequence.length;
+  }
   if ($<HTMLDetailsElement>('productionReview').open) updateProductionReview(f);
 
   const indicated = summarize(model).indicated.tonnes;
@@ -2024,12 +2051,29 @@ $('openMine').onclick = () => {
   if (scenario?.launchTarget && !launchTutorialDrill()) {
     Object.assign(plan, defaultPlan, { cutoff: 0, capacity: .5 });
     syncPlanControls();
-  } else if (getLevel() === 'decouverte') {
+  } else if (getLevel() === 'decouverte' && !plan.startBySector) {
     // niveau Découverte : marge minimale et capacité choisies par l'ingénieur, à partir de ta seule estimation
     const best = potential(currentEstimate(), world.seed, DIFFS[diffIdx].k, true).plan;
     if (best) { Object.assign(plan, defaultPlan, best); syncPlanControls(); }
   }
   designing = true; refresh();
+};
+const pitGeometryPanel = $<HTMLDetailsElement>('pitGeometry');
+$<HTMLInputElement>('pitStartBySector').onchange = event => {
+  plan.startBySector = (event.target as HTMLInputElement).checked;
+  refresh();
+};
+pitGeometryPanel.ontoggle = () => { if (pitGeometryPanel.open && designing) updateProduction(); };
+pitGeometryPanel.onchange = event => {
+  const field = event.target as HTMLInputElement | HTMLSelectElement;
+  if (!field.name || !field.value || field.disabled || quarryOperating || closed) return;
+  plan.pitGeometry = readPitGeometry({ ...readPitGeometry(plan.pitGeometry), [field.name]: Number(field.value) });
+  syncPlanControls();
+  refresh();
+};
+$('pitPreview').onclick = async () => {
+  await $('openOperations3d').onclick?.(new PointerEvent('click'));
+  if (operationsView && !operationsPreview.disabled) chooseOperationsTerrain('project');
 };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
@@ -2543,11 +2587,14 @@ const operationsProgressStatus = $('operationsProgressStatus');
 const operationsLithologies = $('operationsLithologies');
 const operationsPreview = $<HTMLInputElement>('operationsPreview');
 const operationsFlow = $<HTMLInputElement>('operationsFlow');
+const operationsNetwork = $<HTMLSelectElement>('operationsNetwork');
 const operationsHoles = $<HTMLInputElement>('operationsHoles');
 let operationsView: ReturnType<typeof import('./operations3d').showOperations3d> | undefined;
 $('openOperations3d').onclick = async () => {
   operationsProgress.checked = operationsPreview.checked = operationsHoles.checked = false;
   operationsFlow.checked = true;
+  operationsNetwork.value = '';
+  updateOperationsNetwork();
   $('operationsFlowKey').hidden = false;
   operationsProgressStatus.hidden = operationsLithologies.hidden = true;
   operationsProgress.disabled = operationsPreview.disabled = operationsHoles.disabled = true;
@@ -2643,6 +2690,19 @@ function chooseOperationsTerrain(mode: 'initial' | 'project' | 'progress') {
 }
 operationsProgress.onchange = () => chooseOperationsTerrain(operationsProgress.checked ? 'progress' : 'initial');
 operationsPreview.onchange = () => chooseOperationsTerrain(operationsPreview.checked ? 'project' : 'initial');
+function updateOperationsNetwork() {
+  const filter = operationsNetwork.value as NetworkKind | '';
+  operationsView?.filterNetwork(filter);
+  const key = $('operationsNetworkKey');
+  const kinds = filter ? [filter] : Object.keys(NETWORKS) as NetworkKind[];
+  key.replaceChildren(...kinds.map(kind => {
+    const label = document.createElement('span');
+    label.dataset.networkColor = kind;
+    label.textContent = NETWORKS[kind];
+    return label;
+  }));
+}
+operationsNetwork.onchange = updateOperationsNetwork;
 operationsFlow.onchange = () => {
   operationsView?.showFlow(operationsFlow.checked);
   $('operationsFlowKey').hidden = !operationsFlow.checked;

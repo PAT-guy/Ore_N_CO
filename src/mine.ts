@@ -1,6 +1,7 @@
 import { COMMODITIES } from './geology/rocks';
+import { CELL_M } from './geology/engine';
 import { mulberry32 } from './rng';
-import { CAT_INDICATED, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
+import { CAT_INDICATED, BX, BY, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
 
 export type Method = 'pit' | 'ug';
 export interface Plan {
@@ -15,6 +16,38 @@ export interface Plan {
   shallowFirst?: boolean;
   /** Traitement renforcé pour les minerais autres que le fer, les granulats et les gemmes. */
   enhancedProcessing?: boolean;
+  pitGeometry?: PitGeometry;
+  startBySector?: boolean;
+}
+
+export interface PitGeometry {
+  depth: number;
+  levelsPerSetback: number;
+  eastMin: number;
+  eastMax: number;
+  northMin: number;
+  northMax: number;
+}
+
+export const DEFAULT_PIT_GEOMETRY: PitGeometry = {
+  depth: 0, levelsPerSetback: 2, eastMin: 0, eastMax: NBX * BX * CELL_M,
+  northMin: 0, northMax: NBY * BY * CELL_M,
+};
+
+export function readPitGeometry(value?: PitGeometry): PitGeometry {
+  const clean = (key: keyof PitGeometry, step: number, max: number) => {
+    const n = value?.[key];
+    return typeof n === 'number' && Number.isFinite(n)
+      ? Math.min(max, Math.max(0, Math.round(n / step) * step)) : DEFAULT_PIT_GEOMETRY[key];
+  };
+  return {
+    depth: clean('depth', 20, 720),
+    levelsPerSetback: value?.levelsPerSetback === 1 ? 1 : 2,
+    eastMin: clean('eastMin', BX * CELL_M, DEFAULT_PIT_GEOMETRY.eastMax),
+    eastMax: clean('eastMax', BX * CELL_M, DEFAULT_PIT_GEOMETRY.eastMax),
+    northMin: clean('northMin', BY * CELL_M, DEFAULT_PIT_GEOMETRY.northMax),
+    northMax: clean('northMax', BY * CELL_M, DEFAULT_PIT_GEOMETRY.northMax),
+  };
 }
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
@@ -37,7 +70,6 @@ const TAX = 0.3;
 const ROYALTY = 0.03;
 const DEPRECIATION_YEARS = 10;
 const MAX_YEARS = 40;
-const PIT_SLOPE = 2; // 1 bloc de recul horizontal par 2 blocs de profondeur
 
 export interface YearRow { year: number; oreT: number; wasteT: number; revenue: number; cost: number; tax: number; cashflow: number }
 export interface Risk { dilution: number; recovery: number; opexMult: number; capexMult: number }
@@ -160,10 +192,29 @@ interface Design { shell: Uint8Array | null; ore: number[]; sequence: number[] }
 export function design(est: BlockModel, plan: Plan): Design {
   const size = NBX * NBY * NBZ;
   let ore: number[] = [];
+  const geometry = readPitGeometry(plan.method === 'pit' ? plan.pitGeometry : undefined);
+  const x0 = geometry.eastMin / (BX * CELL_M), x1 = geometry.eastMax / (BX * CELL_M);
+  const y0 = geometry.northMin / (BY * CELL_M), y1 = geometry.northMax / (BY * CELL_M);
+  const bounded = x0 > 0 || y0 > 0 || x1 < NBX || y1 < NBY;
+  const fits = (b: number) => {
+    const i = b % NBX, j = Math.floor(b / NBX) % NBY, k = Math.floor(b / (NBX * NBY));
+    if (i < x0 || i >= x1 || j < y0 || j >= y1) return false;
+    for (let level = k + 1; level < NBZ; level++) {
+      const r = Math.floor((level - k) / geometry.levelsPerSetback);
+      if (i - r >= x0 && i + r < x1 && j - r >= y0 && j + r < y1) continue;
+      for (let y = Math.max(0, j - r); y <= Math.min(NBY - 1, j + r); y++) {
+        for (let x = Math.max(0, i - r); x <= Math.min(NBX - 1, i + r); x++) {
+          if ((x < x0 || x >= x1 || y < y0 || y >= y1) && est.tonnes[bidx(x, y, level)] > 0) return false;
+        }
+      }
+    }
+    return true;
+  };
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
     if (est.econ.forbidden?.[b % (NBX * NBY)]) continue; // carrière : habitations et rivière
-    if (blockMargin(est, est, b, plan) >= plan.cutoff) ore.push(b);
+    if (geometry.depth && est.depthM[b] > geometry.depth) continue;
+    if (blockMargin(est, est, b, plan) >= plan.cutoff && (!bounded || fits(b))) ore.push(b);
   }
   if (plan.method === 'ug') {
     const margin = (b: number) => blockMargin(est, est, b, plan);
@@ -173,7 +224,7 @@ export function design(est: BlockModel, plan: Plan): Design {
   // fosse : on retire le niveau de minerai le plus bas tant que la coque ne paie pas son découverture
   for (let guard = 0; guard < NBZ; guard++) {
     if (!ore.length) return { shell: null, ore, sequence: [] };
-    const shell = pitShell(est, ore);
+    const shell = pitShell(est, ore, geometry.levelsPerSetback);
     let value = 0;
     const oreSet = new Set(ore);
     for (let b = 0; b < size; b++) {
@@ -183,9 +234,24 @@ export function design(est: BlockModel, plan: Plan): Design {
     }
     if (value >= 0) {
       const sequence = pitSequence(shell);
+      if (plan.startBySector && ore.length > 1) {
+        let starterShell = shell, leastWaste = Infinity;
+        const options = [...ore].sort((a, b) => est.depthM[a] - est.depthM[b]).slice(0, 24);
+        for (const candidate of options) {
+          const sector = pitShell(est, [candidate], geometry.levelsPerSetback);
+          let waste = 0;
+          for (const block of pitSequence(sector)) {
+            if (oreSet.has(block)) break;
+            waste += est.tonnes[block];
+          }
+          if (waste < leastWaste) { starterShell = sector; leastWaste = waste; }
+          if (!waste) break;
+        }
+        return { shell, ore, sequence: [...pitSequence(starterShell), ...sequence.filter(b => !starterShell[b])] };
+      }
       const shallow = plan.shallowFirst ? ore.filter((b) => est.depthM[b] <= 100) : [];
       if (shallow.length > 0 && shallow.length < ore.length) {
-        const firstShell = pitShell(est, shallow);
+        const firstShell = pitShell(est, shallow, geometry.levelsPerSetback);
         return { shell, ore, sequence: [...pitSequence(firstShell), ...sequence.filter((b) => !firstShell[b])] };
       }
       return { shell, ore, sequence };
@@ -197,14 +263,14 @@ export function design(est: BlockModel, plan: Plan): Design {
   return { shell: null, ore: [], sequence: [] };
 }
 
-function pitShell(est: BlockModel, ore: number[]): Uint8Array {
+function pitShell(est: BlockModel, ore: number[], levelsPerSetback: number): Uint8Array {
   const shell = new Uint8Array(NBX * NBY * NBZ);
   // du plus profond au plus haut : un bloc déjà dans la coque a son cône inclus dans celui d'un bloc plus profond
   for (const b of [...ore].sort((a, c) => a - c)) {
     if (shell[b]) continue;
     const i = b % NBX, j = Math.floor(b / NBX) % NBY, k = Math.floor(b / (NBX * NBY));
     for (let k2 = k; k2 < NBZ; k2++) {
-      const r = Math.floor((k2 - k) / PIT_SLOPE);
+      const r = Math.floor((k2 - k) / levelsPerSetback);
       for (let dj = -r; dj <= r; dj++)
         for (let di = -r; di <= r; di++) {
           const ii = i + di, jj = j + dj;
