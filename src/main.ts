@@ -398,6 +398,12 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
 $('estimateContinueLaunch').onclick = () => { setTab('exploit'); refresh(); $('launchNext').focus({ preventScroll: true }); };
 
 let quarryMonthRunning = false;
+let quarryMonthSelection = 0;
+const quarryHistory = $<HTMLSelectElement>('quarryHistory');
+quarryHistory.onchange = () => {
+  quarryMonthSelection = Number(quarryHistory.value);
+  renderQuarryCompany();
+};
 function tutorialOrdersDone() {
   return !scenario?.deliveryTutorial || ((quarryShift.contractProgress?.sand ?? 0) >= 300 - 1e-6
     && (quarryShift.contractProgress?.gravel ?? 0) >= 450 - 1e-6);
@@ -418,20 +424,25 @@ $('quarryAdvanceMonth').onclick = async () => {
     quarryCompany = result.company;
     budget = result.company.cash;
     if (result.current) quarryShift = result.current;
-    $('quarryMonthReport').textContent = result.company.sites.map((site, i) => {
+    const summary = result.company.sites.map((site, i) => {
       const { processed, shipped, waste, revenue, costs, reasons } = result.reports[i];
       const tonnes = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' t';
       const totals = `${site.name} · ${result.counts[i]} poste(s) sur ${result.days} · ${tonnes(processed)} traitées · ${tonnes(shipped)} expédiées · ${tonnes(waste)} de stériles · Recettes ${money(revenue)} · Coûts ${money(costs)} · Solde ${money(revenue - costs)}`;
       return totals + [...reasons].map(([reason, count]) => ` · ${reason} (${count} poste(s))`).join('');
     }).join('\n');
+    const month = Math.floor(result.company.shifts / 30);
+    quarryCompany.monthlyReports = [...(company.monthlyReports ?? []), { month, summary }].slice(-12);
+    quarryMonthSelection = month;
     refresh();
     writeSave(snapshot());
   } catch (error) {
     console.error(error);
-    $('quarryMonthReport').textContent = 'Le mois n’a pas avancé. Vérifie les sauvegardes des concessions.';
-  } finally {
     quarryMonthRunning = false;
     renderQuarryCompany();
+    $('quarryMonthReport').textContent = 'Le mois n’a pas avancé. Vérifie les sauvegardes des concessions.';
+    return;
+  } finally {
+    if (quarryMonthRunning) { quarryMonthRunning = false; renderQuarryCompany(); }
   }
 };
 
@@ -441,6 +452,12 @@ function renderQuarryCompany() {
   $('quarryCompanyBalance').textContent = `Trésorerie de l’entreprise ${money(budget)} · Mois ${1 + Math.floor(quarryCompany.shifts / 30)} · ${quarryCompany.shifts} postes joués`;
   $<HTMLButtonElement>('quarryAdvanceMonth').disabled = quarryMonthRunning || !tutorialOrdersDone()
     || !(quarryOperating || quarryCompany.sites.some(site => site.save?.quarryOperating));
+  const history = quarryCompany.monthlyReports ?? [];
+  $('quarryHistoryLabel').hidden = !history.length;
+  quarryHistory.replaceChildren(...history.map(report => new Option(`Mois ${report.month}`, String(report.month))).reverse());
+  const selectedReport = history.find(report => report.month === quarryMonthSelection) ?? history.at(-1);
+  quarryHistory.value = selectedReport ? String(selectedReport.month) : '';
+  if (!quarryMonthRunning) $('quarryMonthReport').textContent = selectedReport?.summary ?? '';
   const list = $('quarryCompanySites');
   list.replaceChildren();
   quarryCompany.sites.forEach((site, i) => {

@@ -7,6 +7,7 @@ export interface QuarryCompany {
   cash: number;
   shifts: number;
   active: number;
+  monthlyReports?: { month: number; summary: string }[];
   sites: { name: string; save?: QuarrySiteSave }[];
 }
 export const CONCESSION_PRICE = 120_000;
@@ -41,7 +42,10 @@ export function readQuarryCompany(data?: QuarryCompany): QuarryCompany | null {
     if (save && 'quarryCompany' in save) delete save.quarryCompany;
     sites.push({ name: site.name.slice(0, 60), save });
   }
-  return { cash: data.cash, shifts: data.shifts, active: data.active, sites };
+  const monthlyReports = Array.isArray(data.monthlyReports) ? data.monthlyReports.filter(report =>
+    report && Number.isSafeInteger(report.month) && report.month > 0 && typeof report.summary === 'string',
+  ).slice(-12).map(report => ({ month: report.month, summary: report.summary.slice(0, 4000) })) : [];
+  return { cash: data.cash, shifts: data.shifts, active: data.active, sites, monthlyReports };
 }
 
 export function starterQuarry(): SiteLayout {
