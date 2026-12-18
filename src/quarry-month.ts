@@ -65,7 +65,7 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
         : result.processed || result.shipped || result.waste ? undefined
         : result.waterBlocked ? 'Alimentation du lavage à raccorder'
         : maintenanceDue ? 'Flotte à entretenir'
-        : result.inputLimit === 0 ? 'Alimentation nulle, circuit incomplet ou dépôt saturé'
+        : result.inputBlocker ? result.inputBlocker
         : result.wasteLimit === 0 ? 'Place insuffisante pour les stériles'
         : 'Aucun matériau accessible à traiter ou à expédier';
       if (blocked) {

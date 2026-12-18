@@ -466,6 +466,16 @@ function renderQuarryCompany() {
     button.disabled = quarryMonthRunning || quarryCompany?.active === i;
     button.onclick = () => switchQuarrySite(i);
     list.append(button);
+    if (selectedReport && (quarryCompany?.active === i ? quarryOperating : site.save?.quarryOperating)) {
+      const open = document.createElement('button');
+      open.textContent = `Voir le chantier · ${site.name}`;
+      open.disabled = quarryMonthRunning;
+      open.onclick = () => {
+        if (quarryCompany?.active !== i) switchQuarrySite(i);
+        if (quarryCompany?.active === i) $('openOperations3d').click();
+      };
+      list.append(open);
+    }
   });
   if (quarryCompany.sites.length < 2) {
     const buy = document.createElement('button');

@@ -213,7 +213,7 @@ export function mountSiteEditor(
         + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
         + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
         + (operating && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent.' : '')
-        + (result.inputLimit === 0 ? ' · Alimentation bloquée. Vérifie le circuit et la place dans les dépôts.' : '');
+        + (result.inputBlocker ? ' · ' + result.inputBlocker + '.' : '');
       host.querySelector('[data-balance]')!.textContent =
         `Postes simulés ${quarry.shifts} · Total expédié ${formatT(quarry.dispatched)} · Solde cumulé ${eur(quarry.revenue - quarry.costs)}`;
       for (const depot of depots) {

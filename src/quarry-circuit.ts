@@ -58,22 +58,31 @@ export function simulateQuarryCircuit(
     occupied.set(f.id, local);
     displaced -= local;
   }
-  function fits(tonnes: number) {
+  function feedObstacle(tonnes: number) {
     const flow = granulateFlow(layout, tonnes / HOURS);
-    if ((flow.oversized + flow.capacityHeld + flow.disconnected + flow.inCircuit) * HOURS > EPS) return false;
-    if (operating && washWater(flow) > flowWater + EPS) return false;
-    return dispatch(flow).every(({ facility, total, delivered }) =>
-      total - delivered <= depotCapacity(facility.kind, facility.size) + EPS
+    if (flow.oversized * HOURS > EPS) return 'Blocs trop gros en entrée de machine';
+    if (flow.disconnected * HOURS > EPS) return 'Une sortie du circuit est sans destination';
+    if (flow.capacityHeld * HOURS > EPS) return 'Capacité de traitement insuffisante';
+    if (flow.inCircuit * HOURS > EPS) return 'Matière bloquée dans un retour de circuit';
+    if (operating && washWater(flow) > flowWater + EPS) return 'Débit d’eau de lavage insuffisant';
+    const full = dispatch(flow).find(({ facility, total, delivered }) =>
+      total - delivered > depotCapacity(facility.kind, facility.size) + EPS
       - (operating ? occupied.get(facility.id) ?? 0 : 0));
+    return full ? `Dépôt ${full.facility.id} saturé` : undefined;
   }
 
   // Réduit l’alimentation avant extraction si une machine ou un dépôt sature.
   let low = 0, high = waterBlocked ? 0 : Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
-    if (fits(middle)) low = middle;
+    if (!feedObstacle(middle)) low = middle;
     else high = middle - 1;
   }
+  const inputBlocker = low > 0 ? undefined
+    : waterBlocked ? 'Alimentation du lavage à raccorder'
+    : configured.feed === 0 ? 'Alimentation de la trémie à l’arrêt'
+    : configured.feed * HOURS < 1 ? 'Alimentation inférieure à une tonne par poste'
+    : feedObstacle(1);
   const planned = granulateFlow(layout, low / HOURS);
   const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
     .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
@@ -111,5 +120,5 @@ export function simulateQuarryCircuit(
     ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
 }
