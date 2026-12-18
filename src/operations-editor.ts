@@ -233,6 +233,33 @@ export function mountSiteEditor(
         focusDepot.textContent = 'Localiser';
         focusDepot.onclick = () => { view.inspect(depot); view.canvas.scrollIntoView({ block: 'center' }); };
         card.append(' ', focusDepot);
+        if (!readonly && depot.kind !== 'waste') {
+          const bascules = layout.facilities.filter(f => f.kind === 'scale');
+          const routes = layout.links.filter(link => link.kind === 'road' && [link.from, link.to].includes(id)
+            && bascules.some(scale => [link.from, link.to].includes(scale.id)));
+          const existing = routes.map(link => ({ link, slope: view.linkProfile(layout, link)?.slope ?? Infinity }))
+            .sort((a, b) => a.slope - b.slope)[0]?.link;
+          const destination = existing ? (existing.from === id ? existing.to : existing.from)
+            : [...bascules].sort((a, b) => Math.hypot(a.x - depot.x, a.z - depot.z)
+              - Math.hypot(b.x - depot.x, b.z - depot.z))[0]?.id;
+          const editRoad = document.createElement('button');
+          editRoad.type = 'button';
+          editRoad.textContent = existing ? 'Modifier la piste' : 'Tracer vers une bascule';
+          editRoad.disabled = Boolean(draft) || destination === undefined;
+          if (destination === undefined) editRoad.title = 'Place d’abord une bascule.';
+          editRoad.onclick = () => {
+            if (destination === undefined || draft) return;
+            field('from').value = String(id);
+            field('to').value = String(destination);
+            field('network').value = 'road';
+            render();
+            host.querySelector<HTMLButtonElement>('[data-action="route"]')!.click();
+            view.inspect(depot);
+            host.querySelector<HTMLButtonElement>('[data-action="submitRoute"]')!.focus();
+          };
+          card.append(' ', editRoad);
+        }
+
         if (operating && depot.kind !== 'waste' && getLevel() !== 'decouverte') {
           const label = document.createElement('label');
           label.textContent = ' Camions affectés ';
