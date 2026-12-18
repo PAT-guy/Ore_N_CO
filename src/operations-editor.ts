@@ -47,6 +47,7 @@ export function mountSiteEditor(
     <p data-facility-role></p>
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
+    <div data-route-comparison hidden></div>
     <details data-granulate><summary>Circuit de granulats</summary><div data-granulate-editor></div></details>
     <details data-production>
       <summary>${operating ? 'Production du chantier' : quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
@@ -88,14 +89,31 @@ export function mountSiteEditor(
   function showProfile(link: Link | undefined) {
     const profile = link && view.linkProfile(layout, link);
     const display = host.querySelector<HTMLElement>('[data-profile]')!;
+    const comparison = host.querySelector<HTMLElement>('[data-route-comparison]')!;
+    comparison.hidden = true;
+    comparison.replaceChildren();
     if (!profile || !link) { display.textContent = ''; return; }
     const format = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
     const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %`;
     const old = layout.links.find(other => matches(link, other));
-    const build = operating ? networkCost(link.kind, profile.length - (old ? view.linkProfile(layout, old)?.length ?? 0 : 0)) : 0;
+    const original = old && link === draft ? view.linkProfile(layout, old) : undefined;
+    const build = operating ? networkCost(link.kind, profile.length - (original?.length ?? 0)) : 0;
+    if (link.kind === 'road' && link === draft) {
+      comparison.hidden = false;
+      const row = (name: string, value: typeof profile) => `<tr><th scope="row">${name}</th>
+        <td>${format(value.length)} m</td><td>${format(value.slope * 100)} %</td>
+        <td>${value.slope > .15 ? '0 · pente excessive' : value.rotations}</td>
+        <td>${format(roadTonnes(value))} t</td></tr>`;
+      comparison.innerHTML = `<table>
+        <caption>Comparaison des pistes · 1 camion sur 8 h</caption>
+        <thead><tr><th scope="col">Tracé</th><th scope="col">Longueur</th><th scope="col">Pente maximale</th>
+        <th scope="col">Rotations</th><th scope="col">Capacité</th></tr></thead>
+        <tbody>${original ? row('Piste actuelle', original) : ''}${row('Brouillon', profile)}</tbody>
+      </table>`;
+    }
     display.textContent = (link.kind !== 'road' ? text
       : profile.slope > .15 ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
-      : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`) + (operating && link === draft ? ` · Travaux ${eur(build)}` : '');
+      : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`) + (operating && link === draft ? ` · Travaux ${eur(build)}${build > operating.cash() ? ' · Trésorerie insuffisante' : ''}` : '');
   }
   const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
   const run = host.querySelector<HTMLButtonElement>('[data-run]')!;

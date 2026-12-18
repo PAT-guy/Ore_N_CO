@@ -434,3 +434,9 @@ body.lvl-decouverte .adv { display: none !important; }
 #operationsEditor [data-lesson]:empty { display: none; }
 #operationsEditor [data-wallet] { color: #ffce91; }
 #quarryMonthReport { white-space: pre-line; line-height: 1.5; }
+[data-route-comparison] { overflow-x: auto; margin: .4rem 0 .75rem; }
+[data-route-comparison] table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+[data-route-comparison] caption { text-align: left; color: #ffce91; padding-bottom: .35rem; }
+[data-route-comparison] th, [data-route-comparison] td {
+  text-align: left; white-space: nowrap; padding: .3rem .5rem; border-bottom: 1px solid var(--line);
+}
