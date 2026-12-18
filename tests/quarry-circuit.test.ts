@@ -103,7 +103,7 @@ it('facture uniquement le surplus externe et conserve ce qui tient au dépôt', 
   expect(exported.costs - local.costs).toBeCloseTo(1400 * (2.5 + SPOIL_EXPORT_RATE));
   const restored = readQuarryShift(recordOperatingTicket(exported, false), extended);
   expect(restored.outsourceSpoil).toBe(true);
-  expect(restored.lastTicket).toMatchObject({ waste: 2400, exportedSpoil: 1400, spoilExportCost: 5600 });
+  expect(restored.lastTicket).toMatchObject({ waste: 2400, exportedSpoil: 1400, spoilExportCost: 5600, wasteMiningCost: 6000 });
 });
 
 it('demande une boucle d’eau raccordée pour laver sur un chantier en service', () => {

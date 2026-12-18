@@ -116,7 +116,7 @@ export function recordOperatingTicket(result: NonNullable<QuarryShiftState['last
     contract: contract && !contractComplete(contract, result.next.contractProgress) ? contract : undefined,
     serviceShifts: (result.next.serviceShifts ?? 0) + (expert && result.shipped > 0 ? 1 : 0),
     lastTicket: { processed: result.processed, shipped: result.shipped, revenue: result.revenue, costs: result.costs, waste: result.waste,
-      exportedSpoil: result.exportedSpoil, spoilExportCost: result.spoilExportCost },
+      exportedSpoil: result.exportedSpoil, spoilExportCost: result.spoilExportCost, wasteMiningCost: result.wasteMiningCost },
   };
 }
 

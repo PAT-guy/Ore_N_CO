@@ -155,7 +155,7 @@ export function mountSiteEditor(
     const ticket = quarry.lastTicket;
     if (ticket) host.querySelector('[data-result]')!.textContent =
       `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`
-      + (ticket.waste ? ` · Découverture ${formatT(ticket.waste)}` : '')
+      + (ticket.waste ? ` · Découverture ${formatT(ticket.waste)}${ticket.wasteMiningCost === undefined ? '' : ` pour ${eur(ticket.wasteMiningCost)}`}` : '')
       + (ticket.exportedSpoil && ticket.spoilExportCost !== undefined
         ? ` · Évacuées ${formatT(ticket.exportedSpoil)} pour ${eur(ticket.spoilExportCost)}` : '');
     lessonNext.hidden = true;
@@ -303,7 +303,13 @@ export function mountSiteEditor(
         : 'Vente au prix de référence des granulats.';
       const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
       const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
-      host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance
+      const perTonne = (amount: number) => (amount / result.shipped).toLocaleString('fr-FR', {
+        style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2,
+      }) + '/t';
+      const unitEconomics = result.shipped > 0
+        ? ` · Par tonne expédiée, prix moyen ${perTonne(result.revenue)} et coût du poste ${perTonne(result.costs)}.` : '';
+      host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance + unitEconomics
+        + (result.wasteMiningCost > 0 ? ` · Retrait des stériles ${eur(result.wasteMiningCost)}.` : '')
         + (result.waterUsed > 0 ? ` · Eau de lavage ${result.waterUsed.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m³ sur le poste · capacité ${result.flowWater} m³/h.` : '')
         + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
         + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
