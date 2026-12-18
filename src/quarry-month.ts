@@ -39,6 +39,17 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     return save && prepareSite(index, save);
   });
   const days = 30 - company.shifts % 30;
+  const reports = sites.map((site, index) => {
+    const saved = index === company.active ? current : company.sites[index].save;
+    const reasons = new Map<string, number>();
+    if (!site) {
+      const reason = !saved?.quarryOperating ? 'Chantier en préparation'
+        : !saved.siteLayout?.process?.hopper ? 'Trémie à raccorder et à sélectionner'
+        : 'Plan de fosse indisponible';
+      reasons.set(reason, days);
+    }
+    return { processed: 0, shipped: 0, waste: 0, revenue: 0, costs: 0, reasons };
+  });
   let cash = company.cash;
   for (let day = 0; day < days; day++) {
     for (const site of sites) {
@@ -49,7 +60,23 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       const maintenanceDue = expert && (state.serviceShifts ?? 0) >= SERVICE_INTERVAL;
       const shipping = quarryShipping(layout, profile, state.trucks, maintenanceDue);
       const result = simulateQuarryCircuit(state, layout, plan, shipping, true);
-      if (!(result.processed || result.shipped || result.waste) || result.costs > cash + 1e-6) continue;
+      const report = reports[site.index];
+      const blocked = result.costs > cash + 1e-6 ? 'Trésorerie insuffisante'
+        : result.processed || result.shipped || result.waste ? undefined
+        : result.waterBlocked ? 'Alimentation du lavage à raccorder'
+        : maintenanceDue ? 'Flotte à entretenir'
+        : result.inputLimit === 0 ? 'Alimentation nulle, circuit incomplet ou dépôt saturé'
+        : result.wasteLimit === 0 ? 'Place insuffisante pour les stériles'
+        : 'Aucun matériau accessible à traiter ou à expédier';
+      if (blocked) {
+        report.reasons.set(blocked, (report.reasons.get(blocked) ?? 0) + 1);
+        continue;
+      }
+      report.processed += result.processed;
+      report.shipped += result.shipped;
+      report.waste += result.waste;
+      report.revenue += result.revenue;
+      report.costs += result.costs;
       cash = Math.max(0, cash + result.revenue - result.costs);
       site.state = recordOperatingTicket(result, expert);
       site.ran++;
@@ -60,5 +87,5 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     return i !== company.active && result ? { ...site, save: { ...result.save, quarryShift: result.state } } : site;
   });
   return { company: { ...company, shifts: company.shifts + days, cash, sites: portfolio },
-    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days };
+    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days, reports };
 }

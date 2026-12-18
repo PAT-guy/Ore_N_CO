@@ -418,9 +418,12 @@ $('quarryAdvanceMonth').onclick = async () => {
     quarryCompany = result.company;
     budget = result.company.cash;
     if (result.current) quarryShift = result.current;
-    $('quarryMonthReport').textContent = result.company.sites.map((site, i) =>
-      `${site.name} · ${result.counts[i]} poste(s) exécuté(s) sur ${result.days}`).join(' / ')
-      + '. Un chantier sans circuit, sans réserve, sans trésorerie ou en attente d’entretien peut rester à l’arrêt.';
+    $('quarryMonthReport').textContent = result.company.sites.map((site, i) => {
+      const { processed, shipped, waste, revenue, costs, reasons } = result.reports[i];
+      const tonnes = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' t';
+      const totals = `${site.name} · ${result.counts[i]} poste(s) sur ${result.days} · ${tonnes(processed)} traitées · ${tonnes(shipped)} expédiées · ${tonnes(waste)} de stériles · Recettes ${money(revenue)} · Coûts ${money(costs)} · Solde ${money(revenue - costs)}`;
+      return totals + [...reasons].map(([reason, count]) => ` · ${reason} (${count} poste(s))`).join('');
+    }).join('\n');
     refresh();
     writeSave(snapshot());
   } catch (error) {

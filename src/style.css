@@ -433,3 +433,4 @@ body.lvl-decouverte .adv { display: none !important; }
 #quarryCompany, #operationsEditor [data-operating] { border: 1px solid #735b42; border-radius: 7px; padding: 8px 10px; margin-bottom: 8px; background: #1d2027; }
 #operationsEditor [data-lesson]:empty { display: none; }
 #operationsEditor [data-wallet] { color: #ffce91; }
+#quarryMonthReport { white-space: pre-line; line-height: 1.5; }
