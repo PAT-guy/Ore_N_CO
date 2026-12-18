@@ -1,6 +1,6 @@
 import { equipmentPrice, MOVE_RATE, networkCost, quarryShipping, recordOperatingTicket, RESTORE_COST, SERVICE_COST, SERVICE_INTERVAL, TRUCK_MAX, TRUCK_SHIFT_COST, WASTE_REUSE, type OperatingControls } from './quarry-operations';
 import { getLevel } from './level';
-import { GRANULATE_CONTRACTS, isContractId } from './granulate-contracts';
+import { GRANULATE_CONTRACTS, contractComplete, isContractId } from './granulate-contracts';
 import { simulateQuarryCircuit, SPOIL_EXPORT_RATE } from './quarry-circuit';
 import { mountGranulateEditor } from './granulate-editor';
 import { depotCapacity, nextRestorableColumn, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
@@ -128,7 +128,7 @@ export function mountSiteEditor(
   contractField.disabled = readonly;
   contractField.onchange = () => {
     const id = contractField.value;
-    quarry = { ...quarry, contract: isContractId(id) ? id : undefined };
+    quarry = { ...quarry, contract: isContractId(id) && !contractComplete(id, quarry.contractProgress) ? id : undefined };
     onChange(layout, production, quarry);
     renderProduction();
   };
@@ -262,8 +262,10 @@ export function mountSiteEditor(
       };
       contractField.replaceChildren(new Option('Marché libre', ''));
       for (const [id, order] of Object.entries(GRANULATE_CONTRACTS)) {
-        const done = isContractId(id) && (quarry.contractProgress?.[id] ?? 0) >= order.tonnes - 1e-6;
-        contractField.add(new Option(`${order.min}/${order.max} mm · ${order.client}${done ? ' (livrée)' : ''}`, id));
+        const done = isContractId(id) && contractComplete(id, quarry.contractProgress);
+        const option = new Option(`${order.min}/${order.max} mm · ${order.client}${done ? ' (livrée)' : ''}`, id);
+        option.disabled = done;
+        contractField.add(option);
       }
       contractField.value = quarry.contract ?? '';
       const activeId = quarry.contract;
@@ -296,7 +298,9 @@ export function mountSiteEditor(
         const missing = Math.max(0, contract.tonnes - delivered);
         contractStatus.textContent = `${eur(contract.price)}/t · ${formatT(delivered)} sur ${formatT(contract.tonnes)} livrées · `
           + (missing <= 1e-6 ? 'Commande livrée.' : `Reste ${formatT(missing)} · Prochain poste ${formatT(upcoming - delivered)}`);
-      } else contractStatus.textContent = 'Vente au prix de référence des granulats.';
+      } else contractStatus.textContent = Object.keys(quarry.contractProgress ?? {}).some(id => isContractId(id) && contractComplete(id, quarry.contractProgress))
+        ? 'Marché libre au prix de référence. Les commandes livrées restent visibles dans la liste.'
+        : 'Vente au prix de référence des granulats.';
       const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
       const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
       host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance

@@ -10,6 +10,10 @@ export type ContractProgress = Partial<Record<GranulateContractId, number>>;
 export const isContractId = (id: unknown): id is GranulateContractId =>
   typeof id === 'string' && Object.hasOwn(GRANULATE_CONTRACTS, id);
 
+export function contractComplete(id: GranulateContractId, progress?: ContractProgress) {
+  return (progress?.[id] ?? 0) >= GRANULATE_CONTRACTS[id].tonnes - 1e-6;
+}
+
 export function contractAccepts(id: GranulateContractId, total: number, fractions: Record<string, number>) {
   const { min, max } = GRANULATE_CONTRACTS[id];
   let accepted = 0;

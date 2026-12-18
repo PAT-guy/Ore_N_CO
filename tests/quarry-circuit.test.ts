@@ -75,7 +75,10 @@ it('honore le quota d’une commande à son tarif et écarte le dépôt de calib
   expect(sale.shipped).toBe(30);
   expect(sale.revenue).toBe(540);
   expect(sale.next.stocks).toMatchObject({ 4: 50, 5: 50 });
-  expect(readQuarryShift(sale.next, layout).contractProgress?.sand).toBe(300);
+  const recorded = recordOperatingTicket(sale, false);
+  expect(recorded.contract).toBeUndefined();
+  expect(readQuarryShift(sale.next, layout)).toMatchObject({ contract: undefined, contractProgress: { sand: 300 } });
+  expect(simulateQuarryCircuit(recorded, layout, { ...plan, sequence: [] }, new Map([[4, 60]])).shipped).toBe(50);
   expect(simulateQuarryCircuit(sale.next, layout, { ...plan, sequence: [] }, new Map([[4, 60]])).shipped).toBe(0);
 });
 

@@ -1,5 +1,5 @@
 import { SERVICE_INTERVAL, TRUCK_MAX } from './quarry-operations';
-import { GRANULATE_CONTRACTS, isContractId, type ContractProgress, type GranulateContractId } from './granulate-contracts';
+import { GRANULATE_CONTRACTS, contractComplete, isContractId, type ContractProgress, type GranulateContractId } from './granulate-contracts';
 import { NBX, NBY, NBZ, type BlockModel } from './blocks';
 import { readSiteProduction, simulateSiteShift, STOCK_CAPACITY, type ProductionLine, type SiteProduction } from './site-production';
 import type { FacilityKind, FacilitySize, SiteLayout } from './site-layout';
@@ -69,7 +69,8 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
   for (const [id, quantity] of Object.entries(saved?.contractProgress ?? {})) {
     if (isContractId(id) && valid(quantity)) contractProgress[id] = Math.min(quantity, GRANULATE_CONTRACTS[id].tonnes);
   }
-  const contract = isContractId(saved?.contract) ? saved.contract : undefined;
+  const contract = isContractId(saved?.contract) && !contractComplete(saved.contract, contractProgress)
+    ? saved.contract : undefined;
   const trucks: Record<number, number> = {};
   for (const f of layout.facilities) {
     const n = saved?.trucks?.[f.id];

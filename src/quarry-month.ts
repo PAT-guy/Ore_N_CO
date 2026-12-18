@@ -24,7 +24,9 @@ function prepareSite(index: number, save: QuarrySiteSave) {
   if (!designResult.shell) return undefined;
   const { height } = quarryTerrain(world.topZ);
   const facilities = new Map(layout.facilities.map(f => [f.id, f]));
-  const profile = (link: Link) => traceLink(link, facilities.get(link.from)!, facilities.get(link.to)!, height);
+  const roadProfiles = new Map(layout.links.filter(link => link.kind === 'road').map(link =>
+    [link, traceLink(link, facilities.get(link.from)!, facilities.get(link.to)!, height)] as const));
+  const profile = (link: Link) => roadProfiles.get(link);
   const plan: QuarryShiftPlan = {
     model, sequence: designResult.sequence, ore: new Set(designResult.ore),
     pricePerGrade: model.econ.rev[0] * world.province.commodities[0].factor,
@@ -36,14 +38,15 @@ function prepareSite(index: number, save: QuarrySiteSave) {
 export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSave, expert: boolean, riskFactor: (difficulty: number) => number) {
   const sites = company.sites.map((site, index) => {
     const save = index === company.active ? current : site.save;
-    return save && prepareSite(index, save);
+    return !site.monthlyPaused && save ? prepareSite(index, save) : undefined;
   });
   const days = 30 - company.shifts % 30;
   const reports = sites.map((site, index) => {
     const saved = index === company.active ? current : company.sites[index].save;
     const reasons = new Map<string, number>();
     if (!site) {
-      const reason = !saved?.quarryOperating ? 'Chantier en préparation'
+      const reason = company.sites[index].monthlyPaused ? 'Simulation mensuelle en pause'
+        : !saved?.quarryOperating ? 'Chantier en préparation'
         : !saved.siteLayout?.process?.hopper ? 'Trémie à raccorder et à sélectionner'
         : 'Plan de fosse indisponible';
       reasons.set(reason, days);
@@ -58,13 +61,16 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       const index = Math.floor((company.shifts + day) / 30) + save.holes.length + new Set(save.surveys.map(survey => survey.kind)).size;
       plan.marketFactor = marketIndex(save.seed, index, riskFactor(save.diff))[0];
       const maintenanceDue = expert && (state.serviceShifts ?? 0) >= SERVICE_INTERVAL;
-      const shipping = quarryShipping(layout, profile, state.trucks, maintenanceDue);
+      const issues = new Map<number, string>();
+      const shipping = quarryShipping(layout, profile, state.trucks, maintenanceDue, issues);
       const result = simulateQuarryCircuit(state, layout, plan, shipping, true);
       const report = reports[site.index];
+      const dispatchIssue = [...issues].find(([id]) => (state.stocks[id] ?? 0) > 0 && result.compatible.get(id) !== false);
       const blocked = result.costs > cash + 1e-6 ? 'Trésorerie insuffisante'
         : result.processed || result.shipped || result.waste ? undefined
         : result.waterBlocked ? 'Alimentation du lavage à raccorder'
         : maintenanceDue ? 'Flotte à entretenir'
+        : dispatchIssue ? `Dépôt ${dispatchIssue[0]} · ${dispatchIssue[1]}`
         : result.inputBlocker ? result.inputBlocker
         : result.wasteLimit === 0 ? 'Place insuffisante pour les stériles'
         : 'Aucun matériau accessible à traiter ou à expédier';

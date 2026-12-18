@@ -1,3 +1,4 @@
+import { contractComplete } from './granulate-contracts';
 import { SAVE_FORMAT, type SaveData } from './save';
 import { roadTonnes, type FacilityKind, type FacilitySize, type Link, type NetworkKind, type SiteLayout } from './site-layout';
 import type { ContextId } from './geology/environment';
@@ -9,7 +10,7 @@ export interface QuarryCompany {
   shifts: number;
   active: number;
   monthlyReports?: { month: number; summary: string }[];
-  sites: { name: string; save?: QuarrySiteSave }[];
+  sites: { name: string; save?: QuarrySiteSave; monthlyPaused?: boolean }[];
 }
 export const QUARRY_CONCESSIONS: ReadonlyArray<{ name: string; seed: number; context: ContextId; price: number; brief: string }> = [
   { name: 'Concession des Gravières', seed: 11, context: 'plaine', price: 120_000,
@@ -46,7 +47,7 @@ export function readQuarryCompany(data?: QuarryCompany): QuarryCompany | null {
       || !site.save.plan || typeof site.save.fingerprint !== 'string'))) return null;
     const save = site.save ? { ...site.save } : undefined;
     if (save && 'quarryCompany' in save) delete save.quarryCompany;
-    sites.push({ name: site.name.slice(0, 60), save });
+    sites.push({ name: site.name.slice(0, 60), save, monthlyPaused: site.monthlyPaused === true });
   }
   const monthlyReports = Array.isArray(data.monthlyReports) ? data.monthlyReports.filter(report =>
     report && Number.isSafeInteger(report.month) && report.month > 0 && typeof report.summary === 'string',
@@ -110,7 +111,9 @@ export function quarryShipping(
 
 export function recordOperatingTicket(result: NonNullable<QuarryShiftState['lastTicket']> & { next: QuarryShiftState },
   expert: boolean): QuarryShiftState {
+  const contract = result.next.contract;
   return { ...result.next,
+    contract: contract && !contractComplete(contract, result.next.contractProgress) ? contract : undefined,
     serviceShifts: (result.next.serviceShifts ?? 0) + (expert && result.shipped > 0 ? 1 : 0),
     lastTicket: { processed: result.processed, shipped: result.shipped, revenue: result.revenue, costs: result.costs, waste: result.waste,
       exportedSpoil: result.exportedSpoil, spoilExportCost: result.spoilExportCost },

@@ -417,7 +417,7 @@ function tutorialOrdersDone() {
 
 $('quarryAdvanceMonth').onclick = async () => {
   const company = quarryCompany;
-  if (!company || quarryMonthRunning || !tutorialOrdersDone()) return;
+  if (!company || !canAdvanceQuarryMonth(company)) return;
   quarryMonthRunning = true;
   renderQuarryCompany();
   $('quarryMonthReport').textContent = 'Simulation des postes de chaque concession…';
@@ -452,6 +452,22 @@ $('quarryAdvanceMonth').onclick = async () => {
   }
 };
 
+function expansionBlocker(company: QuarryCompany, index: number, price: number) {
+  if (!tutorialOrdersDone()) return 'Livre les deux commandes du chantier école pour ouvrir la première concession.';
+  if (index > 1) {
+    const previous = company.sites[index - 1];
+    const shipped = company.active === index - 1 ? quarryShift.dispatched : previous?.save?.quarryShift?.dispatched ?? 0;
+    if (shipped <= 1e-6) return `Expédie un premier lot depuis ${previous.name} pour débloquer cette concession.`;
+  }
+  if (budget < price) return `Il manque ${money(price - budget)} en trésorerie pour cet achat.`;
+  return '';
+}
+
+function canAdvanceQuarryMonth(company: QuarryCompany) {
+  return !quarryMonthRunning && tutorialOrdersDone() && company.sites.some((site, i) =>
+    !site.monthlyPaused && (i === company.active ? quarryOperating : site.save?.quarryOperating));
+}
+
 function renderQuarryCompany() {
   $('quarryCompany').hidden = !quarryCompany;
   if (!quarryCompany) return;
@@ -459,8 +475,7 @@ function renderQuarryCompany() {
   $('quarrySiteBrief').hidden = !brief;
   $('quarrySiteBrief').textContent = brief ?? '';
   $('quarryCompanyBalance').textContent = `Trésorerie de l’entreprise ${money(budget)} · Mois ${1 + Math.floor(quarryCompany.shifts / 30)} · ${quarryCompany.shifts} postes joués`;
-  $<HTMLButtonElement>('quarryAdvanceMonth').disabled = quarryMonthRunning || !tutorialOrdersDone()
-    || !(quarryOperating || quarryCompany.sites.some(site => site.save?.quarryOperating));
+  $<HTMLButtonElement>('quarryAdvanceMonth').disabled = !canAdvanceQuarryMonth(quarryCompany);
   const history = quarryCompany.monthlyReports ?? [];
   $('quarryHistoryLabel').hidden = !history.length;
   quarryHistory.replaceChildren(...history.map(report => new Option(`Mois ${report.month}`, String(report.month))).reverse());
@@ -475,6 +490,20 @@ function renderQuarryCompany() {
     button.disabled = quarryMonthRunning || quarryCompany?.active === i;
     button.onclick = () => switchQuarrySite(i);
     list.append(button);
+    if (quarryCompany?.active === i ? quarryOperating : site.save?.quarryOperating) {
+      const auto = document.createElement('label');
+      const toggle = document.createElement('input');
+      toggle.type = 'checkbox';
+      toggle.checked = !site.monthlyPaused;
+      toggle.disabled = quarryMonthRunning;
+      toggle.onchange = () => {
+        site.monthlyPaused = !toggle.checked;
+        writeSave(snapshot());
+        if (quarryCompany) $<HTMLButtonElement>('quarryAdvanceMonth').disabled = !canAdvanceQuarryMonth(quarryCompany);
+      };
+      auto.append(toggle, ` Simuler au mois · ${site.name}`);
+      list.append(auto);
+    }
     if (selectedReport && (quarryCompany?.active === i ? quarryOperating : site.save?.quarryOperating)) {
       const open = document.createElement('button');
       open.textContent = `Voir le chantier · ${site.name}`;
@@ -488,10 +517,13 @@ function renderQuarryCompany() {
   });
   const nextIndex = quarryCompany.sites.length;
   const offer = QUARRY_CONCESSIONS[nextIndex - 1];
+  const blocker = offer ? expansionBlocker(quarryCompany, nextIndex, offer.price) : '';
+  $('quarryExpansionStatus').hidden = !blocker;
+  $('quarryExpansionStatus').textContent = blocker;
   if (offer) {
     const buy = document.createElement('button');
     buy.textContent = `Acheter une concession · ${offer.name} · ${money(offer.price)}`;
-    buy.disabled = quarryMonthRunning || budget < offer.price || !tutorialOrdersDone();
+    buy.disabled = quarryMonthRunning || Boolean(blocker);
     buy.onclick = () => switchQuarrySite(nextIndex);
     list.append(buy);
   }
@@ -502,7 +534,7 @@ function switchQuarrySite(index: number) {
   if (!company || company.active === index || quarryMonthRunning) return;
   const purchase = !company.sites[index];
   const offer = purchase && index === company.sites.length ? QUARRY_CONCESSIONS[index - 1] : undefined;
-  if (purchase && (!offer || budget < offer.price || !tutorialOrdersDone())) return;
+  if (purchase && (!offer || expansionBlocker(company, index, offer.price))) return;
   $('quarryMonthReport').textContent = '';
   const { quarryCompany: _company, ...current } = snapshot();
   const sites = company.sites.slice();
@@ -510,7 +542,7 @@ function switchQuarrySite(index: number) {
   const existing = sites[index]?.save;
   const cash = budget - (offer?.price ?? 0);
   if (offer) sites.push({ name: offer.name });
-  else sites[index] = { name: sites[index].name };
+  else sites[index] = { ...sites[index], save: undefined };
   const next = { ...company, cash, active: index, sites };
   if (existing) restore({ ...existing, budget: cash, quarryCompany: next });
   else if (offer) {
