@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
 import { CELL_M, NX, NY, idx, type World } from './geology/engine';
-import { ROCK_INFO } from './geology/rocks';
+import { Rock, ROCK_INFO } from './geology/rocks';
 import type { Hole } from './drill';
 
 export function showOperations3d(
@@ -38,7 +38,11 @@ export function showOperations3d(
   let excavated = new Map<number, number>();
   let landscaped = new Set<number>();
   let terrainMode: 'initial' | 'project' | 'progress' = 'initial';
+  const exposedRocks = new Set<number>();
+  const rockColors = ROCK_INFO.map(rock => new THREE.Color().setRGB(
+    rock.color[0] / 255, rock.color[1] / 255, rock.color[2] / 255, THREE.SRGBColorSpace));
   function terrain() {
+    exposedRocks.clear();
     const positions: number[] = [];
     const colors: number[] = [];
     const floor = (x: number, y: number) => terrainMode === 'progress'
@@ -52,6 +56,22 @@ export function showOperations3d(
     const quad = (a: number[], b: number[], c: number[], d: number[], color: THREE.Color) => {
       for (const p of [a, b, d, b, c, d]) { positions.push(...p); colors.push(color.r, color.g, color.b); }
     };
+    const exposedColor = (x: number, y: number, k: number) => {
+      const rock = k >= 0 ? world.rock[idx(x, y, k)] : Rock.Air;
+      if (!rock) return excavation;
+      exposedRocks.add(rock);
+      return rockColors[rock];
+    };
+    const wall = (a: number[], b: number[], c: number[], d: number[], x: number, y: number) => {
+      const low = Math.min(a[1], b[1], c[1], d[1]);
+      const high = Math.max(a[1], b[1], c[1], d[1]);
+      const at = (p: number[], q: number[], z: number) =>
+        [p[0], Math.max(Math.min(p[1], q[1]), Math.min(z, Math.max(p[1], q[1]))), p[2]];
+      for (let k = Math.floor(low / CELL_M); k * CELL_M < high; k++) {
+        const bottom = k * CELL_M, top = bottom + CELL_M;
+        quad(at(a, d, bottom), at(b, c, bottom), at(b, c, top), at(a, d, top), exposedColor(x, y, k));
+      }
+    };
     for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) {
       const z = floor(x, y);
       const a = point(x, y, z), b = point(x, y + 1, z);
@@ -62,14 +82,14 @@ export function showOperations3d(
       if (world.river[y * NX + x] >= 100) color.lerp(new THREE.Color('#427e8c'), .6);
       if (world.veg[y * NX + x] > 0) color.lerp(new THREE.Color('#657942'), world.veg[y * NX + x] / 510);
       const restored = terrainMode === 'progress' && landscaped.has(Math.floor(y / BY) * NBX + Math.floor(x / BX));
-      quad(a, b, c, d, z < natural(x, y) ? restored ? recovered : excavation : color);
+      quad(a, b, c, d, z < natural(x, y) ? restored ? recovered : exposedColor(x, y, Math.ceil(z / CELL_M) - 1) : color);
       if (x + 1 < NX && z !== floor(x + 1, y)) {
         const neighbor = floor(x + 1, y);
-        quad(d, c, point(x + 1, y + 1, neighbor), point(x + 1, y, neighbor), excavation);
+        wall(d, c, point(x + 1, y + 1, neighbor), point(x + 1, y, neighbor), z < neighbor ? x : x + 1, y);
       }
       if (y + 1 < NY && z !== floor(x, y + 1)) {
         const neighbor = floor(x, y + 1);
-        quad(b, c, point(x + 1, y + 1, neighbor), point(x, y + 1, neighbor), excavation);
+        wall(b, c, point(x + 1, y + 1, neighbor), point(x, y + 1, neighbor), x, z < neighbor ? y : y + 1);
       }
     }
     const geometry = new THREE.BufferGeometry();
@@ -114,6 +134,7 @@ export function showOperations3d(
   traces.visible = false;
   scene.add(traces);
   const layoutGroup = new THREE.Group();
+  const flowGroup = new THREE.Group();
   scene.add(layoutGroup);
   const disposeLayout = () => {
     layoutGroup.traverse(object => {
@@ -122,6 +143,7 @@ export function showOperations3d(
         object.material.dispose();
       }
     });
+    flowGroup.clear();
     layoutGroup.clear();
   };
   const draw = () => renderer.render(scene, camera);
@@ -144,6 +166,24 @@ export function showOperations3d(
       for (let i = 1; i < points.length; i++) path.add(new THREE.LineCurve3(points[i - 1], points[i]));
       layoutGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, points.length * 2, link.kind === 'road' ? 3 : 1.4, 5),
         material(link === draft ? '#ffb841' : link.kind === 'road' ? '#e4bc83' : link.kind === 'belt' ? '#313e47' : '#32b5c6')));
+    }
+    layoutGroup.add(flowGroup);
+    const outletColors = { product: '#f0d26c', passing: '#75d9bb', oversize: '#d098ef' };
+    const byId = new Map(layout.facilities.map(f => [f.id, f]));
+    for (const link of layout.process?.links ?? []) {
+      const start = byId.get(link.from), end = byId.get(link.to);
+      if (!start || !end) continue;
+      const { points } = traceLink({ ...link, kind: 'belt' }, start, end, height);
+      if (points.length < 2) continue;
+      const path = new THREE.CurvePath<THREE.Vector3>();
+      const nodes = points.map(({ x, y, z }) => new THREE.Vector3(x, y + 14, z));
+      for (let i = 1; i < nodes.length; i++) path.add(new THREE.LineCurve3(nodes[i - 1], nodes[i]));
+      const color = outletColors[link.outlet];
+      flowGroup.add(new THREE.Mesh(new THREE.TubeGeometry(path, nodes.length * 2, 1.5, 5), material(color)));
+      const marker = new THREE.Mesh(new THREE.ConeGeometry(3.3, 10, 5), material(color));
+      marker.position.copy(path.getPointAt(.72));
+      marker.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), path.getTangentAt(.72));
+      flowGroup.add(marker);
     }
     for (const point of draft?.via ?? []) {
       const pin = new THREE.Mesh(new THREE.SphereGeometry(3, 8, 6), material('#ffb841'));
@@ -243,6 +283,7 @@ export function showOperations3d(
       return '';
     },
     columns: planned.size,
+    exposedLithologies: () => [...exposedRocks].sort((a, b) => a - b).map(rock => ROCK_INFO[rock]),
     focus,
     setTerrain(mode: typeof terrainMode) {
       terrainMode = mode;
@@ -260,6 +301,7 @@ export function showOperations3d(
       }
       return excavated.size > 0;
     },
+    showFlow(active: boolean) { flowGroup.visible = active; draw(); },
     showTraces(active: boolean) { traces.visible = active; draw(); },
     dispose() {
       observer.disconnect();

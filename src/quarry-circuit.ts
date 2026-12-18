@@ -2,7 +2,7 @@ import { TRUCK_SHIFT_COST } from './quarry-operations';
 import { contractAccepts, GRANULATE_CONTRACTS } from './granulate-contracts';
 import { granulateFlow } from './granulate-flow';
 import { depotCapacity, ROCK_PER_SHIFT, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
-import type { SiteLayout } from './site-layout';
+import { FACILITIES, type SiteLayout } from './site-layout';
 
 const HOURS = 8;
 const EPS = 1e-6;
@@ -62,7 +62,12 @@ export function simulateQuarryCircuit(
     const flow = granulateFlow(layout, tonnes / HOURS);
     if (flow.oversized * HOURS > EPS) return 'Blocs trop gros en entrée de machine';
     if (flow.disconnected * HOURS > EPS) return 'Une sortie du circuit est sans destination';
-    if (flow.capacityHeld * HOURS > EPS) return 'Capacité de traitement insuffisante';
+    if (flow.capacityHeld * HOURS > EPS) {
+      const limited = layout.facilities.filter(f => !depotCapacity(f.kind, f.size)
+        && ((flow.inputs.get(f.id) ?? 0) - (flow.processed.get(f.id) ?? 0)) * HOURS > EPS);
+      return 'Capacité de traitement insuffisante' + (limited.length
+        ? ' · ' + limited.map(f => `${FACILITIES[f.kind].name} ${f.id}`).join(', ') : '');
+    }
     if (flow.inCircuit * HOURS > EPS) return 'Matière bloquée dans un retour de circuit';
     if (operating && washWater(flow) > flowWater + EPS) return 'Débit d’eau de lavage insuffisant';
     const full = dispatch(flow).find(({ facility, total, delivered }) =>
@@ -72,7 +77,8 @@ export function simulateQuarryCircuit(
   }
 
   // Réduit l’alimentation avant extraction si une machine ou un dépôt sature.
-  let low = 0, high = waterBlocked ? 0 : Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
+  const requested = Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
+  let low = 0, high = waterBlocked ? 0 : requested;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (!feedObstacle(middle)) low = middle;
@@ -83,6 +89,7 @@ export function simulateQuarryCircuit(
     : configured.feed === 0 ? 'Alimentation de la trémie à l’arrêt'
     : configured.feed * HOURS < 1 ? 'Alimentation inférieure à une tonne par poste'
     : feedObstacle(1);
+  const inputRestriction = low > 0 && low < requested ? feedObstacle(low + 1) : undefined;
   const planned = granulateFlow(layout, low / HOURS);
   const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
     .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
@@ -120,5 +127,5 @@ export function simulateQuarryCircuit(
     ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, inputBlocker, inputRestriction, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
 }

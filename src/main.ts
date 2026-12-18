@@ -1,4 +1,4 @@
-import { CONCESSION_PRICE, readQuarryCompany, starterQuarry, type QuarryCompany } from './quarry-operations';
+import { QUARRY_CONCESSIONS, readQuarryCompany, starterQuarry, type QuarryCompany } from './quarry-operations';
 import { readQuarryShift } from './quarry-shift';
 import { readSiteProduction } from './site-production';
 import { readSiteLayout } from './site-layout';
@@ -477,11 +477,13 @@ function renderQuarryCompany() {
       list.append(open);
     }
   });
-  if (quarryCompany.sites.length < 2) {
+  const nextIndex = quarryCompany.sites.length;
+  const offer = QUARRY_CONCESSIONS[nextIndex - 1];
+  if (offer) {
     const buy = document.createElement('button');
-    buy.textContent = `Acheter une concession · ${money(CONCESSION_PRICE)}`;
-    buy.disabled = quarryMonthRunning || budget < CONCESSION_PRICE || !tutorialOrdersDone();
-    buy.onclick = () => switchQuarrySite(1);
+    buy.textContent = `Acheter une concession · ${offer.name} · ${money(offer.price)}`;
+    buy.disabled = quarryMonthRunning || budget < offer.price || !tutorialOrdersDone();
+    buy.onclick = () => switchQuarrySite(nextIndex);
     list.append(buy);
   }
 }
@@ -490,19 +492,20 @@ function switchQuarrySite(index: number) {
   const company = quarryCompany;
   if (!company || company.active === index || quarryMonthRunning) return;
   const purchase = !company.sites[index];
-  if (purchase && (index !== 1 || budget < CONCESSION_PRICE || !tutorialOrdersDone())) return;
+  const offer = purchase && index === company.sites.length ? QUARRY_CONCESSIONS[index - 1] : undefined;
+  if (purchase && (!offer || budget < offer.price || !tutorialOrdersDone())) return;
   $('quarryMonthReport').textContent = '';
   const { quarryCompany: _company, ...current } = snapshot();
   const sites = company.sites.slice();
   sites[company.active] = { ...sites[company.active], save: current };
   const existing = sites[index]?.save;
-  const cash = budget - (purchase ? CONCESSION_PRICE : 0);
-  if (purchase) sites.push({ name: 'Concession des Gravières' });
+  const cash = budget - (offer?.price ?? 0);
+  if (offer) sites.push({ name: offer.name });
   else sites[index] = { name: sites[index].name };
   const next = { ...company, cash, active: index, sites };
   if (existing) restore({ ...existing, budget: cash, quarryCompany: next });
-  else {
-    startFree(11, 'carriere', 'plaine', 0);
+  else if (offer) {
+    startFree(offer.seed, 'carriere', offer.context, 0);
     budget = cash;
     quarryCompany = next;
   }
@@ -2323,7 +2326,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
         : !started && !saved && doneM === 0 ? '<div class="hfoot"><button class="primary" data-go="first">Commencer la première mission</button></div>' : ''}
       <div class="hsteps"><div><b data-n="1">Observer</b>Lis la carte : roches, failles, rivières. C'est gratuit.</div><div><b data-n="2">Lever</b>Achète des levés pour voir sous la surface, sans certitude.</div><div><b data-n="3">Forer</b>Seul le forage prouve. Chaque mètre coûte.</div><div><b data-n="4">Décider</b>Estime, puis ouvre une mine ou abandonne à temps.</div></div>
       <div class="hgrid">
-        ${card('delivery-tutorial', 'Tutoriel · Livrer des granulats', 'Deux commandes pour apprendre à produire, trier et expédier.', 'Atelier · chantier équipé')}
+        ${card('delivery-tutorial', 'Entreprise de granulats', 'Commence par deux commandes guidées, puis développe ton entreprise et achète de nouvelles concessions.', 'Chantier équipé · progression sauvegardée')}
         ${card('launch-tutorial', 'Tutoriel · Lancer une carrière', 'Un forage guidé, une estimation et un premier lancement.', 'Atelier · forages gratuits')}
         ${card('campaign', 'Campagne', `${MISSIONS.length} missions courtes, de la lecture de carte à la décision de mine. Chacune enseigne une compétence.`, `${doneM} / ${MISSIONS.length} réussies`, doneM === 0 && !saved)}
         ${card('career', 'Carrière', 'Fais grandir ta société en explorant plusieurs concessions. Exploite, vends ou abandonne chaque projet.', career ? careerMoney(career.cash) + ' en trésorerie' : 'Capital de départ · 3 M$')}
@@ -2533,12 +2536,16 @@ let operationsEditor: (() => void) | undefined;
 const operationsDialog = $<HTMLDialogElement>('operations3d');
 const operationsProgress = $<HTMLInputElement>('operationsProgress');
 const operationsProgressStatus = $('operationsProgressStatus');
+const operationsLithologies = $('operationsLithologies');
 const operationsPreview = $<HTMLInputElement>('operationsPreview');
+const operationsFlow = $<HTMLInputElement>('operationsFlow');
 const operationsHoles = $<HTMLInputElement>('operationsHoles');
 let operationsView: ReturnType<typeof import('./operations3d').showOperations3d> | undefined;
 $('openOperations3d').onclick = async () => {
   operationsProgress.checked = operationsPreview.checked = operationsHoles.checked = false;
-  operationsProgressStatus.hidden = true;
+  operationsFlow.checked = true;
+  $('operationsFlowKey').hidden = false;
+  operationsProgressStatus.hidden = operationsLithologies.hidden = true;
   operationsProgress.disabled = operationsPreview.disabled = operationsHoles.disabled = true;
   $('operationsStatus').textContent = 'Chargement du terrain…';
   operationsDialog.showModal();
@@ -2607,17 +2614,35 @@ function updateOperationsProgress() {
   operationsProgressStatus.hidden = !available;
   if (available) {
     const total = Object.values(quarryShift.removed).reduce((sum, tonnes) => sum + tonnes, 0);
-    operationsProgressStatus.textContent = `Après ${quarryShift.shifts} poste(s) · ${fmtT(total)} retirées. En mode Avancement, les surfaces décapées apparaissent en ocre et les secteurs réaménagés en vert. Le relief traduit les tonnes retirées en hauteur moyenne.`;
+    operationsProgressStatus.textContent = `Après ${quarryShift.shifts} poste(s) · ${fmtT(total)} retirées. Les couleurs des fronts indiquent la lithologie et le vert uni indique les secteurs réaménagés. Le relief traduit les tonnes retirées en hauteur moyenne.`;
   }
+  updateOperationsLithologies();
+}
+function updateOperationsLithologies() {
+  const rocks = operationsView?.exposedLithologies() ?? [];
+  operationsLithologies.hidden = rocks.length === 0;
+  operationsLithologies.replaceChildren(...rocks.map(({ name, color }) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('span');
+    swatch.style.backgroundColor = `rgb(${color.join(', ')})`;
+    swatch.setAttribute('aria-hidden', 'true');
+    item.append(swatch, name);
+    return item;
+  }));
 }
 function chooseOperationsTerrain(mode: 'initial' | 'project' | 'progress') {
   operationsPreview.checked = mode === 'project';
   operationsProgress.checked = mode === 'progress';
   operationsView?.setTerrain(mode);
+  updateOperationsLithologies();
   operationsView?.focus(mode !== 'initial');
 }
 operationsProgress.onchange = () => chooseOperationsTerrain(operationsProgress.checked ? 'progress' : 'initial');
 operationsPreview.onchange = () => chooseOperationsTerrain(operationsPreview.checked ? 'project' : 'initial');
+operationsFlow.onchange = () => {
+  operationsView?.showFlow(operationsFlow.checked);
+  $('operationsFlowKey').hidden = !operationsFlow.checked;
+};
 operationsHoles.onchange = () => operationsView?.showTraces(operationsHoles.checked);
 $('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked || operationsProgress.checked);
 operationsDialog.onclose = () => {

@@ -44,6 +44,19 @@ it('bloque l’alimentation avant extraction quand une sortie utile reste libre'
   expect(shift).toMatchObject({ inputLimit: 0, processed: 0, waste: 0, shipped: 0 });
 });
 
+it('indique la contrainte quand la chaîne peut traiter une partie du débit demandé', () => {
+  const constrained: SiteLayout = {
+    ...layout,
+    facilities: layout.facilities.map(f => f.kind === 'screen' ? { ...f, size: 0 } : f),
+  };
+  const start = readQuarryShift(undefined, constrained);
+  const shift = simulateQuarryCircuit({ ...start, removed: { 0: 2400 } }, constrained, plan, new Map());
+  expect(shift).toMatchObject({
+    inputLimit: 480, processed: 480, inputBlocker: undefined,
+    inputRestriction: 'Capacité de traitement insuffisante · Crible 3',
+  });
+});
+
 it('honore le quota d’une commande à son tarif et écarte le dépôt de calibre incompatible', () => {
   const start = readQuarryShift(undefined, layout);
   const decap = simulateQuarryCircuit(start, layout, plan, new Map()).next;

@@ -76,5 +76,5 @@ export function granulateFlow(layout: SiteLayout, feedOverride?: number) {
     pending = next;
   }
   const inCircuit = [...pending.values()].reduce((total, stream) => total + sum(stream), 0);
-  return { feed, inputs, sinks, edges, disconnected, capacityHeld, oversized, inCircuit };
+  return { feed, inputs, processed, sinks, edges, disconnected, capacityHeld, oversized, inCircuit };
 }

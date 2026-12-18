@@ -196,14 +196,21 @@
       <label><input id="operationsProgress" type="checkbox"> Avancement du chantier</label>
       <label><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
       <label><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
+      <label><input id="operationsFlow" type="checkbox" checked> Flux de granulats</label>
       <button id="operationsFocus">Recentrer</button>
       <form method="dialog"><button>Fermer</button></form>
     </div>
     <p id="operationsStatus" role="status"></p>
     <p id="operationsProgressStatus" hidden></p>
-    <div id="operationsEditor"></div>
-    <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
-    <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>
+    <ul id="operationsLithologies" aria-label="Lithologies visibles dans la fosse" hidden></ul>
+    <div id="operationsWorkspace">
+      <div id="operationsEditor"></div>
+      <div id="operationsViewport">
+        <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
+        <p id="operationsFlowKey" class="hint">Flux · <b>Produit</b> <b>Passant</b> <b>Refus</b></p>
+        <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>
+      </div>
+    </div>
   </dialog>
   <dialog id="volume" aria-labelledby="volumeTitle">
     <div class="dhead"><h2 id="volumeTitle">Sous-sol en 3D</h2><form method="dialog"><button>Fermer</button></form></div>

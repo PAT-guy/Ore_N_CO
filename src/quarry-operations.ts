@@ -1,5 +1,6 @@
 import { SAVE_FORMAT, type SaveData } from './save';
 import { roadTonnes, type FacilityKind, type FacilitySize, type Link, type NetworkKind, type SiteLayout } from './site-layout';
+import type { ContextId } from './geology/environment';
 import type { QuarryShiftState } from './quarry-shift';
 
 export type QuarrySiteSave = Omit<SaveData, 'quarryCompany'>;
@@ -10,7 +11,10 @@ export interface QuarryCompany {
   monthlyReports?: { month: number; summary: string }[];
   sites: { name: string; save?: QuarrySiteSave }[];
 }
-export const CONCESSION_PRICE = 120_000;
+export const QUARRY_CONCESSIONS: ReadonlyArray<{ name: string; seed: number; context: ContextId; price: number }> = [
+  { name: 'Concession des Gravières', seed: 11, context: 'plaine', price: 120_000 },
+  { name: 'Concession du Plateau', seed: 29, context: 'plateau', price: 240_000 },
+];
 export const RESTORE_COST = 2500;
 export const TRUCK_SHIFT_COST = 360;
 export const TRUCK_MAX = 4;
@@ -30,7 +34,7 @@ export const equipmentPrice = (kind: FacilityKind, size: FacilitySize) => PRICES
 
 export function readQuarryCompany(data?: QuarryCompany): QuarryCompany | null {
   if (!data || !Number.isFinite(data.cash) || data.cash < 0 || !Number.isSafeInteger(data.shifts) || data.shifts < 0
-    || !Array.isArray(data.sites) || data.sites.length < 1 || data.sites.length > 2
+    || !Array.isArray(data.sites) || data.sites.length < 1 || data.sites.length > 1 + QUARRY_CONCESSIONS.length
     || !Number.isInteger(data.active) || !data.sites[data.active]) return null;
   const sites: QuarryCompany['sites'] = [];
   for (const site of data.sites) {

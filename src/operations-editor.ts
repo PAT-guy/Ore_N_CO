@@ -48,6 +48,7 @@ export function mountSiteEditor(
     <p role="status">Plan d’implantation · choisis deux installations pour mesurer une liaison.</p>
     <p data-profile></p>
     <div data-route-comparison hidden></div>
+    <p data-route-impact aria-live="polite" hidden></p>
     <details data-granulate><summary>Circuit de granulats</summary><div data-granulate-editor></div></details>
     <details data-production>
       <summary>${operating ? 'Production du chantier' : quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
@@ -165,7 +166,7 @@ export function mountSiteEditor(
     };
     if ((quarry.contractProgress?.sand ?? 0) < 300 - 1e-6) {
       if (quarry.contract !== 'sand') set('Première commande · 300 t de sable 0/4 attendent dans le stock 5. Suis la piste jusqu’à la bascule.', 'Préparer la livraison 0/4', () => prepareOrder('sand'));
-      else set('Première commande · lis le tonnage prévu puis joue un poste. Le ticket indique la recette et les coûts.', 'Voir la livraison', () => prepareOrder('sand'));
+      else set('Première commande · lis le tonnage prévu puis joue un poste. Pour tester un autre trajet, utilise Modifier la piste au stock 5 et compare la capacité avec la livraison prévue.', 'Voir la livraison', () => prepareOrder('sand'));
     } else if ((quarry.contractProgress?.gravel ?? 0) < 450 - 1e-6) {
       const setting = layout.process?.apertures[3] ?? 4;
       if (setting !== 8) set('Deuxième commande · le client demande du 4/8. Dans le circuit, sélectionne Broyeur 3 et règle sa sortie à 8 mm. Le crible de 4 mm enverra son refus au stock 7.', 'Ouvrir le circuit', () => {
@@ -180,10 +181,12 @@ export function mountSiteEditor(
         if (layout.process) save({ ...layout, process: { ...layout.process, feed: 100 } });
       });
       else set('Deuxième commande · vérifie le stock 7 et joue des postes jusqu’à expédier les 450 t de 4/8.', 'Préparer la livraison 4/8', () => prepareOrder('gravel'));
-    } else set('Les deux commandes sont livrées. Tu peux modifier le circuit, réinvestir ou acheter une deuxième concession dans Exploiter.');
+    } else set('Les deux commandes sont livrées. Retourne dans Exploiter pour acheter une concession ou simuler un mois. Tu pourras revenir à la carrière de départ depuis la liste des sites.');
   }
   function renderProduction() {
     renderOperating();
+    const routeImpact = host.querySelector<HTMLElement>('[data-route-impact]')!;
+    routeImpact.hidden = true;
     const circuitPlan = layout.process?.hopper ? quarryPlan : undefined;
     host.querySelector<HTMLElement>('[data-environment]')!.hidden = !operating || !circuitPlan;
     lineSelect.closest('label')!.hidden = Boolean(circuitPlan);
@@ -218,6 +221,22 @@ export function mountSiteEditor(
         operating ? quarry.trucks : undefined, maintenanceDue, transportIssues);
       const reference = operating ? { ...circuitPlan, marketFactor: operating.marketFactor() } : circuitPlan;
       const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating));
+      if (draft?.kind === 'road') {
+        const proposed = withLink(draft);
+        const proposedShipping = quarryShipping(proposed, link => view.linkProfile(proposed, link),
+          operating ? quarry.trucks : undefined, maintenanceDue);
+        const forecast = simulateQuarryCircuit(quarry, proposed, reference, proposedShipping, Boolean(operating));
+        const affected = depots.find(depot => [draft?.from, draft?.to].includes(depot.id));
+        if (affected && (shipping.has(affected.id) || proposedShipping.has(affected.id))) {
+          const capacityBefore = shipping.get(affected.id) ?? 0;
+          const capacityAfter = proposedShipping.get(affected.id) ?? 0;
+          routeImpact.textContent = `Prochain poste avec ce tracé · Capacité du dépôt ${affected.id} ${formatT(capacityBefore)} → ${formatT(capacityAfter)} · Total expédié ${formatT(result.shipped)} → ${formatT(forecast.shipped)} · Solde du poste ${eur(result.revenue - result.costs)} → ${eur(forecast.revenue - forecast.costs)}. Les travaux sont facturés séparément.`;
+          if (capacityBefore !== capacityAfter && Math.abs(result.shipped - forecast.shipped) < 1e-6) {
+            routeImpact.textContent += ' Le changement de capacité ne modifie pas les livraisons pour ce poste et cette commande.';
+          }
+          routeImpact.hidden = false;
+        }
+      }
       if (contract && activeId) {
         const delivered = quarry.contractProgress?.[activeId] ?? 0;
         const upcoming = result.next.contractProgress?.[activeId] ?? delivered;
@@ -232,7 +251,8 @@ export function mountSiteEditor(
         + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
         + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
         + (operating && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent.' : '')
-        + (result.inputBlocker ? ' · ' + result.inputBlocker + '.' : '');
+        + (result.inputBlocker ? ' · ' + result.inputBlocker + '.' : '')
+        + (result.inputRestriction ? ` · Alimentation réduite à ${formatT(result.inputLimit)} sur le poste. ${result.inputRestriction}.` : '');
       host.querySelector('[data-balance]')!.textContent =
         `Postes simulés ${quarry.shifts} · Total expédié ${formatT(quarry.dispatched)} · Solde cumulé ${eur(quarry.revenue - quarry.costs)}`;
       for (const depot of depots) {
