@@ -381,7 +381,9 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
           { ...base, method: 'ug' },
           ...(model.econ.bulkSlot >= 0 ? [{ ...base, rail: true }, { ...base, method: 'ug' as const, rail: true }] : []),
         ];
-        const choices = candidates.map(candidate => ({ candidate, outcome: forecast(model, candidate) }))
+        const eligible = quarryCompany && offersQuarryOperation()
+          ? candidates.filter(candidate => candidate.method === 'pit') : candidates;
+        const choices = eligible.map(candidate => ({ candidate, outcome: forecast(model, candidate) }))
           .filter(choice => choice.outcome.oreT > 0).sort((a, b) => b.outcome.npv - a.outcome.npv);
         if (choices.length) { Object.assign(plan, choices[0].candidate); syncPlanControls(); }
         launchGuidePlanTried = !choices.length;
@@ -506,6 +508,8 @@ function switchQuarrySite(index: number) {
   if (existing) restore({ ...existing, budget: cash, quarryCompany: next });
   else if (offer) {
     startFree(offer.seed, 'carriere', offer.context, 0);
+    Object.assign(plan, { cutoff: 0, capacity: .5 });
+    syncPlanControls();
     budget = cash;
     quarryCompany = next;
   }

@@ -150,13 +150,50 @@ export function mountSiteEditor(
     if (ticket) host.querySelector('[data-result]')!.textContent =
       `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`;
     lessonNext.hidden = true;
-    if (!operating.tutorial) return;
     const set = (text: string, label?: string, action?: () => void) => {
       lesson.textContent = text;
       lessonNext.hidden = !action;
       lessonNext.textContent = label ?? '';
       lessonNext.onclick = action ?? null;
     };
+    if (!operating.tutorial) {
+      if (quarry.dispatched > 1e-6) { set(''); return; }
+      const has = (kind: FacilityKind) => layout.facilities.some(f => f.kind === kind);
+      const place = (kind: FacilityKind, text: string) => set(text, `Placer · ${FACILITIES[kind].name}`, () => {
+        field('kind').value = kind;
+        field('kind').dispatchEvent(new Event('change'));
+        host.querySelector<HTMLButtonElement>('[data-action="place"]')!.click();
+        view.canvas.scrollIntoView({ block: 'center' });
+      });
+      if (!has('hopper')) place('hopper', 'Le plan est en service. Place une trémie sur une zone dégagée pour recevoir le brut.');
+      else if (!has('crusher') && !has('mill') && !has('screen') && !has('wash')) {
+        place('crusher', 'Place un concasseur près de la trémie. Vérifie sa taille et son prix avant de choisir son emplacement.');
+      } else if (!has('stock') && !has('silos')) place('stock', 'Place un stock pour recevoir les granulats traités.');
+      else if (!has('waste')) place('waste', 'Place un dépôt de stériles. La découverture a besoin de place avant de dégager le brut.');
+      else if (!has('scale')) place('scale', 'Place la bascule près du stock pour peser et expédier les granulats.');
+      else if (!layout.process?.hopper || !layout.process.feed || !layout.process.links.some(link =>
+        layout.facilities.some(f => f.id === link.to && (f.kind === 'stock' || f.kind === 'silos')))) {
+        set('Sélectionne la trémie, puis raccorde ses sorties. Pour un circuit simple, relie la trémie au concasseur, puis le concasseur au stock. Règle ensuite le débit du brut.', 'Ouvrir le circuit', () => {
+          circuit.open = true;
+          circuit.querySelector('select')?.focus();
+        });
+      } else {
+        const connected = layout.links.some(link => {
+          if (link.kind !== 'road') return false;
+          const from = layout.facilities.find(f => f.id === link.from)?.kind;
+          const to = layout.facilities.find(f => f.id === link.to)?.kind;
+          return (from === 'scale' && (to === 'stock' || to === 'silos'))
+            || (to === 'scale' && (from === 'stock' || from === 'silos'));
+        });
+        set(connected
+          ? 'Vérifie la prévision, puis simule un poste. La découverture peut prendre plusieurs postes avant la première livraison.'
+          : 'Dans Production du chantier, trace une piste entre le stock et la bascule, puis vérifie la prévision.', 'Voir la production', () => {
+          workshop.open = true;
+          workshop.querySelector('summary')?.focus();
+        });
+      }
+      return;
+    }
     const prepareOrder = (order: 'sand' | 'gravel') => {
       contractField.value = order;
       contractField.dispatchEvent(new Event('change'));
