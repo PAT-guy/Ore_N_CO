@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { BlockModel } from '../src/blocks';
-import { readQuarryShift, simulateQuarryShift } from '../src/quarry-shift';
+import { nextRestorableColumn, readQuarryShift, simulateQuarryShift, takeQuarryFeed } from '../src/quarry-shift';
 import type { ProductionLine } from '../src/site-production';
 
 it('décape avant de produire et conserve les tonnes et la valeur en stock après reprise', () => {
@@ -22,4 +22,19 @@ it('décape avant de produire et conserve les tonnes et la valeur en stock aprè
   expect(third).toMatchObject({ waste: 0, processed: 0, shipped: 500, stockEnd: 0, revenue: 5000, costs: 500 });
   expect(third.next.dispatched).toBe(1000);
   expect(third.next.removed).toEqual({ 0: 2400, 1: 1000 });
+});
+
+it('propose un secteur épuisé et le protège après son réaménagement', () => {
+  const layout = { facilities: [], links: [] };
+  const above = 40 * 40;
+  const tonnes = new Float32Array(above + 1);
+  tonnes[0] = 100;
+  tonnes[above] = 100;
+  const model = { tonnes, grade: [new Float32Array(above + 1)] } as unknown as BlockModel;
+  const plan = { model, sequence: [above], ore: new Set([above]), marketFactor: 1, pricePerGrade: 20 };
+  const state = { ...readQuarryShift(undefined, layout), removed: { [above]: 100 } };
+  expect(nextRestorableColumn(state, plan)).toBe(0);
+  const restored = { ...state, restored: [0] };
+  expect(nextRestorableColumn(restored, plan)).toBeUndefined();
+  expect(takeQuarryFeed(restored, 1000, { ...plan, sequence: [above, 0], ore: new Set([0]) }).oreTonnes).toBe(0);
 });

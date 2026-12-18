@@ -1,3 +1,4 @@
+import { SERVICE_INTERVAL, TRUCK_MAX } from './quarry-operations';
 import { GRANULATE_CONTRACTS, isContractId, type ContractProgress, type GranulateContractId } from './granulate-contracts';
 import { NBX, NBY, NBZ, type BlockModel } from './blocks';
 import { readSiteProduction, simulateSiteShift, STOCK_CAPACITY, type ProductionLine, type SiteProduction } from './site-production';
@@ -11,6 +12,11 @@ export interface QuarryShiftState extends SiteProduction {
   fractions?: Record<number, Record<string, number>>;
   contract?: GranulateContractId;
   contractProgress?: ContractProgress;
+  lastTicket?: { processed: number; shipped: number; revenue: number; costs: number };
+  serviceShifts?: number;
+  trucks?: Record<number, number>;
+  spoil?: number;
+  restored?: number[];
   revenue: number;
   costs: number;
 }
@@ -62,7 +68,17 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
     if (isContractId(id) && valid(quantity)) contractProgress[id] = Math.min(quantity, GRANULATE_CONTRACTS[id].tonnes);
   }
   const contract = isContractId(saved?.contract) ? saved.contract : undefined;
-  return { ...production, raw: 0, removed, stockValue, fractions, contract, contractProgress,
+  const trucks: Record<number, number> = {};
+  for (const f of layout.facilities) {
+    const n = saved?.trucks?.[f.id];
+    if (typeof n === 'number' && Number.isInteger(n) && n >= 0 && n <= TRUCK_MAX) trucks[f.id] = n;
+  }
+  const restored = Array.isArray(saved?.restored)
+    ? [...new Set(saved.restored.filter(col => Number.isInteger(col) && col >= 0 && col < NBX * NBY))] : [];
+  const ticket = saved?.lastTicket;
+  const lastTicket = ticket && [ticket.processed, ticket.shipped, ticket.revenue, ticket.costs].every(valid)
+    ? { processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs } : undefined;
+  return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };
 }
@@ -74,15 +90,17 @@ export function depotCapacity(kind: FacilityKind, size: FacilitySize) {
   return 0;
 }
 
-export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: QuarryShiftPlan) {
+export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: QuarryShiftPlan, wasteLimit = Infinity) {
   let oreTonnes = 0, waste = 0, value = 0;
   const removed = { ...state.removed };
+  const restored = new Set(state.restored);
   if (capacity > 0) for (const block of plan.sequence) {
+    if (restored.has(block % (NBX * NBY))) continue;
     if (oreTonnes >= capacity || oreTonnes + waste >= ROCK_PER_SHIFT) break;
     const available = Math.max(0, Math.floor(plan.model.tonnes[block]) - (removed[block] ?? 0));
     const ore = plan.ore.has(block);
-    const tonnes = Math.min(available, ROCK_PER_SHIFT - oreTonnes - waste, ore ? capacity - oreTonnes : Infinity);
-    if (!tonnes) continue;
+    const tonnes = Math.min(available, ROCK_PER_SHIFT - oreTonnes - waste, ore ? capacity - oreTonnes : wasteLimit - waste);
+    if (!tonnes) { if (available > 0 && !ore) break; continue; }
     removed[block] = (removed[block] ?? 0) + tonnes;
     if (ore) {
       oreTonnes += tonnes;
@@ -90,6 +108,18 @@ export function takeQuarryFeed(state: QuarryShiftState, capacity: number, plan: 
     } else waste += tonnes;
   }
   return { oreTonnes, waste, value, removed };
+}
+
+export function nextRestorableColumn(state: QuarryShiftState, plan: QuarryShiftPlan) {
+  const groups = new Map<number, boolean>();
+  for (const block of plan.sequence) {
+    const column = block % (NBX * NBY);
+    const complete = (state.removed[block] ?? 0) >= Math.floor(plan.model.tonnes[block]);
+    groups.set(column, (groups.get(column) ?? true) && complete);
+  }
+  const restored = new Set(state.restored);
+  for (const [column, complete] of groups) if (complete && !restored.has(column)) return column;
+  return undefined;
 }
 
 export function simulateQuarryShift(state: QuarryShiftState, line: ProductionLine, roadCapacity: number, plan: QuarryShiftPlan) {

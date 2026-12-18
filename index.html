@@ -93,6 +93,14 @@
               <div class="row"><button id="launchNext" type="button" class="primary"></button><button id="launchHelpDrill" type="button">Retour aux forages</button></div>
             </section>
             <h2>Production</h2>
+            <section id="quarryCompany" hidden aria-label="Entreprise">
+              <p id="quarryCompanyBalance"></p>
+              <div id="quarryCompanySites" class="row"></div>
+              <button id="quarryAdvanceMonth" type="button">Avancer jusqu’au mois suivant</button>
+              <p id="quarryMonthReport" role="status"></p>
+            </section>
+            <p id="quarryOperatingStatus" role="status" hidden></p>
+            <button type="button" class="primary" id="activateQuarry" hidden>Mettre la carrière en service</button>
             <div id="prices" class="hint"></div>
             <div class="row"><button id="openMine">Concevoir la mine</button><button id="openOperations3d" type="button">Vue d’exploitation 3D</button></div>
           </div>

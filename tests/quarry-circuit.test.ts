@@ -64,3 +64,38 @@ it('honore le quota d’une commande à son tarif et écarte le dépôt de calib
   expect(readQuarryShift(sale.next, layout).contractProgress?.sand).toBe(300);
   expect(simulateQuarryCircuit(sale.next, layout, { ...plan, sequence: [] }, new Map([[4, 60]])).shipped).toBe(0);
 });
+
+it('borne la découverture au dépôt disponible dans un chantier en service', () => {
+  const clean = readQuarryShift(undefined, layout);
+  expect(simulateQuarryCircuit(clean, layout, plan, new Map(), true).waste).toBe(0);
+  const extended: SiteLayout = { ...layout, facilities: [...layout.facilities,
+    { id: 8, kind: 'waste', size: 0, x: 300, z: 50 }] };
+  const shift = simulateQuarryCircuit(clean, extended, plan, new Map(), true);
+  expect(shift.waste).toBe(1000);
+  expect(shift.next.spoil).toBe(1000);
+  expect(simulateQuarryCircuit(shift.next, extended, plan, new Map(), true).waste).toBe(0);
+});
+
+it('demande une boucle d’eau raccordée pour laver sur un chantier en service', () => {
+  const extended: SiteLayout = { ...layout, facilities: [...layout.facilities,
+    { id: 6, kind: 'wash', size: 2, x: 300, z: 50 },
+    { id: 7, kind: 'pond', size: 0, x: 300, z: 100 },
+    { id: 8, kind: 'pump', size: 0, x: 350, z: 100 },
+    { id: 9, kind: 'waste', size: 2, x: 400, z: 100 }],
+    process: { ...layout.process!, links: [
+      { from: 1, to: 2, outlet: 'product' },
+      { from: 2, to: 6, outlet: 'product' },
+      { from: 6, to: 4, outlet: 'oversize' },
+      { from: 6, to: 9, outlet: 'passing' },
+    ] },
+  };
+  const start = readQuarryShift(undefined, extended);
+  expect(simulateQuarryCircuit(start, extended, plan, new Map(), true).waterBlocked).toBe(true);
+  const connected: SiteLayout = { ...extended, links: [
+    { kind: 'pipe', from: 7, to: 8 }, { kind: 'pipe', from: 8, to: 6 },
+  ] };
+  expect(simulateQuarryCircuit(start, connected, plan, new Map(), true).waste).toBe(2400);
+  const after = simulateQuarryCircuit({ ...start, removed: { 0: 2400 } }, connected, plan, new Map(), true);
+  expect(after.processed).toBe(800);
+  expect(after.waterCosts).toBeCloseTo(96);
+});

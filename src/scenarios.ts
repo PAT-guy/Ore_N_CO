@@ -20,6 +20,7 @@ export interface ScenarioState {
   /** outils et onglets déjà utilisés dans la partie en cours */
   toolsUsed: number;
   tabsUsed: number;
+  deliveries?: { sand: number; gravel: number };
 }
 
 export interface Scenario {
@@ -38,6 +39,8 @@ export interface Scenario {
   freeSurveys?: SurveyKind[];
   /** forages déjà en place au départ : grille (pas en cellules) et zone */
   preHoles?: { x0: number; y0: number; x1: number; y1: number; step: number; len: number };
+  /** Chantier école déjà implanté pour les premières commandes. */
+  deliveryTutorial?: boolean;
   /** Dernier forage que le joueur prépare et valide lui-même dans le tutoriel. */
   launchTarget?: { x: number; y: number; cells: number };
   /** texte de l'objectif et mesure de progression (0 à 1) */
@@ -124,6 +127,19 @@ export const MISSIONS: Scenario[] = [
 ];
 
 export const ATELIERS: Scenario[] = [
+  {
+    id: 'a12', kind: 'atelier', title: 'Livrer ses premiers granulats', skill: 'Production, stocks et commandes',
+    intro: 'La carrière école a déjà ses sondages, ses installations et un premier lot de sable. Ouvre Exploiter puis la vue 3D pour mettre le chantier en service. Les deux commandes t’apprennent à expédier un stock puis à changer de calibre.',
+    seed: 13, province: 'carriere', ctx: 'plaine', diff: 0, freeDrill: true, deliveryTutorial: true,
+    preHoles: { x0: 110, y0: 38, x1: 118, y1: 46, step: 4, len: 20 },
+    goal: 'Livrer une première commande en 0/4, puis transformer le circuit pour produire du 4/8.',
+    progress: (s) => {
+      const completed = Number((s.deliveries?.sand ?? 0) >= 300 - 1e-6) + Number((s.deliveries?.gravel ?? 0) >= 450 - 1e-6);
+      return { value: completed / 2, label: `${completed} / 2 commandes livrées` };
+    },
+    endOnSuccess: false,
+  },
+
   {
     id: 'a11', kind: 'atelier', title: 'Lancer sa première carrière', skill: 'Du forage au lancement',
     intro: 'Huit forages sont déjà disponibles. Ouvre « Exploiter » et suis le tutoriel pour compléter l’étude, lire les blocs estimés et lancer ta carrière.',

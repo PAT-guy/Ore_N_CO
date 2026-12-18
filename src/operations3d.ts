@@ -1,3 +1,4 @@
+import { quarryTerrain } from './quarry-terrain';
 import { excavationProgress } from './excavation-progress';
 import { facilityModel } from './facility-models';
 import { FACILITIES, SIZES, traceLink, type Link, type Facility, type SiteLayout } from './site-layout';
@@ -32,15 +33,10 @@ export function showOperations3d(
     }
   }
 
-  const natural = (x: number, y: number) => {
-    const a = Math.min(NX - 1, Math.max(0, x));
-    const b = Math.min(NY - 1, Math.max(0, y));
-    return (world.topZ[b * NX + a] + 1) * CELL_M;
-  };
-  const corner = (x: number, y: number) =>
-    (natural(x, y) + natural(x - 1, y) + natural(x, y - 1) + natural(x - 1, y - 1)) / 4;
+  const { natural, corner, height } = quarryTerrain(world.topZ);
 
   let excavated = new Map<number, number>();
+  let landscaped = new Set<number>();
   let terrainMode: 'initial' | 'project' | 'progress' = 'initial';
   function terrain() {
     const positions: number[] = [];
@@ -52,6 +48,7 @@ export function showOperations3d(
     const point = (x: number, y: number, ceiling: number) =>
       [x * CELL_M, Math.min(corner(x, y), ceiling), y * CELL_M];
     const excavation = new THREE.Color(terrainMode === 'progress' ? '#c5905d' : '#a49a87');
+    const recovered = new THREE.Color('#738c48');
     const quad = (a: number[], b: number[], c: number[], d: number[], color: THREE.Color) => {
       for (const p of [a, b, d, b, c, d]) { positions.push(...p); colors.push(color.r, color.g, color.b); }
     };
@@ -64,7 +61,8 @@ export function showOperations3d(
       color.setRGB(...rock.color.map(value => value / 255) as [number, number, number], THREE.SRGBColorSpace);
       if (world.river[y * NX + x] >= 100) color.lerp(new THREE.Color('#427e8c'), .6);
       if (world.veg[y * NX + x] > 0) color.lerp(new THREE.Color('#657942'), world.veg[y * NX + x] / 510);
-      quad(a, b, c, d, z < natural(x, y) ? excavation : color);
+      const restored = terrainMode === 'progress' && landscaped.has(Math.floor(y / BY) * NBX + Math.floor(x / BX));
+      quad(a, b, c, d, z < natural(x, y) ? restored ? recovered : excavation : color);
       if (x + 1 < NX && z !== floor(x + 1, y)) {
         const neighbor = floor(x + 1, y);
         quad(d, c, point(x + 1, y + 1, neighbor), point(x + 1, y, neighbor), excavation);
@@ -117,14 +115,6 @@ export function showOperations3d(
   scene.add(traces);
   const layoutGroup = new THREE.Group();
   scene.add(layoutGroup);
-  const height = (x: number, z: number) => {
-    const i = Math.floor(x / CELL_M), j = Math.floor(z / CELL_M);
-    const a = x / CELL_M - i, b = z / CELL_M - j;
-    const west = corner(i, j + 1), east = corner(i + 1, j);
-    return a + b <= 1
-      ? corner(i, j) * (1 - a - b) + west * b + east * a
-      : corner(i + 1, j + 1) * (a + b - 1) + west * (1 - a) + east * (1 - b);
-  };
   const disposeLayout = () => {
     layoutGroup.traverse(object => {
       if (object instanceof THREE.Mesh) {
@@ -213,6 +203,20 @@ export function showOperations3d(
       const end = layout.facilities.find(f => f.id === link.to);
       return start && end ? traceLink(link, start, end, height) : undefined;
     },
+    exposedSample(x: number, z: number) {
+      if (terrainMode !== 'progress') return;
+      const i = Math.floor(x / CELL_M), j = Math.floor(z / CELL_M);
+      if (landscaped.has(Math.floor(j / BY) * NBX + Math.floor(i / BX))) return;
+      const floor = excavated.get(j * NX + i);
+      if (floor === undefined || floor <= 0) return;
+      const k = Math.ceil(floor / CELL_M) - 1;
+      const index = idx(i, j, k);
+      const rock = ROCK_INFO[world.rock[index]];
+      if (!rock || !world.rock[index]) return;
+      return { x: i * CELL_M, z: j * CELL_M, altitude: floor, rock: rock.name,
+        value: world.grade[0][index] / 255,
+        block: bidx(Math.floor(i / BX), Math.floor(j / BY), Math.floor(k / BZ)) };
+    },
     groundPoint(event: PointerEvent) {
       const rect = renderer.domElement.getBoundingClientRect();
       const ray = new THREE.Raycaster();
@@ -246,7 +250,8 @@ export function showOperations3d(
       ground.geometry = terrain();
       draw();
     },
-    setExcavation(removed: Readonly<Record<number, number>>) {
+    setExcavation(removed: Readonly<Record<number, number>>, restored: readonly number[] = []) {
+      landscaped = new Set(restored);
       excavated = excavationProgress(world.topZ, removed);
       if (terrainMode === 'progress') {
         ground.geometry.dispose();

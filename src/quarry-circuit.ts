@@ -1,3 +1,4 @@
+import { TRUCK_SHIFT_COST } from './quarry-operations';
 import { contractAccepts, GRANULATE_CONTRACTS } from './granulate-contracts';
 import { granulateFlow } from './granulate-flow';
 import { depotCapacity, ROCK_PER_SHIFT, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
@@ -8,6 +9,7 @@ const EPS = 1e-6;
 
 export function simulateQuarryCircuit(
   state: QuarryShiftState, layout: SiteLayout, plan: QuarryShiftPlan, shipping: ReadonlyMap<number, number>,
+  operating = false,
 ) {
   const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
   const orderId = state.contract;
@@ -33,21 +35,50 @@ export function simulateQuarryCircuit(
   }
 
   const configured = granulateFlow(layout);
+  const washers = layout.facilities.filter(f => f.kind === 'wash' && (configured.inputs.get(f.id) ?? 0) > EPS);
+  const pumps = layout.facilities.filter(f => f.kind === 'pump');
+  const ponds = layout.facilities.filter(f => f.kind === 'pond');
+  const connected = (a: number, b: number) => layout.links.some(l => l.kind === 'pipe'
+    && ((l.from === a && l.to === b) || (l.from === b && l.to === a)));
+  const supplied = pumps.filter(pump => ponds.some(pond => connected(pond.id, pump.id)));
+  const waterBlocked = operating && washers.some(wash => !supplied.some(pump => connected(pump.id, wash.id)));
+  const usedPumps = supplied.filter(pump => washers.some(wash => connected(pump.id, wash.id)));
+  const usedPonds = ponds.filter(pond => usedPumps.some(pump => connected(pump.id, pond.id)));
+  const flowWater = Math.min(usedPumps.reduce((sum, f) => sum + [40, 100, 200][f.size], 0),
+    usedPonds.reduce((sum, f) => sum + [50, 140, 300][f.size], 0));
+  const washWater = (flow: ReturnType<typeof granulateFlow>) => washers.reduce((sum, f) =>
+    sum + (flow.inputs.get(f.id) ?? 0) * .35, 0);
+  const spoil = state.spoil ?? 0;
+  const wasteCapacity = depots.filter(f => f.kind === 'waste')
+    .reduce((sum, f) => sum + depotCapacity(f.kind, f.size) - (state.stocks[f.id] ?? 0), 0);
+  let displaced = spoil;
+  const occupied = new Map<number, number>();
+  for (const f of depots.filter(f => f.kind === 'waste')) {
+    const local = Math.min(displaced, Math.max(0, depotCapacity(f.kind, f.size) - (state.stocks[f.id] ?? 0)));
+    occupied.set(f.id, local);
+    displaced -= local;
+  }
   function fits(tonnes: number) {
     const flow = granulateFlow(layout, tonnes / HOURS);
     if ((flow.oversized + flow.capacityHeld + flow.disconnected + flow.inCircuit) * HOURS > EPS) return false;
+    if (operating && washWater(flow) > flowWater + EPS) return false;
     return dispatch(flow).every(({ facility, total, delivered }) =>
-      total - delivered <= depotCapacity(facility.kind, facility.size) + EPS);
+      total - delivered <= depotCapacity(facility.kind, facility.size) + EPS
+      - (operating ? occupied.get(facility.id) ?? 0 : 0));
   }
 
   // Réduit l’alimentation avant extraction si une machine ou un dépôt sature.
-  let low = 0, high = Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
+  let low = 0, high = waterBlocked ? 0 : Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
     if (fits(middle)) low = middle;
     else high = middle - 1;
   }
-  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, plan);
+  const planned = granulateFlow(layout, low / HOURS);
+  const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
+    .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
+  const wasteLimit = operating ? Math.max(0, Math.floor(wasteCapacity - spoil - wasteFromCircuit)) : Infinity;
+  const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, plan, wasteLimit);
   const flow = granulateFlow(layout, oreTonnes / HOURS);
   const stocks = { ...state.stocks }, stockValue = { ...state.stockValue }, fractions = { ...state.fractions };
   const deliveries = new Map<number, number>(), compatible = new Map<number, boolean>();
@@ -69,12 +100,16 @@ export function simulateQuarryCircuit(
       .map(([mm, mass]) => [mm, mass * (1 - share)]).filter(([, mass]) => Number(mass) > 0));
   }
   const rates = plan.model.econ.quarry!;
-  const costs = ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
+  const truckCosts = operating ? [...deliveries].reduce((sum, [id, tonnes]) =>
+    sum + (tonnes > EPS ? (state.trucks?.[id] ?? 1) * TRUCK_SHIFT_COST : 0), 0) : 0;
+  const waterUsed = operating ? washWater(flow) * HOURS : 0;
+  const waterCosts = waterUsed * (.12 / .35);
+  const costs = truckCosts + waterCosts + ((oreTonnes + waste) * rates.mine + oreTonnes * rates.proc + shipped * rates.transport) * plan.model.econ.envOpex;
   const contractProgress = { ...state.contractProgress };
   if (orderId && order) contractProgress[orderId] = Math.min(order.tonnes, deliveredBefore + shipped);
   const next: QuarryShiftState = {
-    ...state, stocks, stockValue, fractions, removed, contractProgress, shifts: state.shifts + 1,
+    ...state, stocks, stockValue, fractions, removed, contractProgress, spoil: spoil + (operating ? waste : 0), shifts: state.shifts + 1,
     dispatched: state.dispatched + shipped, revenue: state.revenue + revenue, costs: state.costs + costs,
   };
-  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, flow, deliveries, compatible };
+  return { next, processed: oreTonnes, shipped, waste, revenue, costs, inputLimit: low, flow, deliveries, compatible, waterBlocked, truckCosts, waterCosts, waterUsed, flowWater, wasteLimit };
 }

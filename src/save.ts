@@ -1,3 +1,4 @@
+import type { QuarryCompany } from './quarry-operations';
 import type { QuarryShiftState } from './quarry-shift';
 import type { SiteProduction } from './site-production';
 import type { SiteLayout } from './site-layout';
@@ -40,6 +41,8 @@ export interface SaveData {
   designing: boolean;
   notes?: FieldNote[];
   comparison?: Plan;
+  quarryCompany?: QuarryCompany;
+  quarryOperating?: boolean;
   siteLayout?: SiteLayout;
   siteProduction?: SiteProduction;
   quarryShift?: QuarryShiftState;

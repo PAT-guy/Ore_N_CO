@@ -1,14 +1,16 @@
+import { equipmentPrice, MOVE_RATE, networkCost, quarryShipping, recordOperatingTicket, RESTORE_COST, SERVICE_COST, SERVICE_INTERVAL, TRUCK_MAX, TRUCK_SHIFT_COST, WASTE_REUSE, type OperatingControls } from './quarry-operations';
+import { getLevel } from './level';
 import { GRANULATE_CONTRACTS, isContractId } from './granulate-contracts';
 import { simulateQuarryCircuit } from './quarry-circuit';
 import { mountGranulateEditor } from './granulate-editor';
-import { depotCapacity, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
+import { depotCapacity, nextRestorableColumn, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
-  initialQuarry: QuarryShiftState, quarryPlan: QuarryShiftPlan | undefined, readonly: boolean,
+  initialQuarry: QuarryShiftState, quarryPlan: QuarryShiftPlan | undefined, readonly: boolean, operating: OperatingControls | undefined,
   onChange: (layout: SiteLayout, production: SiteProduction, projected: QuarryShiftState) => void,
 ) {
   let layout = initial;
@@ -17,12 +19,18 @@ export function mountSiteEditor(
   let mode = '';
   let draft: Link | undefined;
   host.innerHTML = `
+    <section data-operating hidden>
+      <p data-wallet></p>
+      <details><summary>Bilan du chantier</summary><p data-ledger></p></details>
+      <p data-lesson aria-live="polite"></p><button data-lesson-next type="button" class="primary" hidden></button>
+    </section>
     <div class="row">
       <label>Équipement <select data-field="kind"></select></label>
       <label>Taille <select data-field="size"><option value="0">Petit</option><option value="1" selected>Moyen</option><option value="2">Grand</option></select></label>
       <button data-action="place">Placer</button>
       <label>Installation <select data-field="from"></select></label>
       <button data-action="inspect">Voir de près</button>
+      <button data-action="sample" hidden>Examiner le front</button>
       <button data-action="move">Déplacer</button>
       <button data-action="remove">Retirer</button>
     </div>
@@ -41,7 +49,7 @@ export function mountSiteEditor(
     <p data-profile></p>
     <details data-granulate><summary>Circuit de granulats</summary><div data-granulate-editor></div></details>
     <details data-production>
-      <summary>${quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
+      <summary>${operating ? 'Production du chantier' : quarryPlan ? 'Production prévisionnelle de la fosse' : 'Production d’essai'}</summary>
       <p>Relie un concasseur à un stock par convoyeur, puis le stock à une bascule par piste. ${quarryPlan
         ? 'Chaque poste suit l’ordre d’extraction du plan et distingue les stériles du brut valorisable en granulats. Le bilan couvre l’extraction, le concassage et la livraison au marché. Il s’agit d’une prévision hors investissements, fiscalité et fermeture.'
         : 'Le brut d’essai est fourni au départ. Chaque poste dure 8 h. L’essai utilise son propre stock.'}</p>
@@ -52,11 +60,12 @@ export function mountSiteEditor(
       </div>
       <p data-estimate></p>
       <div data-stock-fractions></div>
+      <div data-environment hidden><p data-spoil></p><button data-restore type="button">Réaménager un secteur épuisé</button> <button data-service type="button" hidden>Entretenir la flotte</button></div>
       <p data-balance></p>
       <p data-result role="status"></p>
     </details>`;
   const field = (name: string) => host.querySelector<HTMLSelectElement>(`[data-field="${name}"]`)!;
-  const message = (value: string) => { host.querySelector('[role=status]')!.textContent = value; };
+  const message = (value: string) => { host.querySelector('p[role=status]')!.textContent = value; };
   for (const category of FACILITY_GROUPS) {
     const group = document.createElement('optgroup');
     group.label = category;
@@ -66,7 +75,7 @@ export function mountSiteEditor(
     field('kind').append(group);
   }
   for (const [key, name] of Object.entries(NETWORKS)) field('network').add(new Option(name, key));
-  const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('button'));
+  const buttons = Array.from(host.querySelectorAll<HTMLButtonElement>('button[data-action]'));
   function selection(): Link {
     return { kind: field('network').value as NetworkKind,
       from: Number(field('from').value), to: Number(field('to').value) };
@@ -82,9 +91,11 @@ export function mountSiteEditor(
     if (!profile || !link) { display.textContent = ''; return; }
     const format = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
     const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %`;
-    display.textContent = link.kind !== 'road' ? text
+    const old = layout.links.find(other => matches(link, other));
+    const build = operating ? networkCost(link.kind, profile.length - (old ? view.linkProfile(layout, old)?.length ?? 0 : 0)) : 0;
+    display.textContent = (link.kind !== 'road' ? text
       : profile.slope > .15 ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
-      : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`;
+      : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`) + (operating && link === draft ? ` · Travaux ${eur(build)}` : '');
   }
   const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
   const run = host.querySelector<HTMLButtonElement>('[data-run]')!;
@@ -102,8 +113,61 @@ export function mountSiteEditor(
     onChange(layout, production, quarry);
     renderProduction();
   };
+  const workshop = host.querySelector<HTMLDetailsElement>('[data-production]')!;
+  const circuit = host.querySelector<HTMLDetailsElement>('[data-granulate]')!;
+  const operatingPanel = host.querySelector<HTMLElement>('[data-operating]')!;
+  const lesson = host.querySelector<HTMLElement>('[data-lesson]')!;
+  const lessonNext = host.querySelector<HTMLButtonElement>('[data-lesson-next]')!;
+  const restore = host.querySelector<HTMLButtonElement>('[data-restore]')!;
+  const service = host.querySelector<HTMLButtonElement>('[data-service]')!;
+  function renderOperating() {
+    operatingPanel.hidden = !operating;
+    if (!operating) return;
+    host.querySelector('[data-wallet]')!.textContent =
+      `Trésorerie ${eur(operating.cash())} · Poste ${operating.shift() + 1} · Mois ${1 + Math.floor(operating.shift() / 30)}`;
+    host.querySelector('[data-ledger]')!.textContent =
+      `Production cumulée · ${formatT(Object.values(quarry.removed).reduce((a, b) => a + b, 0))} déplacées · ${formatT(quarry.dispatched)} livrées · Recettes ${eur(quarry.revenue)} · Coûts directs ${eur(quarry.costs)} · Solde ${eur(quarry.revenue - quarry.costs)}.`;
+    const ticket = quarry.lastTicket;
+    if (ticket) host.querySelector('[data-result]')!.textContent =
+      `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`;
+    lessonNext.hidden = true;
+    if (!operating.tutorial) return;
+    const set = (text: string, label?: string, action?: () => void) => {
+      lesson.textContent = text;
+      lessonNext.hidden = !action;
+      lessonNext.textContent = label ?? '';
+      lessonNext.onclick = action ?? null;
+    };
+    const prepareOrder = (order: 'sand' | 'gravel') => {
+      contractField.value = order;
+      contractField.dispatchEvent(new Event('change'));
+      workshop.open = true;
+      run.scrollIntoView({ block: 'center' });
+      run.focus({ preventScroll: true });
+    };
+    if ((quarry.contractProgress?.sand ?? 0) < 300 - 1e-6) {
+      if (quarry.contract !== 'sand') set('Première commande · 300 t de sable 0/4 attendent dans le stock 5. Suis la piste jusqu’à la bascule.', 'Préparer la livraison 0/4', () => prepareOrder('sand'));
+      else set('Première commande · lis le tonnage prévu puis joue un poste. Le ticket indique la recette et les coûts.', 'Voir la livraison', () => prepareOrder('sand'));
+    } else if ((quarry.contractProgress?.gravel ?? 0) < 450 - 1e-6) {
+      const setting = layout.process?.apertures[3] ?? 4;
+      if (setting !== 8) set('Deuxième commande · le client demande du 4/8. Dans le circuit, sélectionne Broyeur 3 et règle sa sortie à 8 mm. Le crible de 4 mm enverra son refus au stock 7.', 'Ouvrir le circuit', () => {
+        circuit.open = true;
+        const machine = host.querySelector<HTMLSelectElement>('[data-flow="from"]')!;
+        machine.value = '3';
+        machine.dispatchEvent(new Event('change'));
+        machine.scrollIntoView({ block: 'center' });
+        machine.focus({ preventScroll: true });
+      });
+      else if (!layout.process?.feed) set('Le broyeur est réglé. Démarre l’alimentation et vérifie que les deux fractions suivent les bonnes sorties.', 'Alimenter à 100 t/h', () => {
+        if (layout.process) save({ ...layout, process: { ...layout.process, feed: 100 } });
+      });
+      else set('Deuxième commande · vérifie le stock 7 et joue des postes jusqu’à expédier les 450 t de 4/8.', 'Préparer la livraison 4/8', () => prepareOrder('gravel'));
+    } else set('Les deux commandes sont livrées. Tu peux modifier le circuit, réinvestir ou acheter une deuxième concession dans Exploiter.');
+  }
   function renderProduction() {
+    renderOperating();
     const circuitPlan = layout.process?.hopper ? quarryPlan : undefined;
+    host.querySelector<HTMLElement>('[data-environment]')!.hidden = !operating || !circuitPlan;
     lineSelect.closest('label')!.hidden = Boolean(circuitPlan);
     host.querySelector<HTMLElement>('[data-contract-row]')!.hidden = !circuitPlan;
     instructions.textContent = circuitPlan
@@ -111,6 +175,17 @@ export function mountSiteEditor(
       : basicInstructions;
     circuitStocks.replaceChildren();
     if (circuitPlan) {
+      const expert = Boolean(operating && getLevel() === 'expert');
+      const maintenanceDue = expert && (quarry.serviceShifts ?? 0) >= SERVICE_INTERVAL;
+      service.hidden = !expert;
+      service.disabled = !operating || !quarry.serviceShifts || operating.cash() < SERVICE_COST;
+      service.textContent = `Entretenir la flotte · ${eur(SERVICE_COST)}`;
+      service.onclick = () => {
+        if (!operating || service.disabled || !operating.pay(SERVICE_COST)) return;
+        quarry = { ...quarry, serviceShifts: 0 };
+        onChange(layout, production, quarry);
+        renderProduction();
+      };
       contractField.replaceChildren(new Option('Marché libre', ''));
       for (const [id, order] of Object.entries(GRANULATE_CONTRACTS)) {
         const done = isContractId(id) && (quarry.contractProgress?.[id] ?? 0) >= order.tonnes - 1e-6;
@@ -119,18 +194,11 @@ export function mountSiteEditor(
       contractField.value = quarry.contract ?? '';
       const activeId = quarry.contract;
       const contract = activeId ? GRANULATE_CONTRACTS[activeId] : undefined;
-      const shipping = new Map<number, number>();
       const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
-      const ids = new Map(layout.facilities.map(f => [f.id, f]));
-      for (const l of layout.links.filter(link => link.kind === 'road')) {
-        const endpoints = [ids.get(l.from), ids.get(l.to)];
-        const depot = endpoints.find(f => f?.kind === 'stock' || f?.kind === 'silos');
-        if (!depot || !endpoints.some(f => f?.kind === 'scale')) continue;
-        const profile = view.linkProfile(layout, l);
-        const capacity = profile ? roadTonnes(profile) : 0;
-        shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
-      }
-      const result = simulateQuarryCircuit(quarry, layout, circuitPlan, shipping);
+      const shipping = quarryShipping(layout, link => view.linkProfile(layout, link),
+        operating ? quarry.trucks : undefined, maintenanceDue);
+      const reference = operating ? { ...circuitPlan, marketFactor: operating.marketFactor() } : circuitPlan;
+      const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating));
       if (contract && activeId) {
         const delivered = quarry.contractProgress?.[activeId] ?? 0;
         const upcoming = result.next.contractProgress?.[activeId] ?? delivered;
@@ -141,6 +209,10 @@ export function mountSiteEditor(
       const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
       const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
       host.querySelector('[data-estimate]')!.textContent = 'Prochain poste · ' + movement + ' · ' + finance
+        + (result.waterUsed > 0 ? ` · Eau de lavage ${result.waterUsed.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m³ sur le poste · capacité ${result.flowWater} m³/h.` : '')
+        + (maintenanceDue ? ' · Camions immobilisés pour entretien.' : '')
+        + (result.waterBlocked ? ' · Raccorde le bassin à la pompe, puis la pompe au lavage.' : '')
+        + (operating && result.wasteLimit === 0 ? ' · Dépôt de stériles plein ou absent.' : '')
         + (result.inputLimit === 0 ? ' · Alimentation bloquée. Vérifie le circuit et la place dans les dépôts.' : '');
       host.querySelector('[data-balance]')!.textContent =
         `Postes simulés ${quarry.shifts} · Total expédié ${formatT(quarry.dispatched)} · Solde cumulé ${eur(quarry.revenue - quarry.costs)}`;
@@ -155,16 +227,49 @@ export function mountSiteEditor(
           + (classes ? ' · Classes en fin de poste ' + classes : '')
           + (contract && depot.kind !== 'waste' && result.compatible.has(id) ? (result.compatible.get(id) ? ' · Conforme à la commande.' : ' · Calibre hors commande ou stock non classé.') : '')
           + (depot.kind !== 'waste' && !shipping.get(id) ? ' · Aucune piste praticable vers une bascule.' : '');
+        if (operating && depot.kind !== 'waste' && getLevel() !== 'decouverte') {
+          const label = document.createElement('label');
+          label.textContent = ' Camions affectés ';
+          const selector = document.createElement('select');
+          for (let count = 0; count <= TRUCK_MAX; count++) selector.add(new Option(String(count), String(count)));
+          selector.value = String(quarry.trucks?.[id] ?? 1);
+          selector.onchange = () => {
+            quarry = { ...quarry, trucks: { ...quarry.trucks, [id]: Number(selector.value) } };
+            onChange(layout, production, quarry);
+            renderProduction();
+          };
+          label.append(selector);
+          card.append(label);
+        }
         circuitStocks.append(card);
       }
-      run.disabled = readonly || Boolean(draft) || !(result.processed || result.shipped || result.waste);
+      const exhausted = operating ? nextRestorableColumn(quarry, circuitPlan) : undefined;
+      host.querySelector('[data-spoil]')!.textContent = `Stériles de découverture stockés ${formatT(quarry.spoil ?? 0)} · Secteurs réaménagés ${quarry.restored?.length ?? 0}`
+        + (operating ? ` · Location ${eur(TRUCK_SHIFT_COST)} par camion mobilisé et par poste. Réaménager réutilise ${formatT(WASTE_REUSE)} pour ${eur(RESTORE_COST)}.` : '');
+      restore.disabled = !operating || exhausted === undefined || (quarry.spoil ?? 0) < WASTE_REUSE || operating.cash() < RESTORE_COST;
+      restore.onclick = () => {
+        if (!operating || exhausted === undefined || restore.disabled || !operating.pay(RESTORE_COST)) return;
+        quarry = { ...quarry, spoil: (quarry.spoil ?? 0) - WASTE_REUSE, restored: [...(quarry.restored ?? []), exhausted] };
+        onChange(layout, production, quarry);
+        renderProduction();
+      };
+      const noFunds = operating && !operating.canRun(result.costs);
+      if (noFunds) host.querySelector('[data-estimate]')!.textContent += ' · Trésorerie insuffisante pour engager ce poste.';
+      run.disabled = readonly || Boolean(draft) || Boolean(noFunds) || !(result.processed || result.shipped || result.waste);
       run.onclick = () => {
         if (run.disabled) return;
-        quarry = result.next;
+        if (operating) operating.settle(result.revenue, result.costs);
+        quarry = recordOperatingTicket(result, expert);
         onChange(layout, production, quarry);
         host.querySelector('[data-result]')!.textContent = `Poste ${quarry.shifts} · ${movement} · ${finance}`;
         renderProduction();
       };
+      return;
+    }
+    if (operating) {
+      lineSelect.closest('label')!.hidden = true;
+      host.querySelector('[data-estimate]')!.textContent = 'Raccorde et alimente une trémie dans le circuit de granulats.';
+      run.disabled = true;
       return;
     }
     const previous = lineSelect.value;
@@ -213,13 +318,15 @@ export function mountSiteEditor(
       if (Array.from(select.options).some(option => option.value === previous)) select.value = previous;
     }
     const equipment = FACILITIES[field('kind').value as FacilityKind];
-    host.querySelector('[data-facility-role]')!.textContent = equipment.role;
+    host.querySelector('[data-facility-role]')!.textContent = equipment.role + (operating ? ' · Achat ' + eur(equipmentPrice(field('kind').value as FacilityKind,
+      Number(field('size').value) as FacilitySize)) : '');
     const selected = Number(field('from').value);
     const link = selection();
     const existing = layout.links.find(other => matches(link, other));
     for (const button of buttons) {
       const action = button.dataset.action;
       button.hidden = ['submitRoute', 'undoPoint', 'cancelRoute'].includes(action ?? '') && !draft;
+      if (action === 'sample') { button.hidden = !operating; button.disabled = !operating; continue; }
       if (action === 'inspect') { button.disabled = !selected; continue; }
       if (action === 'undoPoint') { button.disabled = !draft?.via?.length; continue; }
       if (action === 'submitRoute' || action === 'cancelRoute') { button.disabled = !draft; continue; }
@@ -247,6 +354,11 @@ export function mountSiteEditor(
     const link = selection();
     const { from } = link;
     const action = button.dataset.action;
+    if (action === 'sample') {
+      mode = 'sample';
+      message('Active Avancement du chantier et clique sur une surface décapée pour examiner la roche.');
+      return;
+    }
     if (action === 'undoPoint' && draft) {
       draft.via?.pop();
       render();
@@ -261,6 +373,10 @@ export function mountSiteEditor(
     if (action === 'submitRoute' && draft) {
       const next = withLink(draft);
       if (next.links.length > 200) return message('Le plan a atteint sa limite de 200 liaisons.');
+      const route = draft;
+      const before = layout.links.find(other => matches(route, other));
+      const extra = (view.linkProfile(layout, route)?.length ?? 0) - (before ? view.linkProfile(layout, before)?.length ?? 0 : 0);
+      if (operating && !operating.pay(networkCost(route.kind, extra))) return message('Trésorerie insuffisante pour ces travaux.');
       draft = undefined;
       save(next);
       message('Tracé enregistré.');
@@ -277,8 +393,16 @@ export function mountSiteEditor(
     } else if (action === 'move' || action === 'place') {
       render();
       mode = action;
-      message('Clique sur le terrain pour choisir l’emplacement.');
+      const f = layout.facilities.find(entry => entry.id === from);
+      message(action === 'move' && operating && f
+        ? `Clique sur le nouvel emplacement. Déplacement ${eur(Math.ceil(equipmentPrice(f.kind, f.size) * MOVE_RATE))}.`
+        : 'Clique sur le terrain pour choisir l’emplacement.');
     } else if (action === 'remove') {
+      if (operating && layout.facilities.find(f => f.id === from)?.kind === 'waste') {
+        const remaining = layout.facilities.filter(f => f.kind === 'waste' && f.id !== from)
+          .reduce((total, f) => total + depotCapacity(f.kind, f.size) - (quarry.stocks[f.id] ?? 0), 0);
+        if (remaining < (quarry.spoil ?? 0)) return message('Volume insuffisant dans les autres dépôts pour reprendre les stériles.');
+      }
       if (production.stocks[from] > 0 || quarry.stocks[from] > 0) return message('Expédie le contenu du stock avant de le retirer.');
       save({ ...layout, facilities: layout.facilities.filter(f => f.id !== from),
         links: layout.links.filter(l => l.from !== from && l.to !== from) });
@@ -287,7 +411,11 @@ export function mountSiteEditor(
       const links = layout.links.filter(other => !matches(link, other));
       if (action === 'link') {
         if (links.length >= 200) return message('Le plan a atteint sa limite de 200 liaisons.');
-        links.push(layout.links.find(other => matches(link, other)) ?? link);
+        const old = layout.links.find(other => matches(link, other));
+        if (!old && operating && !operating.pay(networkCost(link.kind, view.linkProfile(layout, link)?.length ?? 0))) {
+          return message('Trésorerie insuffisante pour ce raccordement.');
+        }
+        links.push(old ?? link);
       }
       save({ ...layout, links });
       message(action === 'link' ? 'Liaison enregistrée.' : 'Liaison retirée.');
@@ -301,6 +429,13 @@ export function mountSiteEditor(
     if (mode === 'place' && layout.facilities.length >= 100) return message('Le plan a atteint sa limite de 100 installations.');
     const point = view.groundPoint(e);
     if (!point) return message('Choisis un point à l’intérieur de la concession.');
+    if (mode === 'sample') {
+      const observation = view.exposedSample(point.x, point.z);
+      if (!observation || !quarryPlan) return message('Choisis un front déjà décapé dans la vue Avancement.');
+      const estimate = quarryPlan.model.grade[0][observation.block];
+      message(`Front E ${observation.x} m, N ${observation.z} m · ${observation.rock}. Indice de qualité granulats simulé ${Math.round(observation.value * 100)} % · estimation du bloc ${Math.round(estimate * 100)} %.`);
+      return;
+    }
     if (draft) {
       const via: SitePoint[] = draft.via ?? [];
       if (via.length >= MAX_WAYPOINTS) return message('Limite de 24 points intermédiaires.');
@@ -316,6 +451,10 @@ export function mountSiteEditor(
       ...old, x: point.x, z: point.z };
     const error = view.placementError(facility, layout);
     if (error) return message(error);
+    if (operating) {
+      const price = equipmentPrice(facility.kind, facility.size);
+      if (!operating.pay(old ? Math.ceil(price * MOVE_RATE) : price)) return message('Trésorerie insuffisante pour cette opération.');
+    }
     const facilities = old ? layout.facilities.map(f => f.id === old.id ? facility : f) : [...layout.facilities, facility];
     save({ ...layout, facilities });
     field('from').value = String(facility.id);
