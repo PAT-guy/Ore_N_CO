@@ -42,13 +42,15 @@ export interface Commodity {
   /** seuil de coupure en teneur réelle */
   cutoff: number;
   color: [number, number, number];
+  /** abondance moyenne dans la croûte continentale, même unité que la teneur ; absent si la notion ne s'applique pas (gemmes, granulats) */
+  crust?: number;
 }
 
 export const COMMODITIES: Commodity[] = [
-  { key: 'cu', name: 'Cuivre', unit: '%', factor: 3, cutoff: 0.3, color: [255, 140, 40] },
-  { key: 'au', name: 'Or', unit: 'g/t', factor: 12, cutoff: 1, color: [255, 235, 60] },
-  { key: 'pz', name: 'Plomb + zinc', unit: '%', factor: 14, cutoff: 3, color: [60, 170, 255] },
-  { key: 'fe', name: 'Fer', unit: '%', factor: 68, cutoff: 50, color: [235, 70, 70] },
+  { key: 'cu', name: 'Cuivre', unit: '%', factor: 3, cutoff: 0.3, color: [255, 140, 40], crust: 0.0027 },
+  { key: 'au', name: 'Or', unit: 'g/t', factor: 12, cutoff: 1, color: [255, 235, 60], crust: 0.004 },
+  { key: 'pz', name: 'Plomb + zinc', unit: '%', factor: 14, cutoff: 3, color: [60, 170, 255], crust: 0.0078 },
+  { key: 'fe', name: 'Fer', unit: '%', factor: 68, cutoff: 50, color: [235, 70, 70], crust: 5.6 },
 ];
 
 /** Remplace en place la définition des quatre substances (propres à la province du monde en cours). */

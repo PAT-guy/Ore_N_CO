@@ -45,7 +45,7 @@ export interface Province {
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
 
-const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number]): Commodity => ({ key, name, unit, factor, cutoff, color });
+const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number], crust?: number): Commodity => ({ key, name, unit, factor, cutoff, color, crust });
 
 const MIXTE_STRAT: StratUnit[] = [
   { rock: Rock.Sandstone, min: 9, max: 13 },
@@ -77,10 +77,10 @@ export const LAYERED_STRAT: StratUnit[] = [
   { rock: Rock.Peridotite, min: 8, max: 12 },
 ];
 
-const CU_COM = C('cu', 'Cuivre', '%', 3, 0.3, [255, 140, 40]);
-const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]);
-const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255]);
-const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70]);
+const CU_COM = C('cu', 'Cuivre', '%', 3, 0.3, [255, 140, 40], 0.0027);
+const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004);
+const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255], 0.0078);
+const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70], 5.6);
 
 const QUARRY_STRAT: StratUnit[] = [
   { rock: Rock.Limestone, min: 12, max: 16 },
@@ -107,10 +107,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   granite: {
     id: 'granite', label: 'Granite à métaux rares (contexte français)', summary: 'Pile sédimentaire sur un granite à plusieurs coupoles : pegmatites à lithium, greisens et skarns à étain-tungstène, filons et épisyénites uranifères.',
     commodities: [
-      C('li', 'Lithium (spodumène, lépidolite)', '%', 2, 0.4, [195, 120, 215]),
-      C('sn', 'Étain + tungstène', '%', 6, 0.25, [90, 82, 78]),
-      C('u', 'Uranium', '%', 0.6, 0.05, [205, 215, 60]),
-      C('ta', 'Tantale (coltan)', 'g/t', 250, 80, [120, 100, 130]),
+      C('li', 'Lithium (spodumène, lépidolite)', '%', 2, 0.4, [195, 120, 215], 0.002),
+      C('sn', 'Étain + tungstène', '%', 6, 0.25, [90, 82, 78], 0.00033),
+      C('u', 'Uranium', '%', 0.6, 0.05, [205, 215, 60], 0.00027),
+      C('ta', 'Tantale (coltan)', 'g/t', 250, 80, [120, 100, 130], 0.9),
     ],
     // $ par unité de teneur (comme les autres provinces, pas par tonne de métal) : Li2CO3 ~10 000 $/t (converti depuis le Li métal),
     // étain ~31 000 $/t, uranium (U3O8) ~85 $/lb, tantale ~220 $/kg ; ordres de grandeur approximatifs, calés pour la jouabilité : voir docs/CONSTANTES.md
@@ -203,7 +203,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   },
   arc: {
     id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
-    commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255]), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70])],
+    commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255], 0.0078), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70], 5.6)],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
     phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
     geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
@@ -222,10 +222,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   layered: {
     id: 'layered', label: 'Intrusion litée (orthomagmatique)', summary: 'Complexe mafique-ultramafique à litage magmatique incliné : récif à platinoïdes, chromitite et sulfures de Ni-Cu à la base.',
     commodities: [
-      C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140]),
-      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245]),
-      C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40]),
-      C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200]),
+      C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140], 0.0047),
+      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245], 0.0005),
+      C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40], 0.0027),
+      C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200], 0.019),
     ],
     rev0: [0.8 * 140, 0.75 * 31, 0.85 * 110, 0.9 * 2.8],
     phys: { dens: [0.5, 0, 0.15, 1.2], mag: [0.2, 0, 0.1, 0.5], ip: [0.9, 0.2, 0.7, 0] },

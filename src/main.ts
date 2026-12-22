@@ -1454,7 +1454,8 @@ function interceptsHtml(h: Hole): string {
   const parts: string[] = [];
   COMMODITIES.forEach((cm, ci) => {
     const ic = bestIntercept(h, ci);
-    if (ic) parts.push(`${cm.name} : <b>${ic.avg.toFixed(cm.factor > 20 ? 0 : 2)} ${cm.unit}</b> sur ${ic.to - ic.from} m (à ${ic.from} m)`);
+    if (ic) parts.push(`${cm.name} : <b>${ic.avg.toFixed(cm.factor > 20 ? 0 : 2)} ${cm.unit}</b> sur ${ic.to - ic.from} m (à ${ic.from} m)`
+      + (cm.crust ? ` <span class="hint">· facteur de concentration ≈ ${Math.round(ic.avg / cm.crust)}× la croûte continentale</span>` : ''));
   });
   return parts.length ? parts.join('<br>') : 'Aucun intervalle au-dessus des seuils : stérile.';
 }

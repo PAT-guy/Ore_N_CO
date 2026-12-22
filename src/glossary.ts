@@ -1,5 +1,6 @@
 /** Glossaire : chaque terme technique affiché dans l'interface renvoie ici. */
 export const GLOSSARY: Record<string, string> = {
+  'Facteur de concentration': "Rapport entre la teneur d'un minerai et l'abondance moyenne du même élément dans la croûte continentale. Plus il est élevé, plus les processus géologiques ont enrichi la roche. Il ne dit rien à lui seul de la rentabilité : le tonnage, la profondeur et le coût de traitement comptent tout autant. Le fer, déjà abondant dans la croûte (~5,6 %), n'a besoin que d'un facteur d'une dizaine pour faire un gisement ; l'or, extrêmement rare (~4 ppb), en demande plusieurs centaines.",
   'Effet pépite': "Variabilité extrême de la teneur à très courte distance. Pour l'or grossier et les gemmes, une carotte peut ne contenir aucune pierre ou une seule très grosse : sa teneur ne représente pas la roche. Il faut des échantillons beaucoup plus gros.",
   'Échantillon en vrac': "Prélèvement de plusieurs centaines à milliers de tonnes (tranchée, puits, gros diamètre), traité dans une petite usine pilote. Seul moyen fiable d'estimer une teneur en diamants ou en gemmes.",
   'Kimberlite': "Roche volcanique venue de plus de 150 km de profondeur, remontée très vite par une cheminée en forme de carotte. Principale roche hôte des diamants. Tendre, elle forme souvent une dépression.",
