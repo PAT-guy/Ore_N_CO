@@ -77,9 +77,9 @@
         <div class="tab" id="tab-estimate">
           <div class="card">
             <h2>Ressources</h2>
-            <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button><button id="showVolume">Volume 3D</button></div><label class="row"><input id="showUncertainty" type="checkbox" /> Afficher l’incertitude</label><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
+            <div class="row"><span class="hint">Modèle de blocs :</span><button id="showBlocks">Plan</button><button id="showBlocksSec">Coupe</button><button id="showVolume">Volume 3D</button></div><label class="row"><input id="showUncertainty" type="checkbox" /> Afficher l’incertitude</label><label class="row"><input id="showTargets" type="checkbox" /> Où forer ensuite</label><div class="hint">Le curseur en haut à droite de la carte change la profondeur (plan) ou la ligne de coupe.</div>
             <label class="row">Forage repère <select id="referenceHole"></select></label>
-            <div id="uncertaintyHelp" class="hint" hidden>La variance de krigeage indique à quel point les échantillons contraignent l’estimation. Les blocs gris sont sans estimation. Les blocs orange restent très incertains.</div>
+            <div id="uncertaintyHelp" class="hint" hidden>La variance de krigeage indique à quel point les échantillons contraignent l’estimation. Les blocs gris sont sans estimation. Les blocs orange restent très incertains.</div><div id="targetsHelp" class="hint" hidden>En orange : blocs encore inférés (moins de deux forages proches) qui seraient rentables au plan actuel. Un forage qui les atteint peut les faire passer en ressource indiquée.</div>
             <button id="estimateContinueLaunch" type="button" hidden>Continuer vers Exploiter</button>
             <div id="estimateStatus" class="hint" role="status"></div>
             <div id="resources"></div>
@@ -108,6 +108,7 @@
             <div class="row"><button id="openMine">Concevoir la mine</button><button id="openOperations3d" type="button">Vue d’exploitation 3D</button></div>
           </div>
           <div class="card" id="prod" style="display:none">
+            <div id="planSuggestions" class="card" hidden></div>
             <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
             <div class="row adv"><label><span id="cutoffTerm"></span> <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
             <div class="row adv"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>

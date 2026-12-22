@@ -1,6 +1,7 @@
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { ALT_INFO, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, CAT_INFERRED, CAT_NONE, bidx, netValue, type BlockModel } from './blocks';
+import { blockMargin, type Plan } from './mine';
 
 export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks' | 'blocksSec' | 'interpSec';
 
@@ -55,6 +56,8 @@ export interface RenderOpts {
   hideVeg?: boolean;
   /** échantillons de forage connus, pour la coupe interprétative */
   samples?: { px: number[]; py: number[]; pz: number[]; rock: number[] }[];
+  /** surligne les blocs inférés qui seraient rentables à ce plan : cibles pour le prochain forage */
+  targets?: Plan;
 }
 
 export function uncertaintyColor(value: number): [number, number, number] {
@@ -75,8 +78,10 @@ export function viewSize(mode: ViewMode): [number, number] {
   return mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec' || mode === 'interpSec' ? [NX, NZ] : [NX, NY];
 }
 
-/** Couleur d'un bloc : vert si rentable, rouge sinon, pâle s'il est seulement inféré. */
-export function blockColor(m: BlockModel, b: number): [number, number, number] {
+/** Couleur d'un bloc : vert si rentable, rouge sinon, pâle s'il est seulement inféré ;
+ * orange si inféré et rentable au plan donné (cible pour le prochain forage). */
+export function blockColor(m: BlockModel, b: number, targets?: Plan): [number, number, number] {
+  if (targets && m.cat[b] === CAT_INFERRED && blockMargin(m, m, b, targets) >= targets.cutoff) return [235, 155, 40];
   const nv = netValue(m, b);
   const pale = m.cat[b] === CAT_INFERRED ? 0.55 : 1;
   const c: [number, number, number] = nv > 0
@@ -136,7 +141,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         const zc = Math.min(NZ - 1, k * BZ);
         const i = idx(x, y, Math.min(zc, w.topZ[col]));
         if (m.cat[b] === CAT_NONE || m.tonnes[b] <= 0) { put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.3); continue; }
-        put(col, blockColor(m, b), x % BX === 0 || y % BY === 0 ? 0.85 : 1);
+        put(col, blockColor(m, b, o.targets), x % BX === 0 || y % BY === 0 ? 0.85 : 1);
       }
     }
   } else if (o.mode === 'interpSec') {
@@ -170,7 +175,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         if (z > w.topZ[y * NX + x]) { put(p, [150 - z, 190 - z, 230 - z / 2]); continue; }
         const b = bidx((x / BX) | 0, (y / BY) | 0, (z / BZ) | 0);
         if (m.cat[b] === CAT_NONE || m.tonnes[b] <= 0) { put(p, ROCK_INFO[w.rock[idx(x, y, z)]].color, 0.3); continue; }
-        put(p, blockColor(m, b), x % BX === 0 || z % BZ === 0 ? 0.85 : 1);
+        put(p, blockColor(m, b, o.targets), x % BX === 0 || z % BZ === 0 ? 0.85 : 1);
       }
   } else if (o.mode === 'surface' || o.mode === 'relief') {
     for (let y = 0; y < NY; y++) {

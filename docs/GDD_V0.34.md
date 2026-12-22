@@ -213,3 +213,6 @@ Carte de surface redessinée (src/map-style.ts) : contacts entre roches lissés 
 
 ## V0.45
 Le guide n avance plus avec un bouton « J ai compris » : la première étape se valide après trois inspections de la carte et un appui sur la légende, avec compteur affiché.
+
+## V0.46
+Aide à la décision minière : la VAN prévue est présentée avec la VAN prudente comme fourchette, avec un avertissement sur le biais de sélection des blocs. Trois plans de départ chiffrés (souterrain sélectif, fosse mesurée, grande fosse) proposés avant les réglages détaillés. Case « Où forer ensuite » dans l'onglet Estimer : surligne en orange les blocs encore inférés qui seraient rentables au plan choisi, cibles pour les forages suivants.

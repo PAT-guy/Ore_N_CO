@@ -74,6 +74,7 @@ let estimateWorkerAvailable = typeof Worker !== 'undefined';
 let truthCache: BlockModel | null = null;
 let showTruth = false;
 let showUncertainty = false;
+let showTargets = false;
 let career = readCareer();
 let inCareer = false;
 let careerSaved = true;
@@ -578,6 +579,45 @@ $('activateQuarry').onclick = () => {
   $('openOperations3d').click();
 };
 
+/** Trois points de départ sur le plan minier, à affiner ensuite avec les réglages détaillés. */
+function suggestPlans(model: BlockModel): { label: string; hint: string; plan: Plan }[] {
+  const best = (method: Method, capacities: number[]) => {
+    let p: Plan = { method, cutoff: 0, capacity: capacities[0], rail: plan.rail };
+    let v = -Infinity;
+    for (const cutoff of [0, 10, 20, 40]) for (const capacity of capacities) {
+      const cand = { method, cutoff, capacity, rail: plan.rail };
+      const npv = forecast(model, cand).npv;
+      if (npv > v) { v = npv; p = cand; }
+    }
+    return p;
+  };
+  return [
+    { label: 'Souterrain sélectif', hint: 'Peu de tonnage, marge haute : limite le risque si le gisement est petit ou irrégulier.', plan: best('ug', [0.5, 1, 1.5, 2, 3]) },
+    { label: 'Fosse mesurée', hint: 'Compromis tonnage et découverture, pour un gisement de taille moyenne.', plan: best('pit', [0.5, 1, 2, 3]) },
+    { label: 'Grande fosse', hint: 'Mise de départ plus lourde, seulement si le tonnage indiqué la justifie.', plan: best('pit', [4, 6, 8, 10]) },
+  ];
+}
+
+function renderPlanSuggestions() {
+  const box = $('planSuggestions');
+  if (closed || quarryOperating) { box.hidden = true; return; }
+  const model = currentEstimate();
+  const suggestions = suggestPlans(model);
+  box.hidden = false;
+  box.innerHTML = `<h3>Trois points de départ</h3><p class="hint">Mêmes teneurs estimées, meilleure marge et capacité trouvées pour chaque stratégie. Choisis-en un puis affine les réglages ci-dessous.</p>` +
+    suggestions.map((s, i) => {
+      const f = forecast(model, s.plan), pr = prudent(model, s.plan);
+      return `<div class="plan-suggestion"><b>${s.label}</b><br><span class="hint">${s.hint}</span><br>${f.oreT ? `Minerai ${fmtT(f.oreT)} · ${T('Capex', 'capex')} ${fmtM(f.capex)} · fourchette ${fmtM(pr.npv)} à ${fmtM(f.npv)}` : 'Aucun minerai retenu'}<button type="button" data-plan="${i}">Essayer</button></div>`;
+    }).join('');
+  box.querySelectorAll<HTMLButtonElement>('button[data-plan]').forEach((btn) => {
+    btn.onclick = () => {
+      Object.assign(plan, suggestions[Number(btn.dataset.plan)].plan);
+      syncPlanControls();
+      refresh();
+    };
+  });
+}
+
 function updateProduction() {
   renderQuarryCompany();
   $('activateQuarry').hidden = true;
@@ -588,6 +628,7 @@ function updateProduction() {
   $('prod').style.display = designing || closed ? '' : 'none';
   $('openMine').style.display = designing || closed ? 'none' : '';
   if (!designing && !closed) { guideLaunch(); return; }
+  renderPlanSuggestions();
   $('cutoffTerm').innerHTML = T('Marge minimale');
   $('cutoffLabel').textContent = `${plan.cutoff} $/t`;
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
@@ -643,7 +684,7 @@ function updateProduction() {
   sell.disabled = closed || offer <= 0;
   const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
   $('forecast').innerHTML = `<p>${mineable}</p>` + (f.oreT
-    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Ta part au lancement : ${pct(share())} ; score attendu ≈ ${fmtM(share() * f.npv)}.`
+    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Fourchette la plus probable pour ta part : ${fmtM(share() * pr.npv)} à ${fmtM(share() * f.npv)}. La teneur réelle est rarement aussi bonne que celle estimée : méfie-toi d'une prévision très supérieure à la VAN prudente.`
     : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.');
   const operatingRoute = offersQuarryOperation() && plan.method === 'pit';
   $('activateQuarry').hidden = closed || quarryOperating || !operatingRoute || !f.oreT;
@@ -776,11 +817,13 @@ function updateResources() {
   for (const id of ['showBlocks', 'showBlocksSec']) $<HTMLButtonElement>(id).disabled = !model;
   $<HTMLButtonElement>('showVolume').disabled = pending;
   $<HTMLInputElement>('showUncertainty').disabled = !model;
+  $<HTMLInputElement>('showTargets').disabled = !model;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   const ref = $<HTMLSelectElement>('referenceHole');
   ref.replaceChildren(new Option('Aucun', '-1'), ...holes.map((h) => new Option(`F${h.id} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`, String(h.id))));
   ref.value = String(selected);
   $('uncertaintyHelp').hidden = !showUncertainty;
+  $('targetsHelp').hidden = !showTargets;
   $('showBlocksSec').classList.toggle('on', mode === 'blocksSec');
   $('estimateStatus').textContent = pending ? 'Calcul de l’estimation…' : '';
   let html = pending ? '' : '<div class="hint">Aucun forage : pas d\'estimation.</div>';
@@ -840,7 +883,7 @@ function renderBase() {
   off.width = W;
   off.height = H;
   const blockView = mode === 'blocks' || mode === 'blocksSec';
-  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: blockView ? (showUncertainty ? currentEstimate() : currentModel()) : undefined, uncertainty: blockView && showUncertainty, hideVeg: god && hideVeg, samples: holes }), 0, 0);
+  off.getContext('2d')!.putImageData(renderView(world, shade, { mode, pos, overlay, survey: surveyLayer(), blocks: blockView ? (showUncertainty ? currentEstimate() : currentModel()) : undefined, uncertainty: blockView && showUncertainty, hideVeg: god && hideVeg, samples: holes, targets: blockView && showTargets ? plan : undefined }), 0, 0);
 }
 
 /** Coupe omnisciente : figurés lithologiques par-dessus les couleurs, et failles nommées. */
@@ -1703,7 +1746,9 @@ function refresh() {
 function newWorld(seed: number) {
   START_BUDGET = inCareer && career ? career.cash : DIFFS[diffIdx].budget;
   showUncertainty = false;
+  showTargets = false;
   $<HTMLInputElement>('showUncertainty').checked = false;
+  $<HTMLInputElement>('showTargets').checked = false;
   world = generateWorld(seed, forcedCtx, forcedProv);
   relabelSurveys(world);
   survey = '';
@@ -1969,6 +2014,12 @@ $('showBlocksSec').onclick = () => {
   pos = holes.find((h) => h.id === selected)?.y ?? (holes.length ? Math.round(holes.reduce((a, h) => a + h.y, 0) / holes.length) : NY >> 1);
   refresh();
 };
+$<HTMLInputElement>('showTargets').onchange = (e) => {
+  showTargets = (e.target as HTMLInputElement).checked;
+  if (showTargets && mode !== 'blocksSec') mode = 'blocks';
+  refresh();
+};
+
 $<HTMLInputElement>('showUncertainty').onchange = (e) => {
   showUncertainty = (e.target as HTMLInputElement).checked;
   if (showUncertainty && mode !== 'blocksSec') mode = 'blocks';

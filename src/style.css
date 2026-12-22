@@ -479,3 +479,6 @@ body.lvl-decouverte .adv { display: none !important; }
   border-inline-start: 2px solid #947747; padding: .25rem .55rem;
 }
 #operationsEditor [data-sector-options] button { margin-block: .2rem; }
+#planSuggestions { margin-bottom: 10px; }
+.plan-suggestion { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
+.plan-suggestion button { margin-top: 4px; }
