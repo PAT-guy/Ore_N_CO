@@ -20,6 +20,7 @@ import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLaye
 import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
+import { isProcess, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, PROCESSES, trueLeach, type Process } from './processing';
 import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
 import { readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
@@ -132,12 +133,15 @@ const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 /** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
 const usedTools = new Set<Tool>();
 const usedTabs = new Set<Tab>();
-const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false, ugMethod: 'sublevel' };
+const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false, ugMethod: 'sublevel', process: 'flotation' };
+/** essai de lixiviation payé dans cette partie */
+let leachTested = false;
 const plan = { ...defaultPlan };
 
 function syncPlanControls() {
   $<HTMLSelectElement>('method').value = plan.method;
   $<HTMLSelectElement>('ugMethod').value = plan.ugMethod ?? '';
+  $<HTMLSelectElement>('process').value = plan.process ?? '';
   $<HTMLInputElement>('cutoff').value = String(plan.cutoff);
   $<HTMLInputElement>('capacity').value = String(plan.capacity);
   $<HTMLInputElement>('rail').checked = !!plan.rail;
@@ -272,6 +276,7 @@ function currentEstimate(): BlockModel {
     estCache = { n: holes.length, model: estimateModel(world, holes) };
   }
   attachEvidence(estCache.model);
+  estCache.model.leach = leachTested ? trueLeach(world.seed) : undefined;
   return estCache.model;
 }
 
@@ -294,8 +299,8 @@ function requestEstimate(): BlockModel | null {
 
   const n = holes.length;
   const { seed, env, topZ, river, province } = world;
-  const { rev0, bulkSlot, quarry, costs, radioactive } = province;
-  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive } }, holes };
+  const { rev0, bulkSlot, quarry, costs, radioactive, sulfide } = province;
+  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive, sulfide } }, holes };
   try {
     const worker = new Worker(new URL('./block-worker.ts', import.meta.url), { type: 'module' });
     estimateWorker = worker;
@@ -414,7 +419,7 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
         ];
         const eligible = quarryCompany && offersQuarryOperation()
           ? candidates.filter(candidate => candidate.method === 'pit') : candidates;
-        const choices = eligible.map(candidate => ({ candidate, outcome: prudent(model, candidate) }))
+        const choices = eligible.flatMap(candidate => model.econ.sulfide ? PROCESS_KEYS.map(process => ({ ...candidate, process })) : [candidate]).map(candidate => ({ candidate, outcome: prudent(model, candidate) }))
           .filter(choice => choice.outcome.oreT > 0).sort((a, b) => b.outcome.npv - a.outcome.npv);
         if (choices.length) { Object.assign(plan, choices[0].candidate); syncPlanControls(); }
         launchGuidePlanTried = !choices.length;
@@ -680,20 +685,23 @@ $('activateQuarry').onclick = () => {
 type Suggestion = { label: string; hint: string; plan: Plan };
 let suggestionCache: { model: BlockModel; key: string; list: Suggestion[] } | null = null;
 function suggestPlans(model: BlockModel): Suggestion[] {
-  const key = `${plan.rail}/${attachEvidence(model).dip}`;
+  const key = `${plan.rail}/${attachEvidence(model).dip}/${leachTested}`;
   if (suggestionCache?.model !== model || suggestionCache.key !== key) suggestionCache = { model, key, list: computeSuggestions(model) };
   return suggestionCache.list;
 }
 
 function computeSuggestions(model: BlockModel): Suggestion[] {
   const best = (method: Method, capacities: number[]) => {
-    let p: Plan = { method, cutoff: 0, capacity: capacities[0], rail: plan.rail };
+    let p: Plan = { method, ugMethod: plan.ugMethod, process: plan.process, cutoff: 0, capacity: capacities[0], rail: plan.rail };
     let v = -Infinity;
     // en souterrain, le choix se fait sur la VAN prudente : elle pénalise une méthode dont le pendage n'est pas vérifié
-    for (const ugMethod of method === 'ug' ? UG_KEYS : [plan.ugMethod]) for (const cutoff of [0, 10, 20, 40]) for (const capacity of capacities) {
-      const cand = { method, ugMethod, cutoff, capacity, rail: plan.rail };
-      const npv = method === 'ug' ? prudent(model, cand).npv : forecast(model, cand).npv;
-      if (npv > v) { v = npv; p = cand; }
+    for (const ugMethod of method === 'ug' ? UG_KEYS : [plan.ugMethod]) for (const process of model.econ.sulfide ? PROCESS_KEYS : [plan.process]) for (const cutoff of [0, 10, 20, 40]) {
+      const base = { method, ugMethod, process, cutoff, rail: plan.rail }, d = design(model, { ...base, capacity: 1 });
+      for (const capacity of capacities) {
+        const cand = { ...base, capacity };
+        const npv = method === 'ug' ? prudent(model, cand, d).npv : forecast(model, cand, d).npv;
+        if (npv > v) { v = npv; p = cand; }
+      }
     }
     return p;
   };
@@ -748,6 +756,28 @@ function planVerdictHtml(f: Outcome, pr: Outcome, indicated: number): string {
   </div>`;
 }
 
+const oreHit = () => holes.some(h => h.grade.some((g, s) => s !== world.province.bulkSlot && g.some(v => v * COMMODITIES[s].factor >= COMMODITIES[s].cutoff)));
+
+function updateProcessPanel(f: Outcome) {
+  const open = !!world.province.sulfide && !!plan.process;
+  $('processPanel').hidden = !open;
+  if (!open || !plan.process) return;
+  $<HTMLSelectElement>('process').disabled = closed;
+  const def = PROCESSES[plan.process], wt = world.env.wt * CELL_M, oxide = f.oxideShare ?? 0;
+  $('processLesson').textContent = `Convient à : ${def.fit}. ${def.lesson}`;
+  const mix = f.oreT ? `Minerai retenu par ce plan : ${pct(oxide)} oxydé, ${pct(1 - oxide)} sulfuré.` : '';
+  const warn = !f.oreT ? '' : plan.process === 'flotation' && oxide > .4 ? ' <b>Beaucoup d’oxydé :</b> la flottation en perdra une bonne part.'
+    : plan.process === 'leach' && oxide < .6 ? ' <b>Beaucoup de sulfuré :</b> la lixiviation le dissout mal.' : '';
+  const response = leachTested ? `Essai réalisé : ce minerai rend ${pct(trueLeach(world.seed))} d’une lixiviation idéale.`
+    : plan.process === 'flotation' ? '' : `<b>Réponse à la lixiviation non testée :</b> la prévision suppose ${pct(LEACH_ASSUMED)}, le scénario prudent ${pct(LEACH_PRUDENT)}. Argiles, carbonates et pyrite peuvent la dégrader.`;
+  $('processEvidence').innerHTML = `<b>Tes données :</b> la nappe est à ${wt} m. Au-dessus, les sulfures sont oxydés. ${mix}${warn} ${response}`;
+  const test = $<HTMLButtonElement>('leachTest');
+  test.hidden = leachTested;
+  test.disabled = closed || budget < LEACH_TEST_COST || !oreHit();
+  test.textContent = `Essai de lixiviation sur carotte · ${money(LEACH_TEST_COST)}`;
+  test.title = oreHit() ? '' : 'Il faut une carotte minéralisée.';
+}
+
 function updateProduction() {
   renderQuarryCompany();
   $('activateQuarry').hidden = true;
@@ -785,6 +815,7 @@ function updateProduction() {
   const model = currentEstimate();
   const f = forecast(model, plan);
   const pr = prudent(model, plan);
+  updateProcessPanel(f);
   if (!geometryPanel.hidden && geometryPanel.open) {
     const { ore, sequence } = design(model, plan);
     const columns = new Set(sequence.map(b => b % (NBX * NBY)));
@@ -843,7 +874,7 @@ function updateProductionReview(base?: Outcome) {
 }
 
 function comparePlans(reference: Plan, base: Outcome, cautious: Outcome, current: Outcome, currentCautious: Outcome): string {
-  const title = (p: Plan) => `${methodName(p)}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
+  const title = (p: Plan) => `${methodName(p)}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${world.province.sulfide && p.process ? `, ${PROCESSES[p.process].name.toLowerCase()}` : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
   const rows = [
     ['Minerai retenu', fmtT(base.oreT), fmtT(current.oreT)],
     ['Stérile', fmtT(base.wasteT), fmtT(current.wasteT)],
@@ -913,6 +944,7 @@ function finalScore(): { share: number; score: number; eff: number; note: number
   return { share: sh, score, eff, note, acc };
 }
 
+const PROCESS_KEYS = Object.keys(PROCESSES) as Process[];
 const UG_KEYS = Object.keys(UG_METHODS) as UgMethod[];
 const methodName = (p: Plan) => p.method === 'pit' ? 'Fosse' : p.ugMethod ? `Souterrain (${UG_METHODS[p.ugMethod].name.toLowerCase()})` : 'Souterrain';
 
@@ -1822,7 +1854,7 @@ function snapshot(): SaveData {
     format: SAVE_FORMAT, game: GAME_VERSION, savedAt: new Date().toISOString(), fingerprint: fingerprint(world),
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
-    preds: [...preds.entries()], surveys: purchases, traces, measures, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
+    preds: [...preds.entries()], surveys: purchases, traces, measures, leachTest: leachTested || undefined, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
     siteLayout, siteProduction, quarryShift, quarryOperating, quarryCompany: quarryCompany ?? undefined,
   };
 }
@@ -1871,6 +1903,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     preds = new Map(d.preds);
     traces = d.traces ?? [];
     measures = d.measures ?? [];
+    leachTested = d.leachTest === true;
     $('toggleDips').hidden = !measures.length;
     notes = readFieldNotes(d.notes);
     comparison = d.comparison ?? null;
@@ -1882,6 +1915,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     renderFieldNotes();
     Object.assign(plan, d.plan);
     if (!isUgMethod(d.plan.ugMethod)) plan.ugMethod = 'sublevel';
+    if (!isProcess(d.plan.process)) plan.process = 'flotation';
     syncPlanControls();
     designing = d.designing;
     budget = d.budget;
@@ -1951,6 +1985,7 @@ function newWorld(seed: number) {
   purchases = [];
   traces = [];
   measures = [];
+  leachTested = false;
   inspectedDip = null;
   $('inspectDipStatus').textContent = 'Choisis un point pour examiner le terrain.';
   $<HTMLButtonElement>('recordDip').disabled = true;
@@ -2382,6 +2417,15 @@ $('pitPreview').onclick = async () => {
 };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
 $<HTMLSelectElement>('ugMethod').onchange = (e) => { plan.ugMethod = (e.target as HTMLSelectElement).value as UgMethod; refresh(); };
+$<HTMLSelectElement>('process').onchange = (e) => { plan.process = (e.target as HTMLSelectElement).value as Process; refresh(); };
+$('leachTest').onclick = () => {
+  if (closed || leachTested || budget < LEACH_TEST_COST || !oreHit()) return;
+  budget -= LEACH_TEST_COST;
+  leachTested = true;
+  hud();
+  refresh();
+  autosave();
+};
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
 $<HTMLInputElement>('shallowFirst').onchange = (e) => { plan.shallowFirst = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('enhancedProcessing').onchange = (e) => { plan.enhancedProcessing = (e.target as HTMLInputElement).checked; refresh(); };

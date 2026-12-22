@@ -41,6 +41,8 @@ export interface Province {
   costs?: { mine: number; proc: number; fixed: number; perMt: number };
   /** province à minerai radioactif (uranium) : fermeture et instruction nettement plus lourdes (voir mine.ts, PERMIT.uranium) */
   radioactive?: boolean;
+  /** minerais sulfurés oxydés au-dessus de la nappe : le joueur choisit entre flottation et lixiviation (voir processing.ts) */
+  sulfide?: boolean;
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
@@ -184,6 +186,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : plateau de ${n} unités calcaires et gréseuses sur socle granitique, épaisseur ${m} m ; vallée alluviale récente.` },
   },
   mixte: {
+    sulfide: true,
     id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
     commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
@@ -202,6 +205,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${m} m.` },
   },
   arc: {
+    sulfide: true,
     id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
     commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255], 0.0078), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70], 5.6)],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],

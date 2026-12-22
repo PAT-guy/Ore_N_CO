@@ -13,7 +13,7 @@ import type { Measure, Trace } from './interp';
 /** Version du format de sauvegarde. À incrémenter quand le contenu change de forme. */
 export const SAVE_FORMAT = 1;
 /** Version du jeu : une sauvegarde d'une autre version est refusée si le monde a changé (empreinte). */
-export const GAME_VERSION = 'V0.55';
+export const GAME_VERSION = 'V0.56';
 const KEY = 'orenco-save';
 
 export interface SavedHole { x: number; y: number; cells: number; az: number; plunge: number; cost: number; bulk?: boolean }
@@ -37,6 +37,8 @@ export interface SaveData {
   surveys: SavedSurvey[];
   traces: Trace[];
   measures: Measure[];
+  /** essai de lixiviation payé */
+  leachTest?: boolean;
   plan: Plan;
   designing: boolean;
   notes?: FieldNote[];

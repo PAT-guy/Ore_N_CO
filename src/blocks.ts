@@ -4,9 +4,10 @@ import type { Hole } from './drill';
 import type { EnvContext } from './geology/environment';
 import type { Province } from './geology/province';
 import { mulberry32 } from './rng';
+import { trueLeach } from './processing';
 import { trueDip } from './ug-methods';
 
-type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive'>;
+type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'sulfide'>;
 export type EstimateTerrain = Pick<World, 'seed' | 'env' | 'river' | 'topZ'> & { province: EconomicProvince };
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
@@ -43,6 +44,8 @@ export interface Econ {
   costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
   /** province à minerai radioactif (uranium) : voir mine.ts, PERMIT.uranium */
   uranium: boolean;
+  /** choix entre flottation et lixiviation ouvert dans cette province */
+  sulfide: boolean;
 }
 
 /** Distance minimale d'exclusion autour des habitations (cellules de 10 m) et le long de la rivière. */
@@ -78,6 +81,7 @@ export function makeEcon(seed: number, env: EnvContext, prov: EconomicProvince):
   return {
     costs: prov.costs ?? null,
     uranium: prov.radioactive ?? false,
+    sulfide: prov.sulfide ?? false,
     quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm, village: villageFor(seed) } : null,
     forbidden: null,
     mult,
@@ -116,6 +120,8 @@ export interface BlockModel {
   econ: Econ;
   /** plan de filon aurifère ajusté sur les forages, s'il existe */
   goldPlane?: Plane;
+  /** réponse du minerai à la lixiviation : vraie pour le modèle réel, connue après un essai pour l'estimation */
+  leach?: number;
   /** pendage du minerai par bloc : vérité pour le modèle réel, indices du joueur pour l'estimation (voir ug-methods.ts) */
   dipAt?: (b: number) => number | null | undefined;
 }
@@ -177,6 +183,7 @@ export function trueModel(w: World): BlockModel {
         m.cat[b] = CAT_INDICATED;
       }
   m.dipAt = trueDip(w, m);
+  m.leach = trueLeach(w.seed);
   return m;
 }
 

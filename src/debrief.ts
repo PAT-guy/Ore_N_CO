@@ -2,6 +2,7 @@ import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
 import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
+import { PROCESSES } from './processing';
 import { misfit, UG_METHODS } from './ug-methods';
 import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
 import { surfaceCanvas } from './map-style';
@@ -120,14 +121,17 @@ export function analyse(inp: DebriefInput): Analysis {
     const nom = nominalRisk(plan), path = pricePath(world.seed, inp.diff, inp.start), real = realRisk(plan, world.seed, inp.diff);
     const f0 = simulate(est, est, plan, d, undefined, nom).npv;
     const dipped = plan.method === 'ug' && plan.ugMethod;
-    const f1 = simulate(est, { ...tru, dipAt: est.dipAt }, plan, d, undefined, nom).npv;
-    const fDip = simulate(est, tru, plan, d, undefined, nom).npv;
+    const leached = est.econ.sulfide && (plan.process === 'leach' || plan.process === 'both') && est.leach === undefined;
+    const f1 = simulate(est, { ...tru, dipAt: est.dipAt, leach: est.leach }, plan, d, undefined, nom).npv;
+    const fDip = simulate(est, { ...tru, leach: est.leach }, plan, d, undefined, nom).npv;
+    const fLeach = simulate(est, tru, plan, d, undefined, nom).npv;
     const f2 = simulate(est, tru, plan, d, path, nom).npv;
     const f3 = simulate(est, tru, plan, d, path, real).npv;
     waterfall = [
       { label: 'Prévision (teneurs estimées, cours constants)', npv: f0 },
       { label: 'Avec les vraies teneurs', npv: f1 },
       ...(dipped ? [{ label: 'Avec le vrai pendage du minerai', npv: fDip }] : []),
+      ...(leached ? [{ label: 'Avec la vraie réponse à la lixiviation (non testée)', npv: fLeach }] : []),
       { label: 'Avec les vrais cours', npv: f2 },
       { label: 'Avec dilution, récupération et dérapages de coûts', npv: f3 },
     ];
@@ -172,6 +176,10 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
       const share = bad / total;
       out.push(`Méthode souterraine : ${def.name.toLowerCase()} (convient à : ${def.fit}). Minerai exploité : ${shape}. ${share > .05 ? `La méthode était inadaptée à ${Math.round(100 * share)} % : une partie du minerai est restée sur place, le reste a coûté plus cher.` : 'La méthode convenait à cette géométrie.'}`);
     }
+  }
+  if (inp.played && a.plan.process && inp.est.econ.sulfide) {
+    const o = simulate(inp.est, inp.tru, a.plan, design(inp.est, a.plan), undefined, nominalRisk(a.plan)), oxide = o.oxideShare ?? 0;
+    if (o.oreT) out.push(`Traitement : ${PROCESSES[a.plan.process].name.toLowerCase()}. Minerai exploité : ${Math.round(100 * oxide)} % oxydé (au-dessus de la nappe), ${Math.round(100 * (1 - oxide))} % sulfuré. ${a.plan.process === 'flotation' ? oxide > .4 ? 'Une grande part de l’oxydé est partie aux résidus : une lixiviation, ou deux circuits, méritait d’être comparée.' : 'La flottation convient à un minerai surtout sulfuré.' : `Le minerai rendait ${Math.round(100 * (inp.tru.leach ?? 1))} % d’une lixiviation idéale. ${inp.est.leach === undefined ? 'Un essai sur carotte l’aurait montré avant l’investissement.' : 'Tu le savais grâce à l’essai.'}`}`);
   }
   if (w.structures.length && w.province.id !== 'layered') {
     const main = w.structures[0];

@@ -33,6 +33,9 @@ Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : 
 | Méthode inadaptée au pendage | jusqu'à -35 % de récupération, +25 points de dilution, +40 % de coût | - | choix de jeu |
 | Traitement | 34 $/t | Concentrateurs de porphyre 5,6 à 11,3 $/t (Southern Copper, études 2025) | ajusté (voir décisions) |
 | Capex | 150 à 250 M$ fixes + 110 M$ par Mt/an | Intensité capitalistique des projets cuivre 2020-2025 : 30 à 60 k$ par t de cuivre annuelle | simplifié |
+| Lixiviation en tas | 12 $/t, 45 M$ par Mt/an ; deux circuits : +100 M$ | Bien moins chère qu'un concentrateur | hiérarchie réaliste, valeurs choisies pour le jeu |
+| Récupération relative (cuivre, or, plomb-zinc) | flottation sur oxydé x0,35, x0,75, x0,4 ; lixiviation sur oxydé x1, x1,15, 0 ; sur sulfuré x0,25, x0,55, 0 | - | non sourcé |
+| Réponse à la lixiviation | 55 à 105 % selon le monde, 80 % supposés sans essai ; essai 80 000 $ | - | choix de jeu |
 | Taux d'actualisation | 10 % | Standard des études NI 43-101 : 5 à 10 % | aligné |
 | Impôt | 30 % | Taux d'impôt sur les sociétés courants 25 à 35 % | aligné |
 | Redevance | 3 % des revenus | Redevances NSR courantes 1 à 5 % | aligné |
