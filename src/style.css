@@ -391,6 +391,13 @@ body.lvl-decouverte .adv { display: none !important; }
 #operations3d { width: min(1460px, 96vw); max-width: 96vw; }
 #operationsScene { height: min(52vh, 550px); min-height: 220px; background: #101621; border-radius: 8px; overflow: hidden; }
 #operationsScene canvas { display: block; }
+.ops3d-scale { position: absolute; left: 10px; bottom: 8px; display: flex; align-items: center; gap: 6px; pointer-events: none; background: #000a; padding: 3px 8px; border-radius: 4px; }
+.ops3d-scale-bar { display: block; height: 4px; border: 1px solid #fff; background: #fff8; min-width: 2px; }
+.ops3d-scale-label { color: #fff; font-size: 11px; white-space: nowrap; }
+.ops3d-compass { position: absolute; right: 10px; top: 8px; width: 28px; display: flex; flex-direction: column; align-items: center; pointer-events: none; }
+.ops3d-compass b { color: #fff; font-size: 10px; background: #000a; border-radius: 3px; padding: 0 3px; margin-top: 2px; }
+.ops3d-needle { width: 22px; height: 22px; background: #000a; border-radius: 50%; }
+.ops3d-needle svg { width: 100%; height: 100%; }
 #operationsEditor p { margin: .4rem 0 .65rem; }
 #operationsEditor select { max-width: 185px; }
 @media (min-width: 1000px) {

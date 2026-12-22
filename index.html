@@ -208,12 +208,13 @@
   <dialog id="operations3d" aria-labelledby="operationsTitle">
     <h2 id="operationsTitle">Vue d’exploitation 3D</h2>
     <div class="row">
-      <label><input id="operationsProgress" type="checkbox"> Avancement du chantier</label>
-      <label><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
-      <label><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
-      <label><input id="operationsFlow" type="checkbox" checked> Flux de granulats</label>
+      <label title="Remplace le terrain par ce qui a déjà été excavé et remis en état, selon les postes joués."><input id="operationsProgress" type="checkbox"> Avancement du chantier</label>
+      <label title="Montre la fosse telle que le plan minier la prévoit, avant tout creusement réel."><input id="operationsPreview" type="checkbox"> Fosse projetée</label>
+      <label title="Trace la trajectoire de chaque sondage, colorée par la roche traversée."><input id="operationsHoles" type="checkbox"> Trajectoires des sondages</label>
+      <label title="Affiche les flux de matière entre les installations : produit, passant, refus."><input id="operationsFlow" type="checkbox" checked> Flux de granulats</label>
       <label>Réseaux <select id="operationsNetwork"><option value="">Tous</option><option value="road">Pistes</option><option value="belt">Convoyeurs</option><option value="pipe">Conduites</option></select></label>
       <button id="operationsFocus">Recentrer</button>
+      <button id="operationsTop" title="Aligne la caméra à la verticale, au-dessus du site">Vue du dessus</button>
       <form method="dialog"><button>Fermer</button></form>
     </div>
     <p id="operationsStatus" role="status"></p>
@@ -225,7 +226,7 @@
         <div id="operationsScene" aria-label="Relief de la concession et fosse projetée"></div>
         <p id="operationsNetworkKey" class="hint" aria-live="polite"></p>
         <p id="operationsFlowKey" class="hint">Flux · <b>Produit</b> <b>Passant</b> <b>Refus</b></p>
-        <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer</p>
+        <p class="hint">Glisser pour tourner · Glisser avec le bouton droit pour déplacer · Molette pour zoomer · Flèches du clavier pour déplacer la vue (après un clic dans la scène)</p>
       </div>
     </div>
   </dialog>

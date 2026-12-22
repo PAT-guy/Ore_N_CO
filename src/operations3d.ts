@@ -14,7 +14,15 @@ export function showOperations3d(
 ) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-  host.replaceChildren(renderer.domElement);
+  host.style.position = 'relative';
+  const hud = document.createElement('div');
+  hud.innerHTML = `
+    <div class="ops3d-scale"><span class="ops3d-scale-bar"></span><span class="ops3d-scale-label"></span></div>
+    <div class="ops3d-compass" aria-hidden="true"><div class="ops3d-needle"><svg viewBox="0 0 24 24"><path d="M12 2 L16 13 L12 10 L8 13 Z" fill="#e4452f"/><path d="M12 22 L16 13 L12 16 L8 13 Z" fill="#e8e3d8"/></svg></div><b>N</b></div>`;
+  host.replaceChildren(renderer.domElement, hud);
+  const scaleBar = hud.querySelector<HTMLElement>('.ops3d-scale-bar')!;
+  const scaleLabel = hud.querySelector<HTMLElement>('.ops3d-scale-label')!;
+  const compass = hud.querySelector<HTMLElement>('.ops3d-needle')!;
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#aebfba');
   const camera = new THREE.PerspectiveCamera(42, 1, 5, 8000);
@@ -142,6 +150,16 @@ export function showOperations3d(
   sectorMarker.visible = false;
   sectorMarker.renderOrder = 4;
   scene.add(sectorMarker);
+  function beaconTexture(fill: string) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const cx = c.getContext('2d')!;
+    cx.beginPath(); cx.arc(32, 32, 24, 0, Math.PI * 2);
+    cx.fillStyle = fill; cx.fill();
+    cx.lineWidth = 5; cx.strokeStyle = '#17120d'; cx.stroke();
+    return new THREE.CanvasTexture(c);
+  }
+  const beacons = { base: beaconTexture('#e8d7b0'), selected: beaconTexture('#ffb841') };
   const networks = { road: new THREE.Group(), belt: new THREE.Group(), pipe: new THREE.Group() };
   scene.add(layoutGroup);
   const disposeLayout = () => {
@@ -149,6 +167,8 @@ export function showOperations3d(
       if (object instanceof THREE.Mesh) {
         object.geometry.dispose();
         object.material.dispose();
+      } else if (object instanceof THREE.Sprite) {
+        object.material.dispose(); // la texture est partagée (beacons.*) et ne se dispose pas ici
       }
     });
     flowGroup.clear();
@@ -156,7 +176,23 @@ export function showOperations3d(
     layoutGroup.clear();
     equipment.clear();
   };
-  const draw = () => renderer.render(scene, camera);
+  const SCALE_STEPS = [2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000];
+  function metersToPixels(m: number) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const a = controls.target.clone().project(camera);
+    const b = controls.target.clone().add(new THREE.Vector3(m, 0, 0)).project(camera);
+    return Math.abs(b.x - a.x) * rect.width / 2;
+  }
+  function updateHud() {
+    const fit = [...SCALE_STEPS].reverse().find((m) => metersToPixels(m) <= 150) ?? SCALE_STEPS[0];
+    const px = metersToPixels(fit);
+    scaleBar.style.width = `${Math.max(2, px)}px`;
+    scaleLabel.textContent = fit >= 1000 ? `${fit / 1000} km` : `${fit} m`;
+    const north = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion.clone().invert());
+    compass.style.transform = `rotate(${Math.atan2(north.x, north.y) * 180 / Math.PI}deg)`;
+  }
+  const draw = () => { renderer.render(scene, camera); updateHud(); };
   function renderLayout(layout: SiteLayout, selected: number, draft?: Link, stocks?: Readonly<Record<number, number>>, activeRoads?: ReadonlySet<Link>) {
     disposeLayout();
     const material = (color: string) => new THREE.MeshStandardMaterial({ color });
@@ -166,6 +202,13 @@ export function showOperations3d(
       group.scale.setScalar(SIZES[f.size]);
       layoutGroup.add(group);
       equipment.set(f.id, group);
+      const beacon = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: f.id === selected ? beacons.selected : beacons.base, depthTest: false, sizeAttenuation: false,
+      }));
+      beacon.scale.set(.05, .05, 1);
+      beacon.position.set(f.x, height(f.x, f.z) + 32 * SIZES[f.size], f.z);
+      beacon.renderOrder = 4;
+      layoutGroup.add(beacon);
       const tonnes = stocks?.[f.id] ?? 0;
       if (tonnes > 0 && f.kind === 'stock') {
         const pile = new THREE.Mesh(new THREE.ConeGeometry(8, Math.min(20, 3 + Math.sqrt(tonnes) / 2), 7), material('#ba8f55'));
@@ -236,7 +279,16 @@ export function showOperations3d(
     controls.update();
     draw();
   }
+  /** Bascule la caméra à la verticale du point visé, nord en haut, pour comparer avec le plan. */
+  function topView() {
+    const distance = Math.min(controls.maxDistance, Math.max(controls.minDistance, camera.position.distanceTo(controls.target)));
+    camera.position.set(controls.target.x + .001, controls.target.y + distance, controls.target.z - .001);
+    controls.update();
+    draw();
+  }
   controls.addEventListener('change', draw);
+  controls.listenToKeyEvents(renderer.domElement);
+  renderer.domElement.tabIndex = 0;
   const resize = () => {
     if (!host.clientWidth || !host.clientHeight) return;
     camera.aspect = host.clientWidth / host.clientHeight;
@@ -327,6 +379,7 @@ export function showOperations3d(
     columns: planned.size,
     exposedLithologies: () => [...exposedRocks].sort((a, b) => a - b).map(rock => ROCK_INFO[rock]),
     focus,
+    topView,
     setTerrain(mode: typeof terrainMode) {
       terrainMode = mode;
       ground.geometry.dispose();
@@ -357,6 +410,7 @@ export function showOperations3d(
       sectorMarker.geometry.dispose(); sectorMarker.material.dispose();
       traceGeometry.dispose(); traces.material.dispose();
       collars.geometry.dispose(); collars.material.dispose(); collars.dispose();
+      beacons.base.dispose(); beacons.selected.dispose();
       renderer.dispose();
       renderer.forceContextLoss();
       host.replaceChildren();

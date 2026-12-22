@@ -2743,6 +2743,7 @@ operationsFlow.onchange = () => {
 };
 operationsHoles.onchange = () => operationsView?.showTraces(operationsHoles.checked);
 $('operationsFocus').onclick = () => operationsView?.focus(operationsPreview.checked || operationsProgress.checked);
+$('operationsTop').onclick = () => operationsView?.topView();
 operationsDialog.onclose = () => {
   operationsEditor?.();
   operationsEditor = undefined;
