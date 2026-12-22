@@ -2882,7 +2882,7 @@ $('openOperations3d').onclick = async () => {
       gravelPricePerGrade: model.econ.rev[1] * COMMODITIES[1].factor,
       sectorSetback: quarryCompany?.active === 1 ? readPitGeometry(plan.pitGeometry).levelsPerSetback : undefined,
     } : undefined;
-    operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null);
+    operationsView = showOperations3d($('operationsScene'), world, holes, project?.shell ?? null, workforceEffects(quarryCompany?.workforce ?? {}).earthwork);
     updateOperationsProgress();
     operationsEditor = mountSiteEditor($('operationsEditor'), operationsView, siteLayout, siteProduction,
       quarryShift, quarryPlan, closed, quarryOperating && quarryCompany ? {

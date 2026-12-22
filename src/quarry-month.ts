@@ -10,7 +10,7 @@ import { fingerprint } from './save';
 import { readSiteLayout, traceLink, type Link } from './site-layout';
 import { NEUTRAL_EFFECTS, wagePerShift, workforceEffects } from './quarry-workers';
 
-function prepareSite(index: number, save: QuarrySiteSave) {
+function prepareSite(index: number, save: QuarrySiteSave, earthwork: number) {
   if (!save.quarryOperating || save.plan.method !== 'pit') return undefined;
   const layout = readSiteLayout(save.siteLayout);
   if (!layout.process?.hopper) return undefined;
@@ -25,9 +25,12 @@ function prepareSite(index: number, save: QuarrySiteSave) {
   if (!designResult.shell) return undefined;
   const { height } = quarryTerrain(world.topZ);
   const facilities = new Map(layout.facilities.map(f => [f.id, f]));
-  const roadProfiles = new Map(layout.links.filter(link => link.kind === 'road').map(link =>
-    [link, traceLink(link, facilities.get(link.from)!, facilities.get(link.to)!, height)] as const));
-  const profile = (link: Link) => roadProfiles.get(link);
+  const roads = (cut: number) => {
+    const profiles = new Map(layout.links.filter(link => link.kind === 'road').map(link =>
+      [link, traceLink(link, facilities.get(link.from)!, facilities.get(link.to)!, height, cut)] as const));
+    return (link: Link) => profiles.get(link);
+  };
+  const profile = roads(earthwork), unpaidProfile = earthwork ? roads(0) : profile;
   const plan: QuarryShiftPlan = {
     model, sequence: designResult.sequence, ore: new Set(designResult.ore),
     pricePerGrade: model.econ.rev[0] * world.province.commodities[0].factor,
@@ -35,13 +38,14 @@ function prepareSite(index: number, save: QuarrySiteSave) {
     marketFactor: 1,
     sectorSetback: index === 1 ? readPitGeometry(save.plan.pitGeometry).levelsPerSetback : undefined,
   };
-  return { index, layout, plan, profile, state: readQuarryShift(save.quarryShift, layout), save, ran: 0 };
+  return { index, layout, plan, profile, unpaidProfile, state: readQuarryShift(save.quarryShift, layout), save, ran: 0 };
 }
 
 export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSave, expert: boolean, riskFactor: (difficulty: number) => number) {
+  const team = workforceEffects(company.workforce ?? {});
   const sites = company.sites.map((site, index) => {
     const save = index === company.active ? current : site.save;
-    return !site.monthlyPaused && save ? prepareSite(index, save) : undefined;
+    return !site.monthlyPaused && save ? prepareSite(index, save, team.earthwork) : undefined;
   });
   const days = 30 - company.shifts % 30;
   const reports = sites.map((site, index) => {
@@ -57,7 +61,6 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     return { processed: 0, shipped: 0, waste: 0, exportedSpoil: 0, spoilExportCost: 0, revenue: 0, costs: 0, reasons };
   });
   let cash = company.cash;
-  const team = workforceEffects(company.workforce ?? {});
   const dailyWage = wagePerShift(company.workforce ?? {});
   let wages = 0, unpaidDays = 0;
   for (let day = 0; day < days; day++) {
@@ -67,7 +70,8 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     if (paid) { cash = Math.max(0, cash - dailyWage); wages += dailyWage; } else unpaidDays++;
     for (const site of sites) {
       if (!site) continue;
-      const { state, layout, profile, plan, save } = site;
+      const { state, layout, plan, save } = site;
+      const profile = paid ? site.profile : site.unpaidProfile;
       const index = Math.floor((company.shifts + day) / 30) + save.holes.length + new Set(save.surveys.map(survey => survey.kind)).size;
       plan.marketFactor = marketIndex(save.seed, index, riskFactor(save.diff))[0];
       const maintenanceDue = expert && (state.serviceShifts ?? 0) >= SERVICE_INTERVAL * effects.serviceMult;

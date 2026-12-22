@@ -30,10 +30,17 @@ export interface SitePoint { x: number; z: number }
 export interface Link { kind: NetworkKind; from: number; to: number; via?: SitePoint[] }
 export const MAX_WAYPOINTS = 24;
 
-export function traceLink(link: Link, origin: SitePoint, destination: SitePoint, height: (x: number, z: number) => number) {
+/** Pente maximale d'une piste dans le modèle de transport : au-delà, aucun camion chargé ne circule. */
+export const MAX_SLOPE = .15;
+
+/**
+ * Profil d'une liaison. `earthwork` est la hauteur maximale de déblai ou de remblai (m) autorisée entre les deux
+ * extrémités, qui restent au niveau du terrain. Le profil retenu est celui dont la pente maximale est la plus faible.
+ */
+export function traceLink(link: Link, origin: SitePoint, destination: SitePoint, height: (x: number, z: number) => number, earthwork = 0) {
   const anchors = [origin, ...(link.via ?? []), destination];
   const points = [{ ...origin, y: height(origin.x, origin.z) }];
-  let length = 0, slope = 0, minutes = 4;
+  const at = [0];
   for (let i = 1; i < anchors.length; i++) {
     const a = anchors[i - 1], b = anchors[i];
     const distance = Math.hypot(b.x - a.x, b.z - a.z);
@@ -41,21 +48,42 @@ export function traceLink(link: Link, origin: SitePoint, destination: SitePoint,
     for (let j = 1; j <= steps; j++) {
       const t = j / steps;
       const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
-      const y = height(x, z), horizontal = distance / steps;
-      const rise = y - points[points.length - 1].y;
-      const grade = Math.abs(rise / horizontal);
-      const segmentLength = Math.hypot(horizontal, rise);
-      points.push({ x, y, z });
-      length += segmentLength;
-      slope = Math.max(slope, grade);
-      // Vitesse de référence sur le plat · pénalité illustrative dans les deux sens.
-      minutes += 2 * segmentLength / 250 * (1 + 5 * grade);
+      points.push({ x, y: height(x, z), z });
+      at.push(at[at.length - 1] + distance / steps);
     }
   }
-  return { points, length, slope, rotations: Math.floor(480 / minutes) };
+  const steepest = () => points.reduce((max, p, i) => i ? Math.max(max, Math.abs(p.y - points[i - 1].y) / (at[i] - at[i - 1])) : 0, 0);
+  const groundSlope = steepest();
+  if (earthwork > 0 && points.length > 2) {
+    const ground = points.map(p => p.y), last = points.length - 1;
+    const margin = (i: number) => i === 0 || i === last ? 0 : earthwork;
+    let grade = 0;
+    for (let i = 0; i < last; i++) for (let j = i + 1; j <= last; j++) {
+      grade = Math.max(grade, (Math.abs(ground[i] - ground[j]) - margin(i) - margin(j)) / (at[j] - at[i]));
+    }
+    // milieu des profils le plus haut et le plus bas qui respectent cette pente et cette hauteur de talus
+    points.forEach((p, i) => {
+      let high = Infinity, low = -Infinity;
+      ground.forEach((y, j) => {
+        const reach = margin(j) + grade * Math.abs(at[i] - at[j]);
+        high = Math.min(high, y + reach);
+        low = Math.max(low, y - reach);
+      });
+      p.y = (high + low) / 2;
+    });
+  }
+  let length = 0, minutes = 4;
+  for (let i = 1; i < points.length; i++) {
+    const horizontal = at[i] - at[i - 1], rise = points[i].y - points[i - 1].y;
+    const segmentLength = Math.hypot(horizontal, rise);
+    length += segmentLength;
+    // Vitesse de référence sur le plat · pénalité illustrative dans les deux sens.
+    minutes += 2 * segmentLength / 250 * (1 + 5 * Math.abs(rise / horizontal));
+  }
+  return { points, length, slope: steepest(), groundSlope, rotations: Math.floor(480 / minutes) };
 }
 export function roadTonnes(profile: { slope: number; rotations: number }) {
-  return profile.slope > .15 ? 0 : profile.rotations * 15;
+  return profile.slope > MAX_SLOPE ? 0 : profile.rotations * 15;
 }
 
 export type ProcessOutlet = 'product' | 'passing' | 'oversize';

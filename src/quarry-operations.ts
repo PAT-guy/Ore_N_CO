@@ -1,6 +1,6 @@
 import { contractComplete } from './granulate-contracts';
 import { SAVE_FORMAT, type SaveData } from './save';
-import { roadTonnes, type FacilityKind, type FacilitySize, type Link, type NetworkKind, type SiteLayout } from './site-layout';
+import { MAX_SLOPE, roadTonnes, type FacilityKind, type FacilitySize, type Link, type NetworkKind, type SiteLayout } from './site-layout';
 import type { ContextId } from './geology/environment';
 import type { QuarryShiftState } from './quarry-shift';
 import { readWorkforce, type Workforce } from './quarry-workers';
@@ -82,19 +82,21 @@ export function starterQuarry(): SiteLayout {
 }
 
 export function quarryShipping(
-  layout: SiteLayout, profile: (link: Link) => { slope: number; rotations: number } | undefined,
+  layout: SiteLayout, profile: (link: Link) => { slope: number; groundSlope?: number; rotations: number } | undefined,
   trucks: Record<number, number> | undefined, maintenanceDue: boolean,
   diagnostics?: Map<number, string>, selectedRoutes?: Map<number, Link>, truckMult = 1,
 ) {
   const shipping = new Map<number, number>();
   const ids = new Map(layout.facilities.map(f => [f.id, f]));
   const routes = new Map<number, number>();
+  let graded = false;
   for (const link of layout.links.filter(link => link.kind === 'road')) {
     const endpoints = [ids.get(link.from), ids.get(link.to)];
     const depot = endpoints.find(f => f?.kind === 'stock' || f?.kind === 'silos');
     if (!depot || !endpoints.some(f => f?.kind === 'scale')) continue;
     const route = profile(link);
     if (!route) continue;
+    graded ||= (route.groundSlope ?? route.slope) > route.slope + 1e-9;
     routes.set(depot.id, Math.min(routes.get(depot.id) ?? Infinity, route.slope));
     const capacity = maintenanceDue ? 0 : roadTonnes(route) * (trucks?.[depot.id] ?? 1) * truckMult;
     if (capacity > (shipping.get(depot.id) ?? 0)) selectedRoutes?.set(depot.id, link);
@@ -104,7 +106,7 @@ export function quarryShipping(
     if ((depot.kind !== 'stock' && depot.kind !== 'silos') || shipping.get(depot.id)) continue;
     const slope = routes.get(depot.id);
     const reason = slope === undefined ? 'Raccorde une piste jusqu’à une bascule.'
-      : slope > .15 ? `Pente trop forte (${(slope * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %). Modifie le tracé pour rester à 15 % ou moins.`
+      : slope > MAX_SLOPE ? `Pente trop forte (${(slope * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} %). ${graded ? 'Les talus autorisés par le géotechnicien ne suffisent pas. Contourne le relief pour rester à 15 % ou moins.' : 'Contourne le relief pour rester à 15 % ou moins, ou confie le terrassement de la piste à un géotechnicien.'}`
       : maintenanceDue ? 'Flotte immobilisée. Lance l’entretien.'
       : trucks?.[depot.id] === 0 ? 'Aucun camion affecté à ce dépôt.'
       : 'Le trajet ne permet aucune rotation sur un poste.';

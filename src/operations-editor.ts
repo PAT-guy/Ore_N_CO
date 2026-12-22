@@ -7,7 +7,7 @@ import { mountGranulateEditor } from './granulate-editor';
 import { depotCapacity, nextRestorableColumn, quarrySectorOptions, ROCK_PER_SHIFT, simulateQuarryShift, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
-import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_SLOPE, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
 import { NEUTRAL_EFFECTS, type WorkforceEffects } from './quarry-workers';
 
 export function mountSiteEditor(
@@ -109,7 +109,7 @@ export function mountSiteEditor(
     comparison.replaceChildren();
     if (!profile || !link) { display.textContent = ''; return; }
     const format = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 });
-    const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %`;
+    const text = `${NETWORKS[link.kind]} · ${format(profile.length)} m · pente maximale échantillonnée ${format(profile.slope * 100)} %${link.kind === 'road' && workforce.earthwork ? ` après terrassement (${format(profile.groundSlope * 100)} % sur le terrain naturel, talus de ${format(workforce.earthwork)} m au plus)` : ''}`;
     const old = layout.links.find(other => matches(link, other));
     const original = old && link === draft ? view.linkProfile(layout, old) : undefined;
     const build = operating ? networkCost(link.kind, profile.length - (original?.length ?? 0)) : 0;
@@ -117,7 +117,7 @@ export function mountSiteEditor(
       comparison.hidden = false;
       const row = (name: string, value: typeof profile) => `<tr><th scope="row">${name}</th>
         <td>${format(value.length)} m</td><td>${format(value.slope * 100)} %</td>
-        <td>${value.slope > .15 ? '0 · pente excessive' : value.rotations}</td>
+        <td>${value.slope > MAX_SLOPE ? '0 · pente excessive' : value.rotations}</td>
         <td>${format(roadTonnes(value))} t</td></tr>`;
       comparison.innerHTML = `<table>
         <caption>Comparaison des pistes · 1 camion sur 8 h</caption>
@@ -127,7 +127,7 @@ export function mountSiteEditor(
       </table>`;
     }
     display.textContent = (link.kind !== 'road' ? text
-      : profile.slope > .15 ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
+      : profile.slope > MAX_SLOPE ? text + ' · Pente supérieure à 15 % dans le modèle de transport. Débit non estimé.'
       : text + ` · ${profile.rotations} rotations · ${format(roadTonnes(profile))} t par poste de 8 h (1 camion de 15 t, 15 km/h sur le plat, 4 min d’arrêt par cycle)`) + (operating && link === draft ? ` · Travaux ${eur(build)}${build > operating.cash() ? ' · Trésorerie insuffisante' : ''}` : '');
   }
   const lineSelect = host.querySelector<HTMLSelectElement>('[data-line]')!;
@@ -222,7 +222,7 @@ export function mountSiteEditor(
           return profile && roadTonnes(profile) > 0;
         });
         const guidance = usableRoad ? 'Vérifie la prévision, puis simule un poste. La découverture peut prendre plusieurs postes avant la première livraison.'
-          : dispatchRoads.length ? 'La piste ne permet aucune livraison. Modifie son tracé ou rapproche la bascule sur une zone plus plane.'
+          : dispatchRoads.length ? 'La piste ne permet aucune livraison. Modifie son tracé, rapproche la bascule sur une zone plus plane, ou recrute un géotechnicien.'
           : 'Trace une piste entre le stock et la bascule, puis vérifie la prévision.';
         set(guidance, 'Voir la production', () => {
           workshop.open = true;

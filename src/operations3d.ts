@@ -12,6 +12,8 @@ import { JOBS, type Worker, type Workforce } from './quarry-workers';
 
 export function showOperations3d(
   host: HTMLElement, world: World, holes: Hole[], shell: Uint8Array | null,
+  /** hauteur de talus autorisée le long des pistes, en mètres */
+  earthwork = 0,
 ) {
   const renderer = new THREE.WebGLRenderer({ antialias: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
@@ -290,7 +292,7 @@ export function showOperations3d(
     for (const link of layout.links) {
       const start = layout.facilities.find(f => f.id === link.from)!;
       const end = layout.facilities.find(f => f.id === link.to)!;
-      const { points: profile } = traceLink(link, start, end, height);
+      const { points: profile } = traceLink(link, start, end, height, link.kind === 'road' ? earthwork : 0);
       if (profile.length < 2) continue;
       const points = profile.map(({ x, y, z }) => new THREE.Vector3(x, y + (link.kind === 'belt' ? 8 : 3), z));
       const path = new THREE.CurvePath<THREE.Vector3>();
@@ -410,7 +412,7 @@ export function showOperations3d(
     linkProfile(layout: SiteLayout, link: Link) {
       const start = layout.facilities.find(f => f.id === link.from);
       const end = layout.facilities.find(f => f.id === link.to);
-      return start && end ? traceLink(link, start, end, height) : undefined;
+      return start && end ? traceLink(link, start, end, height, link.kind === 'road' ? earthwork : 0) : undefined;
     },
     exposedSample(x: number, z: number) {
       if (terrainMode !== 'progress') return;

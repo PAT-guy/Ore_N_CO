@@ -10,7 +10,7 @@ export interface JobDef {
   lesson: string;
 }
 
-/** Dix métiers de la carrière, chacun relié à une installation déjà existante dans le jeu. */
+/** Onze métiers de la carrière, chacun relié à une installation déjà existante dans le jeu. */
 export const JOBS: readonly JobDef[] = [
   { id: 'conducteur', label: "Conducteur d'engins", facility: 'hopper',
     lesson: "Alimente la trémie depuis le front d'abattage. Un bon conducteur fait moins de manœuvres et consomme moins : chaque tonne extraite, minerai ou stérile, coûte moins cher." },
@@ -32,6 +32,8 @@ export const JOBS: readonly JobDef[] = [
     lesson: "Organise l'équipe et arbitre les priorités. Réduit les coûts d'exploitation par une meilleure gestion." },
   { id: 'pompiste', label: 'Technicien eau / pompiste', facility: 'pump',
     lesson: "Gère les bassins et les pompes. Le lavage s'arrête si l'eau manque : un bon pompiste recule cette limite." },
+  { id: 'geotechnicien', label: 'Géotechnicien', facility: 'waste',
+    lesson: "Étudie la tenue des sols et des roches, puis fixe la hauteur de talus admissible. Les pistes peuvent alors être creusées (déblai) ou rehaussées (remblai) pour adoucir leur pente. La limite de 15 % ne change pas. Utile si une piste est trop raide ou si le transport limite les expéditions. Sans suivi, les talus ne sont plus autorisés : les pistes reprennent la pente du terrain." },
 ];
 
 export interface Worker {
@@ -87,6 +89,8 @@ export interface WorkforceEffects {
   opexMult: number;
   /** débit d'eau disponible pour le lavage (pompiste) */
   waterMult: number;
+  /** hauteur de déblai ou de remblai autorisée le long des pistes, en mètres (géotechnicien) */
+  earthwork: number;
 }
 
 export function workforceEffects(hired: Workforce): WorkforceEffects {
@@ -99,12 +103,13 @@ export function workforceEffects(hired: Workforce): WorkforceEffects {
     serviceMult: 1 + bonus('mecanicien', .6),
     opexMult: 1 - (bonus('laborantin', .04) + bonus('peseur', .04) + bonus('electricien', .04) + bonus('chef', .04)),
     waterMult: 1 + bonus('pompiste', .4),
+    earthwork: bonus('geotechnicien', 3),
   };
 }
 
 export const NEUTRAL_EFFECTS: WorkforceEffects = workforceEffects({});
 
-const EFFECT_LABELS: Record<keyof WorkforceEffects, string> = {
+const EFFECT_LABELS: Record<Exclude<keyof WorkforceEffects, 'earthwork'>, string> = {
   mineMult: "de coût d'extraction", crushMult: 'de capacité de concassage-criblage', washMult: 'de capacité de lavage',
   truckMult: 'de tonnage par camion', serviceMult: 'de délai entre deux entretiens',
   opexMult: "de coûts d'exploitation", waterMult: "de débit d'eau",
@@ -113,7 +118,8 @@ const EFFECT_LABELS: Record<keyof WorkforceEffects, string> = {
 /** Effet chiffré d'une personne, par exemple « −9,6 % de coût d'extraction ». */
 export function effectText(worker: Worker): string {
   const effects = workforceEffects({ [worker.job]: worker });
-  return (Object.keys(effects) as (keyof WorkforceEffects)[]).filter(key => effects[key] !== 1).map(key => {
+  if (effects.earthwork) return `talus de piste jusqu’à ${effects.earthwork.toLocaleString('fr-FR', { maximumFractionDigits: 1 })} m`;
+  return (Object.keys(EFFECT_LABELS) as (keyof typeof EFFECT_LABELS)[]).filter(key => effects[key] !== 1).map(key => {
     const change = (effects[key] - 1) * 100;
     return `${change < 0 ? '−' : '+'}${Math.abs(change).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % ${EFFECT_LABELS[key]}`;
   }).join(', ');

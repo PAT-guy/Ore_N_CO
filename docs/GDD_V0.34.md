@@ -237,3 +237,6 @@ Salaires de la carrière revus. Le coût employeur va d'environ 2 100 à 6 400 �
 
 ## V0.53
 Personnages de la vue 3D agrandis : casque jaune et gilet orange, avec une taille minimale d'environ 34 pixels à l'écran quelle que soit la distance de la caméra. Ils passent devant les pastilles des installations. Une personne dont l'installation n'est pas construite apparaît près de la première installation du site, au lieu d'être invisible.
+
+## V0.54
+Géotechnicien, onzième métier de la carrière. Il autorise des talus le long des pistes, jusqu'à 3 m de déblai ou de remblai selon sa compétence. Le profil de la piste est alors celui dont la pente maximale est la plus faible, extrémités fixes ; la limite de transport reste à 15 %. Relever cette limite à 18 % a été mesuré puis écarté : environ 1 % de tracés débloqués en plus. Avec 3 m de talus, les tracés droits praticables de 40 à 100 m passent d'environ 5 à 17 % sur la plaine de départ. Poste vacant ou équipe impayée : les pistes reprennent la pente du terrain. Volume et coût des terrassements non comptés. Glossaire : Géotechnique, Déblai et remblai.
