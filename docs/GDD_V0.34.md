@@ -219,3 +219,6 @@ Aide à la décision minière : la VAN prévue est présentée avec la VAN prude
 
 ## V0.47
 Fil conducteur unique : les quatre anciens onglets (Explorer, Estimer, Exploiter, Monde) et le bandeau de guide séparé sont remplacés par un seul rail de cinq étapes (Observer, Sonder, Forer, Estimer, Décider), qui coche chaque étape selon la progression réelle et reste cliquable pour y revenir. L'accès à Monde passe par un bouton d'en-tête. « Nouvelle partie » n'est plus un bouton orange : seule l'action qui fait avancer l'étape du moment l'est.
+
+## V0.48
+Onglet Exploiter restructuré en trois étapes visibles : 1 · Choisir un plan (les trois suggestions), 2 · Ajuster le plan (méthode, marge, capacité, rail, phases, dimensionnement de la fosse, repliés par défaut dans un panneau unique), 3 · Décider (un verdict coloré — projet solide, fragile ou perdant — avec la fourchette prudente à optimiste, avant les chiffres détaillés repliés dans « Pourquoi ce résultat »). Comparer deux plans et le calendrier restent disponibles, repliés, en bas de l'onglet.

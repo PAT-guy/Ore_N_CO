@@ -604,7 +604,7 @@ function renderPlanSuggestions() {
   const model = currentEstimate();
   const suggestions = suggestPlans(model);
   box.hidden = false;
-  box.innerHTML = `<h3>Trois points de départ</h3><p class="hint">Mêmes teneurs estimées, meilleure marge et capacité trouvées pour chaque stratégie. Choisis-en un puis affine les réglages ci-dessous.</p>` +
+  box.innerHTML = `<h3>Trois points de départ</h3><p class="hint">Mêmes teneurs estimées, meilleure marge et capacité trouvées pour chaque stratégie. Choisis-en un, puis affine-le dans « Ajuster le plan » si besoin.</p>` +
     suggestions.map((s, i) => {
       const f = forecast(model, s.plan), pr = prudent(model, s.plan);
       return `<div class="plan-suggestion"><b>${s.label}</b><br><span class="hint">${s.hint}</span><br>${f.oreT ? `Minerai ${fmtT(f.oreT)} · ${T('Capex', 'capex')} ${fmtM(f.capex)} · fourchette ${fmtM(pr.npv)} à ${fmtM(f.npv)}` : 'Aucun minerai retenu'}<button type="button" data-plan="${i}">Essayer</button></div>`;
@@ -616,6 +616,29 @@ function renderPlanSuggestions() {
       refresh();
     };
   });
+}
+
+/** Verdict d'abord, chiffres ensuite : étape 3 « Décider » de l'onglet Exploiter. */
+function planVerdictHtml(f: Outcome, pr: Outcome, indicated: number): string {
+  const mineable = `Ressource indiquée valorisée ${fmtT(indicated)} · Réserve simulée (minerai retenu) ${fmtT(f.oreT)}. Seul le tonnage retenu entre dans la prévision du projet.`;
+  if (!f.oreT) {
+    return `<div class="verdict warn"><b>Aucun plan retenu</b><p>Aucun bloc indiqué ne passe ce seuil avec cette méthode. Dans « Ajuster le plan », fore davantage ou baisse la marge minimale.</p><p class="hint">${mineable}</p></div>`;
+  }
+  const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
+  const label = pr.npv > 0 ? 'Projet solide' : f.npv > 0 ? 'Projet fragile' : 'Projet perdant';
+  const cls = pr.npv > 0 ? 'good' : f.npv > 0 ? 'warn' : 'bad';
+  const detail = pr.npv > 0
+    ? 'Le scénario prudent reste positif : la marge résiste à une teneur ou des coûts moins favorables que prévu.'
+    : f.npv > 0
+      ? 'La prévision est positive, mais le scénario prudent est déficitaire. La teneur réelle est rarement aussi bonne que celle estimée.'
+      : 'Les deux scénarios sont déficitaires avec ce plan.';
+  return `<div class="verdict ${cls}"><b>${label}</b><p>${detail}</p>
+    <p>Fourchette la plus probable pour ta part : <b>${fmtM(share() * pr.npv)}</b> (prudente) à <b>${fmtM(share() * f.npv)}</b> (optimiste).</p>
+    <details><summary>Pourquoi ce résultat</summary>
+      <p class="hint">${mineable}</p>
+      <p>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b></p>
+    </details>
+  </div>`;
 }
 
 function updateProduction() {
@@ -663,17 +686,11 @@ function updateProduction() {
   if ($<HTMLDetailsElement>('productionReview').open) updateProductionReview(f);
 
   const indicated = summarize(model).indicated.tonnes;
-  $('decisionHelp').textContent = f.oreT === 0
-    ? 'Le plan ne retient aucun minerai. Compare un autre plan ou préserve le budget en abandonnant.'
-    : pr.npv <= 0
-      ? 'Le scénario prudent est déficitaire. Compare le coût et le tonnage des deux plans avant de décider.'
-      : 'Le scénario prudent reste positif. La teneur réelle et les cours futurs peuvent encore changer le résultat.';
   $('clearPlan').hidden = !comparison;
   $<HTMLButtonElement>('pinPlan').disabled = closed;
   $('planTable').innerHTML = comparison
     ? comparePlans(comparison, forecast(model, comparison), prudent(model, comparison), f, pr)
     : 'Mémorise le plan actuel puis change un réglage.';
-  const mineable = `Ressource indiquée valorisée ${fmtT(indicated)} · Réserve simulée (minerai retenu) ${fmtT(f.oreT)}. Seul le tonnage retenu entre dans la prévision du projet.`;
   const offer = careerProceeds(pr.npv, 'sale');
   $('careerOffer').hidden = !inCareer || closed;
   $('careerOffer').textContent = offer > 0
@@ -682,10 +699,7 @@ function updateProduction() {
   const sell = $<HTMLButtonElement>('sellProject');
   sell.hidden = !inCareer;
   sell.disabled = closed || offer <= 0;
-  const col = (v: number) => (v > 0 ? '#7fd17f' : '#e07a7a');
-  $('forecast').innerHTML = `<p>${mineable}</p>` + (f.oreT
-    ? `<b>Prévision</b> (teneurs estimées, cours constants)<br>Minerai ${fmtT(f.oreT)}, stérile ${fmtT(f.wasteT)}, ${T('Découverture', 'découverture')} ${f.strip.toFixed(1)}<br>Durée ${f.years} an${f.years > 1 ? 's' : ''}, ${T('Capex', 'capex')} ${fmtM(f.capex)}<br>${permitLine(f)}<br>${timelineSvg(f)}<br>${T('VAN', 'VAN prévue')} : <b style="color:${col(f.npv)}">${fmtM(f.npv)}</b><br>${T('VAN prudente')} : <b style="color:${col(pr.npv)}">${fmtM(pr.npv)}</b><br>Fourchette la plus probable pour ta part : ${fmtM(share() * pr.npv)} à ${fmtM(share() * f.npv)}. La teneur réelle est rarement aussi bonne que celle estimée : méfie-toi d'une prévision très supérieure à la VAN prudente.`
-    : 'Aucun bloc indiqué ne passe ce seuil avec cette méthode. Fore davantage, ou baisse la marge minimale.');
+  $('verdict').innerHTML = planVerdictHtml(f, pr, indicated);
   const operatingRoute = offersQuarryOperation() && plan.method === 'pit';
   $('activateQuarry').hidden = closed || quarryOperating || !operatingRoute || !f.oreT;
   $('launch').hidden = quarryOperating || operatingRoute;

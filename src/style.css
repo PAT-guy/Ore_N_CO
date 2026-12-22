@@ -204,7 +204,7 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 }
 
 /* texte justifié, avec césure française */
-.card .hint, .card p, .study, .lesson, .gloss p, #guide .gmore, #history p, #dcontent p, #coreText, #forecast, #outcome, #resources .hint, .dbox > .hint, .term::after {
+.card .hint, .card p, .study, .lesson, .gloss p, #guide .gmore, #history p, #dcontent p, #coreText, #verdict, #outcome, #resources .hint, .dbox > .hint, .term::after {
   text-align: justify; hyphens: auto; -webkit-hyphens: auto;
 }
 
@@ -491,3 +491,14 @@ body.lvl-decouverte .adv { display: none !important; }
 #planSuggestions { margin-bottom: 10px; }
 .plan-suggestion { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin: 6px 0; }
 .plan-suggestion button { margin-top: 4px; }
+#prod > .stagehead { font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+#prod > .stagehead:first-child { margin-top: 0; }
+#verdict.verdict, .verdict { border-width: 1px; border-style: solid; border-radius: 10px; padding: 14px; }
+.verdict b { font-size: 16px; }
+.verdict.good { border-color: #5fb85f55; background: linear-gradient(180deg, #16241a, #12161d); }
+.verdict.good b { color: #7fd17f; }
+.verdict.warn { border-color: #c87f4a55; background: linear-gradient(180deg, #241c12, #12161d); }
+.verdict.warn b { color: var(--accent); }
+.verdict.bad { border-color: #d0606055; background: linear-gradient(180deg, #241414, #12161d); }
+.verdict.bad b { color: #e07a7a; }
+.verdict summary { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
