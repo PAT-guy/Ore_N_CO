@@ -99,7 +99,9 @@ let surfaceWorld: World | null = null;
 let surfaceImg: HTMLCanvasElement;
 let viewedBlocks = false;
 let launchGuidePlanTried = false;
-let ack0 = false;
+/** affleurements inspectés depuis le début de la partie : la première étape du guide en demande trois */
+let inspections = 0;
+let legendTapped = false;
 let skipped = new Set<number>();
 let guideHidden = false;
 let guideOpen = false;
@@ -1198,6 +1200,8 @@ $('legend').addEventListener('click', (e) => {
   if (!button) return;
   const rock = Number(button.dataset.rock);
   litRock = litRock === rock ? -1 : rock;
+  legendTapped = true;
+  renderGuide();
   draw();
   $('legend').querySelector<HTMLButtonElement>(`[data-rock="${rock}"]`)?.focus({ preventScroll: true });
 });
@@ -1508,7 +1512,7 @@ function syncPills() {
 // ------------------------------------------------------------------ guide
 
 const GUIDE: { title: string; short: string; text: string }[] = [
-  { title: 'Lire la carte', short: 'Repère plis, failles, intrusions et rivières avant de dépenser.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. Quand tu as une cible, clique sur « J'ai compris »." },
+  { title: 'Lire la carte', short: 'Inspecte 3 affleurements sur la carte et touche une roche dans la légende pour la surligner.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. L'étape se valide d'elle-même après trois inspections et un appui sur la légende." },
   { title: 'Acheter un levé', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
   { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
   { title: 'Lire les blocs', short: 'Onglet Estimer : affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
@@ -1518,7 +1522,7 @@ const GUIDE: { title: string; short: string; text: string }[] = [
 
 function stepDone(i: number): boolean {
   if (skipped.has(i)) return true;
-  return [ack0, surveyData.size > 0, holes.length >= 5, viewedBlocks, designing || closed, closed][i];
+  return [inspections >= 3 && legendTapped, surveyData.size > 0, holes.length >= 5, viewedBlocks, designing || closed, closed][i];
 }
 
 function scenarioState() {
@@ -1562,11 +1566,9 @@ function renderGuide() {
     box.innerHTML = '<div class="gline"><b>Guide terminé.</b><span class="sp">Lance une nouvelle partie pour rejouer.</span><button id="g-hide">×</button></div>';
   } else {
     const g = GUIDE[cur];
-    box.innerHTML = `<div class="gline"><b>${cur + 1}/6 · ${g.title}</b><span class="sp">${g.short}</span><button id="g-more">${guideOpen ? 'Moins' : 'Détails'}</button>${cur === 0 ? '<button id="g-ack" class="primary">J\'ai compris</button>' : ''}<button id="g-skip">Passer</button><button id="g-hide" title="Masquer le guide">×</button></div>${guideOpen ? `<div class="gmore">${g.text}<ol>${GUIDE.map((s, i) => `<li class="${stepDone(i) ? 'done' : i === cur ? 'cur' : ''}">${s.title}</li>`).join('')}</ol></div>` : ''}`;
+    box.innerHTML = `<div class="gline"><b>${cur + 1}/6 · ${g.title}</b><span class="sp">${g.short}${cur === 0 ? ` <b>(${Math.min(inspections, 3)}/3 inspections, légende ${legendTapped ? 'touchée' : 'à toucher'})</b>` : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Détails'}</button><button id="g-skip">Passer</button><button id="g-hide" title="Masquer le guide">×</button></div>${guideOpen ? `<div class="gmore">${g.text}<ol>${GUIDE.map((s, i) => `<li class="${stepDone(i) ? 'done' : i === cur ? 'cur' : ''}">${s.title}</li>`).join('')}</ol></div>` : ''}`;
     $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
     $('g-skip').onclick = () => { skipped.add(cur); renderGuide(); };
-    const ack = document.getElementById('g-ack');
-    if (ack) ack.onclick = () => { ack0 = true; renderGuide(); };
   }
   $('g-hide').onclick = () => setGuide(true);
 }
@@ -1763,7 +1765,8 @@ function newWorld(seed: number) {
   syncPlanControls();
   viewedBlocks = false;
   launchGuidePlanTried = false;
-  ack0 = false;
+  inspections = 0;
+  legendTapped = false;
   skipped = new Set();
   setTab('explore', !narrow());
   if (narrow()) $('side').classList.add('closed');
@@ -1880,7 +1883,7 @@ function useMapTool(c: Cell, origin = c) {
   } else if (tool === 'drill' && !moved) {
     if (pendingDrill && pendingDrill.x === c.x && pendingDrill.y === c.y) confirmDrill();
     else { pendingDrill = c; showPendingDrill(c); }
-  } else if (tool === 'inspect' && !moved) inspectAt(c);
+  } else if (tool === 'inspect' && !moved) { inspections++; inspectAt(c); renderGuide(); }
   else if (tool === 'trace' && !moved) {
     const view = mode === 'interpSec' ? 'sec' : 'map';
     if (!curTrace || curTrace.view !== view || curTrace.kind !== traceKind) { finishTrace(); curTrace = { kind: traceKind, view, line: pos, pts: [] }; }

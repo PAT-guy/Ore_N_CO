@@ -210,3 +210,6 @@ Province granite à métaux rares (contexte français) : pegmatites à lithium e
 
 ## V0.44
 Carte de surface redessinée (src/map-style.ts) : contacts entre roches lissés et tracés, ombrage doux sur relief lissé, altération en hachures pour que la couleur reste celle de la légende, rivières amincies, végétation en trame. Une touche sur une roche de la légende la surligne, sans révéler ce que la végétation cache. Le lissage ne touche que l affichage : Inspecter, forages et notation lisent toujours les cellules exactes. Les roches rares sont renforcées pour ne pas disparaître.
+
+## V0.45
+Le guide n avance plus avec un bouton « J ai compris » : la première étape se valide après trois inspections de la carte et un appui sur la légende, avec compteur affiché.
