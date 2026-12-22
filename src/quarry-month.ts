@@ -8,6 +8,7 @@ import { readQuarryShift, type QuarryShiftPlan } from './quarry-shift';
 import { quarryTerrain } from './quarry-terrain';
 import { fingerprint } from './save';
 import { readSiteLayout, traceLink, type Link } from './site-layout';
+import { monthlyWageBill, workforceEffects } from './quarry-workers';
 
 function prepareSite(index: number, save: QuarrySiteSave) {
   if (!save.quarryOperating || save.plan.method !== 'pit') return undefined;
@@ -56,16 +57,17 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     return { processed: 0, shipped: 0, waste: 0, exportedSpoil: 0, spoilExportCost: 0, revenue: 0, costs: 0, reasons };
   });
   let cash = company.cash;
+  const effects = workforceEffects(company.workforce ?? {});
   for (let day = 0; day < days; day++) {
     for (const site of sites) {
       if (!site) continue;
       const { state, layout, profile, plan, save } = site;
       const index = Math.floor((company.shifts + day) / 30) + save.holes.length + new Set(save.surveys.map(survey => survey.kind)).size;
       plan.marketFactor = marketIndex(save.seed, index, riskFactor(save.diff))[0];
-      const maintenanceDue = expert && (state.serviceShifts ?? 0) >= SERVICE_INTERVAL;
+      const maintenanceDue = expert && (state.serviceShifts ?? 0) >= SERVICE_INTERVAL * effects.serviceMult;
       const issues = new Map<number, string>();
-      const shipping = quarryShipping(layout, profile, state.trucks, maintenanceDue, issues);
-      const result = simulateQuarryCircuit(state, layout, plan, shipping, true);
+      const shipping = quarryShipping(layout, profile, state.trucks, maintenanceDue, issues, undefined, effects.truckMult);
+      const result = simulateQuarryCircuit(state, layout, plan, shipping, true, effects);
       const report = reports[site.index];
       const dispatchIssue = [...issues].find(([id]) => (state.stocks[id] ?? 0) > 0 && result.compatible.get(id) !== false);
       const blocked = result.costs > cash + 1e-6 ? 'Trésorerie insuffisante'
@@ -93,10 +95,12 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       site.ran++;
     }
   }
+  const wages = monthlyWageBill(company.workforce ?? {}) * days / 30;
+  cash = Math.max(0, cash - wages);
   const portfolio = company.sites.map((site, i) => {
     const result = sites[i];
     return i !== company.active && result ? { ...site, save: { ...result.save, quarryShift: result.state } } : site;
   });
   return { company: { ...company, shifts: company.shifts + days, cash, sites: portfolio },
-    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days, reports };
+    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days, reports, wages };
 }

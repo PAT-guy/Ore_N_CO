@@ -3,6 +3,7 @@ import { SAVE_FORMAT, type SaveData } from './save';
 import { roadTonnes, type FacilityKind, type FacilitySize, type Link, type NetworkKind, type SiteLayout } from './site-layout';
 import type { ContextId } from './geology/environment';
 import type { QuarryShiftState } from './quarry-shift';
+import { readWorkforce, type Workforce } from './quarry-workers';
 
 export type QuarrySiteSave = Omit<SaveData, 'quarryCompany'>;
 export interface QuarryCompany {
@@ -11,6 +12,8 @@ export interface QuarryCompany {
   active: number;
   monthlyReports?: { month: number; summary: string }[];
   sites: { name: string; save?: QuarrySiteSave; monthlyPaused?: boolean }[];
+  /** équipe recrutée, commune à tous les sites de l'entreprise */
+  workforce?: Workforce;
 }
 export const QUARRY_CONCESSIONS: ReadonlyArray<{ name: string; seed: number; context: ContextId; price: number; brief: string }> = [
   { name: 'Concession des Gravières', seed: 11, context: 'plaine', price: 120_000,
@@ -52,7 +55,7 @@ export function readQuarryCompany(data?: QuarryCompany): QuarryCompany | null {
   const monthlyReports = Array.isArray(data.monthlyReports) ? data.monthlyReports.filter(report =>
     report && Number.isSafeInteger(report.month) && report.month > 0 && typeof report.summary === 'string',
   ).slice(-12).map(report => ({ month: report.month, summary: report.summary.slice(0, 4000) })) : [];
-  return { cash: data.cash, shifts: data.shifts, active: data.active, sites, monthlyReports };
+  return { cash: data.cash, shifts: data.shifts, active: data.active, sites, monthlyReports, workforce: readWorkforce(data.workforce) };
 }
 
 export function starterQuarry(): SiteLayout {
@@ -81,7 +84,7 @@ export function starterQuarry(): SiteLayout {
 export function quarryShipping(
   layout: SiteLayout, profile: (link: Link) => { slope: number; rotations: number } | undefined,
   trucks: Record<number, number> | undefined, maintenanceDue: boolean,
-  diagnostics?: Map<number, string>, selectedRoutes?: Map<number, Link>,
+  diagnostics?: Map<number, string>, selectedRoutes?: Map<number, Link>, truckMult = 1,
 ) {
   const shipping = new Map<number, number>();
   const ids = new Map(layout.facilities.map(f => [f.id, f]));
@@ -93,7 +96,7 @@ export function quarryShipping(
     const route = profile(link);
     if (!route) continue;
     routes.set(depot.id, Math.min(routes.get(depot.id) ?? Infinity, route.slope));
-    const capacity = maintenanceDue ? 0 : roadTonnes(route) * (trucks?.[depot.id] ?? 1);
+    const capacity = maintenanceDue ? 0 : roadTonnes(route) * (trucks?.[depot.id] ?? 1) * truckMult;
     if (capacity > (shipping.get(depot.id) ?? 0)) selectedRoutes?.set(depot.id, link);
     shipping.set(depot.id, Math.max(shipping.get(depot.id) ?? 0, capacity));
   }

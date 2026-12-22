@@ -8,6 +8,7 @@ import { BX, BY, BZ, NBX, NBY, NBZ, bidx } from './blocks';
 import { CELL_M, NX, NY, idx, type World } from './geology/engine';
 import { Rock, ROCK_INFO } from './geology/rocks';
 import type { Hole } from './drill';
+import { JOBS, type Worker, type Workforce } from './quarry-workers';
 
 export function showOperations3d(
   host: HTMLElement, world: World, holes: Hole[], shell: Uint8Array | null,
@@ -162,6 +163,59 @@ export function showOperations3d(
   const beacons = { base: beaconTexture('#e8d7b0'), selected: beaconTexture('#ffb841') };
   const networks = { road: new THREE.Group(), belt: new THREE.Group(), pipe: new THREE.Group() };
   scene.add(layoutGroup);
+  const workersGroup = new THREE.Group();
+  scene.add(workersGroup);
+  let workers: { mesh: THREE.Group; base: THREE.Vector3; phase: number }[] = [];
+  let workerLoopId: number | undefined;
+  function disposeWorkers() {
+    workersGroup.traverse(object => {
+      if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); }
+    });
+    workersGroup.clear();
+    workers = [];
+  }
+  function workerModel(): THREE.Group {
+    const group = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.CapsuleGeometry(2, 5, 4, 8), new THREE.MeshStandardMaterial({ color: '#ffb841' }));
+    body.position.y = 4.5;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 8), new THREE.MeshStandardMaterial({ color: '#f0d9b5' }));
+    head.position.y = 8.5;
+    group.add(body, head);
+    return group;
+  }
+  function stopWorkerLoop() {
+    if (workerLoopId !== undefined) cancelAnimationFrame(workerLoopId);
+    workerLoopId = undefined;
+  }
+  function startWorkerLoop() {
+    const tick = () => {
+      const t = performance.now() / 1000;
+      for (const w of workers) {
+        w.mesh.position.x = w.base.x + Math.sin(t * .5 + w.phase) * 9;
+        w.mesh.position.z = w.base.z + Math.cos(t * .5 + w.phase) * 9;
+        w.mesh.rotation.y = -(t * .5 + w.phase) + Math.PI / 2;
+      }
+      renderer.render(scene, camera);
+      workerLoopId = requestAnimationFrame(tick);
+    };
+    workerLoopId = requestAnimationFrame(tick);
+  }
+  function renderWorkers(layout: SiteLayout, hired: Workforce) {
+    disposeWorkers();
+    for (const job of JOBS) {
+      const worker: Worker | undefined = hired[job.id];
+      if (!worker) continue;
+      const facility = layout.facilities.find(f => f.kind === job.facility);
+      if (!facility) continue;
+      const mesh = workerModel();
+      const base = new THREE.Vector3(facility.x + 9, height(facility.x, facility.z), facility.z + 9);
+      mesh.position.copy(base);
+      workersGroup.add(mesh);
+      workers.push({ mesh, base, phase: workers.length * 1.3 });
+    }
+    stopWorkerLoop();
+    if (workers.length) startWorkerLoop(); else draw();
+  }
   const disposeLayout = () => {
     layoutGroup.traverse(object => {
       if (object instanceof THREE.Mesh) {
@@ -317,6 +371,7 @@ export function showOperations3d(
       draw();
     },
     renderLayout,
+    renderWorkers,
     facilityAt(event: PointerEvent) {
       const hit = pointerRay(event).intersectObjects([...equipment.values()], true)[0];
       if (!hit) return;
@@ -404,6 +459,8 @@ export function showOperations3d(
     showTraces(active: boolean) { traces.visible = active; draw(); },
     dispose() {
       observer.disconnect();
+      stopWorkerLoop();
+      disposeWorkers();
       disposeLayout();
       controls.dispose();
       ground.geometry.dispose(); ground.material.dispose();

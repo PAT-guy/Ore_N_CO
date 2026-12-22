@@ -8,11 +8,15 @@ import { depotCapacity, nextRestorableColumn, quarrySectorOptions, ROCK_PER_SHIF
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
+import type { WorkforceEffects } from './quarry-workers';
+
+const NEUTRAL_WORKFORCE: WorkforceEffects = { extractionMult: 1, truckMult: 1, serviceMult: 1, opexMult: 1, waterMult: 1 };
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
   initialQuarry: QuarryShiftState, quarryPlan: QuarryShiftPlan | undefined, readonly: boolean, operating: OperatingControls | undefined,
   onChange: (layout: SiteLayout, production: SiteProduction, projected: QuarryShiftState) => void,
+  workforce: WorkforceEffects = NEUTRAL_WORKFORCE,
 ) {
   let layout = initial;
   let production = initialProduction;
@@ -354,7 +358,7 @@ export function mountSiteEditor(
     circuitStocks.replaceChildren();
     if (circuitPlan) {
       const expert = Boolean(operating && getLevel() === 'expert');
-      const maintenanceDue = expert && (quarry.serviceShifts ?? 0) >= SERVICE_INTERVAL;
+      const maintenanceDue = expert && (quarry.serviceShifts ?? 0) >= SERVICE_INTERVAL * workforce.serviceMult;
       service.hidden = !expert;
       service.disabled = !operating || !quarry.serviceShifts || operating.cash() < SERVICE_COST;
       service.textContent = `Entretenir la flotte · ${eur(SERVICE_COST)}`;
@@ -378,9 +382,9 @@ export function mountSiteEditor(
       const transportIssues = new Map<number, string>();
       const dispatchRoads = new Map<number, Link>();
       const shipping = quarryShipping(layout, link => view.linkProfile(layout, link),
-        operating ? quarry.trucks : undefined, maintenanceDue, transportIssues, dispatchRoads);
+        operating ? quarry.trucks : undefined, maintenanceDue, transportIssues, dispatchRoads, workforce.truckMult);
       const reference = operating ? { ...circuitPlan, marketFactor: operating.marketFactor() } : circuitPlan;
-      const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating));
+      const result = simulateQuarryCircuit(quarry, layout, reference, shipping, Boolean(operating), workforce);
 
       if (inspect) {
         const inputs = result.flow.inputs.get(inspect.id) ?? 0;
@@ -410,8 +414,8 @@ export function mountSiteEditor(
       if (draft?.kind === 'road') {
         const proposed = withLink(draft);
         const proposedShipping = quarryShipping(proposed, link => view.linkProfile(proposed, link),
-          operating ? quarry.trucks : undefined, maintenanceDue);
-        const forecast = simulateQuarryCircuit(quarry, proposed, reference, proposedShipping, Boolean(operating));
+          operating ? quarry.trucks : undefined, maintenanceDue, undefined, undefined, workforce.truckMult);
+        const forecast = simulateQuarryCircuit(quarry, proposed, reference, proposedShipping, Boolean(operating), workforce);
         const affected = depots.find(depot => [draft?.from, draft?.to].includes(depot.id));
         if (affected && (shipping.has(affected.id) || proposedShipping.has(affected.id))) {
           const capacityBefore = shipping.get(affected.id) ?? 0;

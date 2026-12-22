@@ -1,4 +1,5 @@
 import { QUARRY_CONCESSIONS, readQuarryCompany, starterQuarry, type QuarryCompany } from './quarry-operations';
+import { candidatesFor, JOBS, monthlyWageBill, workforceEffects, type Worker as QuarryWorker } from './quarry-workers';
 import { readQuarryShift } from './quarry-shift';
 import { readSiteProduction } from './site-production';
 import { NETWORKS, readSiteLayout, type NetworkKind } from './site-layout';
@@ -416,6 +417,7 @@ $('estimateContinueLaunch').onclick = () => { setTab('exploit'); refresh(); $('l
 
 let quarryMonthRunning = false;
 let quarryMonthSelection = 0;
+let openJobPicker: string | undefined;
 const quarryHistory = $<HTMLSelectElement>('quarryHistory');
 quarryHistory.onchange = () => {
   quarryMonthSelection = Number(quarryHistory.value);
@@ -493,6 +495,7 @@ function renderQuarryCompany() {
   const selectedReport = history.find(report => report.month === quarryMonthSelection) ?? history.at(-1);
   quarryHistory.value = selectedReport ? String(selectedReport.month) : '';
   if (!quarryMonthRunning) $('quarryMonthReport').textContent = selectedReport?.summary ?? '';
+  renderWorkforce();
   const list = $('quarryCompanySites');
   list.replaceChildren();
   quarryCompany.sites.forEach((site, i) => {
@@ -537,6 +540,84 @@ function renderQuarryCompany() {
     buy.disabled = quarryMonthRunning || Boolean(blocker);
     buy.onclick = () => switchQuarrySite(nextIndex);
     list.append(buy);
+  }
+}
+
+function hireWorker(job: string, worker: QuarryWorker) {
+  if (!quarryCompany) return;
+  quarryCompany.workforce = { ...quarryCompany.workforce, [job]: worker };
+  openJobPicker = undefined;
+  onWorkforceChanged();
+}
+
+function fireWorker(job: string) {
+  if (!quarryCompany) return;
+  const workforce = { ...quarryCompany.workforce };
+  delete workforce[job];
+  quarryCompany.workforce = workforce;
+  onWorkforceChanged();
+}
+
+function onWorkforceChanged() {
+  renderQuarryCompany();
+  if (operationsView) operationsView.renderWorkers(siteLayout, quarryCompany?.workforce ?? {});
+  autosave();
+  writeSave(snapshot());
+}
+
+function renderWorkforce() {
+  if (!quarryCompany) return;
+  const host = $('quarryJobs');
+  host.replaceChildren();
+  const workforce = quarryCompany.workforce ?? {};
+  $('quarryWageBill').textContent = `Masse salariale mensuelle ${money(monthlyWageBill(workforce))}`;
+  for (const job of JOBS) {
+    const row = document.createElement('div');
+    row.className = 'card';
+    const hired = workforce[job.id];
+    const head = document.createElement('div');
+    head.className = 'row';
+    const label = document.createElement('b');
+    label.textContent = job.label;
+    head.append(label);
+    if (hired) {
+      const info = document.createElement('span');
+      info.className = 'hint';
+      info.textContent = `${hired.name} · compétence ${hired.skill}/100 · ${money(hired.wage)}/mois`;
+      const fire = document.createElement('button');
+      fire.type = 'button';
+      fire.textContent = 'Licencier';
+      fire.onclick = () => fireWorker(job.id);
+      head.append(info, fire);
+    } else {
+      const info = document.createElement('span');
+      info.className = 'hint';
+      info.textContent = 'Vacant';
+      const recruit = document.createElement('button');
+      recruit.type = 'button';
+      recruit.textContent = openJobPicker === job.id ? 'Masquer' : 'Recruter';
+      recruit.onclick = () => { openJobPicker = openJobPicker === job.id ? undefined : job.id; renderWorkforce(); };
+      head.append(info, recruit);
+    }
+    row.append(head);
+    const lesson = document.createElement('p');
+    lesson.className = 'hint';
+    lesson.textContent = job.lesson;
+    row.append(lesson);
+    if (!hired && openJobPicker === job.id) {
+      const candidates = candidatesFor(world.seed, month(), job.id);
+      const picks = document.createElement('div');
+      picks.className = 'row';
+      for (const candidate of candidates) {
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.textContent = `${candidate.name} · ${candidate.skill}/100 · ${money(candidate.wage)}/mois`;
+        pick.onclick = () => hireWorker(job.id, candidate);
+        picks.append(pick);
+      }
+      row.append(picks);
+    }
+    host.append(row);
   }
 }
 
@@ -2821,6 +2902,7 @@ $('openOperations3d').onclick = async () => {
       } : undefined, (layout, production, projected) => {
       siteLayout = layout;
       siteProduction = production;
+      operationsView?.renderWorkers(layout, quarryCompany?.workforce ?? {});
       const previous = quarryShift;
       quarryShift = projected;
       if (projected.removed !== previous.removed || projected.restored !== previous.restored) {
@@ -2833,7 +2915,8 @@ $('openOperations3d').onclick = async () => {
       }
       autosave();
       if (quarryOperating) { renderQuarryCompany(); renderGuide(); writeSave(snapshot()); }
-    });
+    }, workforceEffects(quarryCompany?.workforce ?? {}));
+    operationsView.renderWorkers(siteLayout, quarryCompany?.workforce ?? {});
     operationsPreview.disabled = operationsView.columns === 0;
     operationsHoles.disabled = holes.length === 0;
     const message = operationsView.columns

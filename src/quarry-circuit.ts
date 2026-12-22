@@ -3,14 +3,16 @@ import { contractAccepts, GRANULATE_CONTRACTS } from './granulate-contracts';
 import { granulateFlow } from './granulate-flow';
 import { depotCapacity, ROCK_PER_SHIFT, quarrySector, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { FACILITIES, type SiteLayout } from './site-layout';
+import type { WorkforceEffects } from './quarry-workers';
 
 const HOURS = 8;
 export const SPOIL_EXPORT_RATE = 4;
 const EPS = 1e-6;
+const NEUTRAL_EFFECTS: WorkforceEffects = { extractionMult: 1, truckMult: 1, serviceMult: 1, opexMult: 1, waterMult: 1 };
 
 export function simulateQuarryCircuit(
   state: QuarryShiftState, layout: SiteLayout, plan: QuarryShiftPlan, shipping: ReadonlyMap<number, number>,
-  operating = false,
+  operating = false, effects: WorkforceEffects = NEUTRAL_EFFECTS,
 ) {
   const depots = layout.facilities.filter(f => depotCapacity(f.kind, f.size));
   const orderId = state.contract;
@@ -46,7 +48,7 @@ export function simulateQuarryCircuit(
   const usedPumps = supplied.filter(pump => washers.some(wash => connected(pump.id, wash.id)));
   const usedPonds = ponds.filter(pond => usedPumps.some(pump => connected(pump.id, pond.id)));
   const flowWater = Math.min(usedPumps.reduce((sum, f) => sum + [40, 100, 200][f.size], 0),
-    usedPonds.reduce((sum, f) => sum + [50, 140, 300][f.size], 0));
+    usedPonds.reduce((sum, f) => sum + [50, 140, 300][f.size], 0)) * effects.waterMult;
   const washWater = (flow: ReturnType<typeof granulateFlow>) => washers.reduce((sum, f) =>
     sum + (flow.inputs.get(f.id) ?? 0) * .35, 0);
   const spoil = state.spoil ?? 0;
@@ -78,7 +80,7 @@ export function simulateQuarryCircuit(
   }
 
   // Réduit l’alimentation avant extraction si une machine ou un dépôt sature.
-  const requested = Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
+  const requested = Math.min(Math.floor(ROCK_PER_SHIFT * effects.extractionMult), Math.floor(configured.feed * HOURS));
   let low = 0, high = waterBlocked ? 0 : requested;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
@@ -128,8 +130,8 @@ export function simulateQuarryCircuit(
   const waterCosts = waterUsed * (.12 / .35);
   const spoilExportCost = exportedSpoil * SPOIL_EXPORT_RATE;
   const wasteMiningCost = waste * rates.mine * plan.model.econ.envOpex;
-  const costs = spoilExportCost + truckCosts + waterCosts + wasteMiningCost
-    + (oreTonnes * (rates.mine + rates.proc) + shipped * rates.transport) * plan.model.econ.envOpex;
+  const costs = (spoilExportCost + truckCosts + waterCosts + wasteMiningCost
+    + (oreTonnes * (rates.mine + rates.proc) + shipped * rates.transport) * plan.model.econ.envOpex) * effects.opexMult;
   const contractProgress = { ...state.contractProgress };
   if (orderId && order) contractProgress[orderId] = Math.min(order.tonnes, deliveredBefore + shipped);
   const next: QuarryShiftState = {
