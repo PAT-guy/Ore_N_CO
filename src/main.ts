@@ -14,6 +14,7 @@ import './style.css';
 import type { ContextId } from './geology/environment';
 import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
+import { RIVER_COLOR, VEG_COLOR, surfaceCanvas } from './map-style';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
@@ -30,6 +31,8 @@ import { GAME_VERSION, SAVE_FORMAT, clearSave, fingerprint, parseSave, readSave,
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
 const S = 4;
+/** pixels du canevas par unité de dessin, pour une carte nette sur les écrans denses */
+const HD = 2;
 const DIFFS = [{ name: 'Facile', budget: 4_000_000, k: 0.5 }, { name: 'Normale', budget: 3_000_000, k: 1 }, { name: 'Difficile', budget: 2_000_000, k: 1.4 }];
 let diffIdx = 1;
 let START_BUDGET = DIFFS[diffIdx].budget;
@@ -89,6 +92,11 @@ let abandoned = false;
 let forcedCtx: ContextId | undefined;
 let forcedProv: ProvinceId | undefined;
 let hideVeg = false;
+/** roche surlignée depuis la légende, -1 si aucune */
+let litRock = -1;
+let surfaceKey = '';
+let surfaceWorld: World | null = null;
+let surfaceImg: HTMLCanvasElement;
 let viewedBlocks = false;
 let launchGuidePlanTried = false;
 let ack0 = false;
@@ -816,8 +824,17 @@ function updateSurveyUi() {
 
 function renderBase() {
   const [W, H] = viewSize(mode);
-  mapCv.width = W * S;
-  mapCv.height = H * S;
+  mapCv.width = W * S * HD;
+  mapCv.height = H * S * HD;
+  ctx.setTransform(HD, 0, 0, HD, 0, 0);
+  if (mode === 'surface' && overlay < 0) {
+    const bare = god && hideVeg, key = `${bare}/${litRock}`;
+    if (surfaceWorld !== world || surfaceKey !== key) {
+      surfaceImg = surfaceCanvas(world, { hideVeg: bare, highlight: litRock });
+      surfaceWorld = world; surfaceKey = key;
+    }
+    return;
+  }
   off.width = W;
   off.height = H;
   const blockView = mode === 'blocks' || mode === 'blocksSec';
@@ -871,12 +888,7 @@ function drawFrameInfo(W: number, H: number) {
   ctx.fillStyle = '#111'; ctx.fillRect(x0, y0 - 4, bar / 2, 4); ctx.strokeStyle = '#111'; ctx.lineWidth = 1; ctx.strokeRect(x0, y0 - 4, bar, 4);
   ctx.fillText('500 m', x0, y0 - 9); ctx.fillText('sans exagération', x0 + 42, y0 - 9);
   }
-  if (plan) {
-    const x = W * S - 22, y = 14;
-    ctx.fillStyle = 'rgba(255,255,255,0.88)'; ctx.beginPath(); ctx.arc(x, y + 10, 13, 0, 7); ctx.fill();
-    ctx.fillStyle = '#111'; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 6, y + 16); ctx.lineTo(x, y + 12); ctx.lineTo(x - 6, y + 16); ctx.fill();
-    ctx.fillText('N', x - 4, y - 2 + 32);
-  } else {
+  if (!plan) {
     const ns = mode === 'secNS';
     tag(ns ? 'N' : 'O', 6, 16); tag(ns ? 'S' : 'E', W * S - 16, 16);
   }
@@ -902,7 +914,7 @@ quarryDim.onclick = () => {
 function drawOverlays() {
   const [W, H] = viewSize(mode);
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(off, 0, 0, W * S, H * S);
+  ctx.drawImage(mode === 'surface' && overlay < 0 ? surfaceImg : off, 0, 0, W * S, H * S);
   const showRestrictions = showsQuarryRestrictions();
   quarryMarker.hidden = quarryMapKey.hidden = !showRestrictions;
   if (showRestrictions && dimQuarryMap) {
@@ -1025,11 +1037,13 @@ function drawOverlays() {
 function drawTraces(view: 'map' | 'sec') {
   const all = [...traces, ...(curTrace ? [curTrace] : [])].filter((t) => t.view === view && (view === 'map' || t.line === pos));
   for (const t of all) {
-    ctx.strokeStyle = t.kind === 'faille' ? '#ff6b5a' : '#ffffff';
-    ctx.lineWidth = t.kind === 'faille' ? 3 : 2;
-    ctx.setLineDash(t === curTrace ? [5, 4] : t.kind === 'contact' ? [] : [10, 4]);
+    const width = t.kind === 'faille' ? 3 : 2;
     ctx.beginPath();
     t.pts.forEach((p, i) => (i ? ctx.lineTo((p.x + 0.5) * S, (p.y + 0.5) * S) : ctx.moveTo((p.x + 0.5) * S, (p.y + 0.5) * S)));
+    ctx.strokeStyle = '#17120d'; ctx.lineWidth = width + 3; ctx.stroke();
+    ctx.strokeStyle = t.kind === 'faille' ? '#ff6b5a' : '#ffffff';
+    ctx.lineWidth = width;
+    ctx.setLineDash(t === curTrace ? [5, 4] : t.kind === 'contact' ? [] : [10, 4]);
     ctx.stroke();
     ctx.setLineDash([]);
     t.pts.forEach((p) => { ctx.fillStyle = ctx.strokeStyle as string; ctx.fillRect((p.x + 0.5) * S - 2, (p.y + 0.5) * S - 2, 4, 4); });
@@ -1041,7 +1055,7 @@ function drawTraces(view: 'map' | 'sec') {
 function drawMeasures() {
   visibleDips = [];
   if (!showDips) return;
-  const pixel = mapCv.width / (mapCv.clientWidth || mapCv.width);
+  const pixel = NX * S / (mapCv.clientWidth || NX * S);
   const half = 7 * pixel;
   const tick = 4 * pixel;
   const spacing = 22 * pixel / S;
@@ -1168,9 +1182,25 @@ function draw() {
     ? showUncertainty
       ? '<span>Variance de krigeage / palier</span><span><i style="background:#31a3bc"></i>Faible</span><span><i style="background:#ab9272"></i>Intermédiaire</span><span><i style="background:#eb893a"></i>Élevée</span><span><i style="background:#535b6b"></i>Sans estimation</span>'
       : '<span><i style="background:rgb(60,220,60)"></i>Bloc rentable</span><span><i style="background:rgb(110,40,40)"></i>Bloc perdant</span><span><i style="background:rgb(120,140,110)"></i>Pâle : inféré (peu de forages)</span>'
-    : mode === 'survey' ? '' : rocks.map((r) => `<span><i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}</span>`).join('') +
-      (mode === 'surface' ? [...altSeen].map((a) => `<span><i style="background:rgb(${ALT_INFO[a].color.join(',')});outline:1px dashed #0008"></i>${ALT_INFO[a].name}</span>`).join('') + '<span><i style="background:rgb(60,130,215)"></i>Cours d\'eau</span><span><i style="background:rgb(52,96,46)"></i>Végétation</span>' : '');
+    : mode === 'survey' ? '' : rocks.map((r) => {
+      const label = `<i style="background:url(${rockSwatch(r)}) 0 0/12px"></i>${ROCK_INFO[r].name}`;
+      return mode === 'surface' && overlay < 0
+        ? `<button type="button" data-rock="${r}" aria-pressed="${r === litRock}" title="Surligner sur la carte">${label}</button>` : `<span>${label}</span>`;
+    }).join('') +
+      (mode === 'surface' ? [...altSeen].map((a) => {
+        const c = `rgb(${(a === 2 || a === 4 ? [255, 255, 255] : ALT_INFO[a].color).join(',')})`;
+        return `<span><i style="background:repeating-linear-gradient(135deg,${c} 0 2px,#7c8088 2px 5px)"></i>${ALT_INFO[a].name}</span>`;
+      }).join('') + `<span><i style="background:rgb(${RIVER_COLOR})"></i>Cours d'eau</span><span><i style="background:rgb(${VEG_COLOR})"></i>Végétation</span>` : '');
 }
+
+$('legend').addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest<HTMLButtonElement>('button[data-rock]');
+  if (!button) return;
+  const rock = Number(button.dataset.rock);
+  litRock = litRock === rock ? -1 : rock;
+  draw();
+  $('legend').querySelector<HTMLButtonElement>(`[data-rock="${rock}"]`)?.focus({ preventScroll: true });
+});
 
 function rectOf(a: Cell, b: Cell): Rect {
   return { x0: Math.min(a.x, b.x), y0: Math.min(a.y, b.y), x1: Math.max(a.x, b.x), y1: Math.max(a.y, b.y) };
@@ -1478,7 +1508,7 @@ function syncPills() {
 // ------------------------------------------------------------------ guide
 
 const GUIDE: { title: string; short: string; text: string }[] = [
-  { title: 'Lire la carte', short: 'Repère plis, failles, intrusions et rivières avant de dépenser.', text: "Chaque couleur est une roche. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. Quand tu as une cible, clique sur « J'ai compris »." },
+  { title: 'Lire la carte', short: 'Repère plis, failles, intrusions et rivières avant de dépenser.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. Quand tu as une cible, clique sur « J'ai compris »." },
   { title: 'Acheter un levé', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
   { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
   { title: 'Lire les blocs', short: 'Onglet Estimer : affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
@@ -1681,6 +1711,7 @@ function newWorld(seed: number) {
   const e = world.env;
   $('envInfo').innerHTML = `Graine ${seed}, difficulté ${DIFFS[diffIdx].name.toLowerCase()}<br><b>${world.province.label}</b><br>${world.province.summary}<br><b>${e.label}</b><br>Forages x${e.drill.toFixed(2)}, capex x${e.capex.toFixed(2)}, exploitation x${e.opex.toFixed(2)}, nappe à ${e.wt * CELL_M} m, végétation ${Math.round(e.veg * 100)} %`;
   shade = hillshade(world);
+  litRock = -1;
   holes = [];
   purchases = [];
   traces = [];

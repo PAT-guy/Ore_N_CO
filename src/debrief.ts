@@ -3,6 +3,7 @@ import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
 import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
+import { surfaceCanvas } from './map-style';
 import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
 import { PLACER_INDICES } from './geology/province';
@@ -195,6 +196,16 @@ function paint(cv: HTMLCanvasElement, img: ImageData) {
   g.drawImage(off, 0, 0, cv.width, cv.height);
 }
 
+/** Carte de surface nette, sans végétation ; le dessin par-dessus garde l'unité de S pixels par cellule. */
+function paintSurfaceMap(cv: HTMLCanvasElement, world: World) {
+  cv.width = NX * S * 2; cv.height = NY * S * 2;
+  cv.style.imageRendering = 'auto';
+  const g = cv.getContext('2d')!;
+  g.scale(2, 2);
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(surfaceCanvas(world, { hideVeg: true }), 0, 0, NX * S, NY * S);
+}
+
 function predHtml(p: PredictionStats): string {
   if (!p.n) return `<h3>Ton raisonnement géologique</h3><p>Aucune prédiction : ${p.blind} forage${p.blind > 1 ? 's' : ''} à l'aveugle. La moitié de la note est perdue, et surtout tu n'as pas testé ta compréhension du sous-sol avant de payer pour la voir.</p>`;
   const r = (v: number | null) => (v === null ? 'n/a' : `${Math.round(100 * v)} %`);
@@ -320,7 +331,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     sec.appendChild(info);
     const cv = canvas(NX * 3, NY * 3);
     sec.appendChild(cv);
-    paint(cv, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay: -1, hideVeg: true }));
+    paintSurfaceMap(cv, inp.world);
     const g = cv.getContext('2d')!;
     const isF = trueFaultCells(inp.world);
     g.fillStyle = 'rgba(255,60,60,.55)';
@@ -386,7 +397,11 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     wrap.append(cvMap, cvEW, cvNS);
     const draw = () => {
       const overlay = Number((document.getElementById('dOv') as HTMLSelectElement).value);
-      paint(cvMap, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay, hideVeg: true }));
+      if (overlay < 0) paintSurfaceMap(cvMap, inp.world);
+      else {
+        cvMap.width = NX * S; cvMap.height = NY * S; cvMap.style.imageRendering = 'pixelated';
+        paint(cvMap, renderView(inp.world, shade, { mode: 'surface', pos: 0, overlay, hideVeg: true }));
+      }
       const g = cvMap.getContext('2d')!;
       drawHoles(g, inp.holes);
       g.strokeStyle = '#fff';

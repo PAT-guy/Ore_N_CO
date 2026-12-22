@@ -207,3 +207,6 @@ Poignées visibles : coin de la carte pour l agrandir ou la réduire (x0,4 à x3
 
 ## V0.42
 Province granite à métaux rares (contexte français) : pegmatites à lithium et tantale, greisens et skarns à étain-tungstène, filons et épisyénites uranifères sur les failles tardives (type Echassières, Montbelleux, Abbaretz, Limousin). Levé radiométrique dédié à l uranium : ne lit que la roche exposée, presque entièrement bloqué par un recouvrement (alluvions, végétation), contrairement à la géochimie des sols. Permis d exploitation plus lourd pour l uranium (instruction, coût du dossier et fermeture nettement supérieurs). Choisie au hasard avec arc et intrusion litée, ou forcée.
+
+## V0.44
+Carte de surface redessinée (src/map-style.ts) : contacts entre roches lissés et tracés, ombrage doux sur relief lissé, altération en hachures pour que la couleur reste celle de la légende, rivières amincies, végétation en trame. Une touche sur une roche de la légende la surligne, sans révéler ce que la végétation cache. Le lissage ne touche que l affichage : Inspecter, forages et notation lisent toujours les cellules exactes. Les roches rares sont renforcées pour ne pas disparaître.
