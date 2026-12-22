@@ -8,7 +8,7 @@ import { readQuarryShift, type QuarryShiftPlan } from './quarry-shift';
 import { quarryTerrain } from './quarry-terrain';
 import { fingerprint } from './save';
 import { readSiteLayout, traceLink, type Link } from './site-layout';
-import { monthlyWageBill, workforceEffects } from './quarry-workers';
+import { NEUTRAL_EFFECTS, wagePerShift, workforceEffects } from './quarry-workers';
 
 function prepareSite(index: number, save: QuarrySiteSave) {
   if (!save.quarryOperating || save.plan.method !== 'pit') return undefined;
@@ -57,8 +57,14 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
     return { processed: 0, shipped: 0, waste: 0, exportedSpoil: 0, spoilExportCost: 0, revenue: 0, costs: 0, reasons };
   });
   let cash = company.cash;
-  const effects = workforceEffects(company.workforce ?? {});
+  const team = workforceEffects(company.workforce ?? {});
+  const dailyWage = wagePerShift(company.workforce ?? {});
+  let wages = 0, unpaidDays = 0;
   for (let day = 0; day < days; day++) {
+    // une équipe impayée ne vient pas : le chantier tourne au régime de base
+    const paid = cash + 1e-6 >= dailyWage;
+    const effects = paid ? team : NEUTRAL_EFFECTS;
+    if (paid) { cash = Math.max(0, cash - dailyWage); wages += dailyWage; } else unpaidDays++;
     for (const site of sites) {
       if (!site) continue;
       const { state, layout, profile, plan, save } = site;
@@ -95,12 +101,10 @@ export function advanceQuarryMonth(company: QuarryCompany, current: QuarrySiteSa
       site.ran++;
     }
   }
-  const wages = monthlyWageBill(company.workforce ?? {}) * days / 30;
-  cash = Math.max(0, cash - wages);
   const portfolio = company.sites.map((site, i) => {
     const result = sites[i];
     return i !== company.active && result ? { ...site, save: { ...result.save, quarryShift: result.state } } : site;
   });
   return { company: { ...company, shifts: company.shifts + days, cash, sites: portfolio },
-    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days, reports, wages };
+    current: sites[company.active]?.state, counts: sites.map(site => site?.ran ?? 0), days, reports, wages, unpaidDays };
 }

@@ -8,15 +8,13 @@ import { depotCapacity, nextRestorableColumn, quarrySectorOptions, ROCK_PER_SHIF
 import { productionLines, simulateSiteShift, STOCK_CAPACITY, type SiteProduction } from './site-production';
 import type { showOperations3d } from './operations3d';
 import { FACILITIES, FACILITY_GROUPS, NETWORKS, MAX_WAYPOINTS, roadTonnes, readProcess, type SitePoint, type Link, type SiteLayout, type FacilityKind, type FacilitySize, type NetworkKind } from './site-layout';
-import type { WorkforceEffects } from './quarry-workers';
-
-const NEUTRAL_WORKFORCE: WorkforceEffects = { extractionMult: 1, truckMult: 1, serviceMult: 1, opexMult: 1, waterMult: 1 };
+import { NEUTRAL_EFFECTS, type WorkforceEffects } from './quarry-workers';
 
 export function mountSiteEditor(
   host: HTMLElement, view: ReturnType<typeof showOperations3d>, initial: SiteLayout, initialProduction: SiteProduction,
   initialQuarry: QuarryShiftState, quarryPlan: QuarryShiftPlan | undefined, readonly: boolean, operating: OperatingControls | undefined,
   onChange: (layout: SiteLayout, production: SiteProduction, projected: QuarryShiftState) => void,
-  workforce: WorkforceEffects = NEUTRAL_WORKFORCE,
+  workforce: WorkforceEffects = NEUTRAL_EFFECTS,
 ) {
   let layout = initial;
   let production = initialProduction;
@@ -169,10 +167,10 @@ export function mountSiteEditor(
     host.querySelector('[data-wallet]')!.textContent =
       `Trésorerie ${eur(operating.cash())} · Poste ${operating.shift() + 1} · Mois ${1 + Math.floor(operating.shift() / 30)}`;
     host.querySelector('[data-ledger]')!.textContent =
-      `Production cumulée · ${formatT(Object.values(quarry.removed).reduce((a, b) => a + b, 0))} déplacées · ${formatT(quarry.dispatched)} livrées · Recettes ${eur(quarry.revenue)} · Coûts directs ${eur(quarry.costs)} · Solde ${eur(quarry.revenue - quarry.costs)}.`;
+      `Production cumulée · ${formatT(Object.values(quarry.removed).reduce((a, b) => a + b, 0))} déplacées · ${formatT(quarry.dispatched)} livrées · Recettes ${eur(quarry.revenue)} · Coûts directs ${eur(quarry.costs)} · Solde ${eur(quarry.revenue - quarry.costs)}, hors salaires.`;
     const ticket = quarry.lastTicket;
     if (ticket) host.querySelector('[data-result]')!.textContent =
-      `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)} · Solde ${eur(ticket.revenue - ticket.costs)}`
+      `Ticket du poste ${quarry.shifts} · ${formatT(ticket.shipped)} livrées · Recettes ${eur(ticket.revenue)} · Coûts ${eur(ticket.costs)}${ticket.wages ? ` · Salaires ${eur(ticket.wages)}` : ''} · Solde ${eur(ticket.revenue - ticket.costs - (ticket.wages ?? 0))}`
       + (ticket.waste ? ` · Découverture ${formatT(ticket.waste)}${ticket.wasteMiningCost === undefined ? '' : ` pour ${eur(ticket.wasteMiningCost)}`}` : '')
       + (ticket.exportedSpoil && ticket.spoilExportCost !== undefined
         ? ` · Évacuées ${formatT(ticket.exportedSpoil)} pour ${eur(ticket.spoilExportCost)}` : '');
@@ -437,7 +435,8 @@ export function mountSiteEditor(
         ? 'Marché libre au prix de référence. Les commandes livrées restent visibles dans la liste.'
         : 'Vente au prix de référence des granulats.';
       const movement = `${formatT(result.processed)} traitées · ${formatT(result.waste)} de stériles de découverture · ${formatT(result.shipped)} expédiées`;
-      const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)} · Solde ${eur(result.revenue - result.costs)}`;
+      const wages = operating?.wages() ?? 0;
+      const finance = `Recettes ${eur(result.revenue)} · Coûts ${eur(result.costs)}${wages ? ` · Salaires ${eur(wages)}` : ''} · Solde ${eur(result.revenue - result.costs - wages)}`;
       const perTonne = (amount: number) => (amount / result.shipped).toLocaleString('fr-FR', {
         style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2,
       }) + '/t';
@@ -523,13 +522,14 @@ export function mountSiteEditor(
         onChange(layout, production, quarry);
         renderProduction();
       };
-      const noFunds = operating && !operating.canRun(result.costs);
-      if (noFunds) host.querySelector('[data-estimate]')!.textContent += ' · Trésorerie insuffisante pour engager ce poste.';
+      const noFunds = operating && !operating.canRun(result.costs + wages);
+      if (noFunds) host.querySelector('[data-estimate]')!.textContent += ' · Trésorerie insuffisante pour engager ce poste' + (wages ? ', salaires compris. Réduis l’effectif ou les coûts.' : '.');
       run.disabled = readonly || Boolean(draft) || Boolean(noFunds) || !(result.processed || result.shipped || result.waste);
       run.onclick = () => {
         if (run.disabled) return;
-        if (operating) operating.settle(result.revenue, result.costs);
+        if (operating) operating.settle(result.revenue, result.costs + wages);
         quarry = recordOperatingTicket(result, expert);
+        if (wages && quarry.lastTicket) quarry.lastTicket.wages = wages;
         activeRoads = new Set([...dispatchRoads].filter(([id]) => (result.deliveries.get(id) ?? 0) > 0).map(([, link]) => link));
         const summary = diagnosis ?? (result.shipped > 0 ? `${formatT(result.shipped)} expédiées. Vérifie le coût par tonne du prochain poste avant de poursuivre.`
           : result.waste > 0 ? `${formatT(result.waste)} décapées. Le front avance vers le brut.` : '');

@@ -13,15 +13,15 @@ export interface JobDef {
 /** Dix métiers de la carrière, chacun relié à une installation déjà existante dans le jeu. */
 export const JOBS: readonly JobDef[] = [
   { id: 'conducteur', label: "Conducteur d'engins", facility: 'hopper',
-    lesson: "Alimente la trémie depuis le front d'abattage. Un poste vacant tourne au régime de base ; un bon conducteur augmente le tonnage extrait par poste." },
+    lesson: "Alimente la trémie depuis le front d'abattage. Un bon conducteur fait moins de manœuvres et consomme moins : chaque tonne extraite, minerai ou stérile, coûte moins cher." },
   { id: 'concasseur', label: 'Opérateur de concassage-criblage', facility: 'crusher',
-    lesson: "Règle les ouvertures du concasseur et du crible. Comme le conducteur, il agit sur le tonnage extrait par poste." },
+    lesson: "Règle et surveille le concasseur, le broyeur et le crible. Il augmente leur capacité horaire, ce qui n'est utile que si ces machines limitent la production." },
   { id: 'lavage', label: 'Opérateur de lavage', facility: 'wash',
-    lesson: "Surveille le lavage et le tri. Complète l'équipe d'extraction et de traitement." },
+    lesson: "Surveille le lavage et le tri. Il augmente la capacité horaire du lavage, ce qui n'est utile que si le circuit comporte un laveur saturé." },
   { id: 'chauffeur', label: 'Chauffeur poids lourd', facility: 'scale',
-    lesson: "Conduit les camions sur la piste. Son expérience augmente le nombre de rotations utiles par camion affecté à un dépôt." },
+    lesson: "Conduit les camions sur la piste. Son expérience augmente le tonnage livré par camion, ce qui n'est utile que si le transport limite les expéditions." },
   { id: 'mecanicien', label: "Mécanicien d'atelier", facility: 'workshop',
-    lesson: "Entretient la flotte entre les postes. Un bon mécanicien retarde l'immobilisation de la flotte pour entretien." },
+    lesson: "Entretient la flotte entre les postes. Un bon mécanicien retarde l'immobilisation de la flotte pour entretien. L'entretien n'existe qu'au niveau expert." },
   { id: 'laborantin', label: 'Laborantin', facility: 'lab',
     lesson: "Contrôle la qualité du produit et les bordereaux de commande. Réduit les coûts d'exploitation par une meilleure gestion." },
   { id: 'peseur', label: 'Peseur / pontier', facility: 'scale',
@@ -40,7 +40,7 @@ export interface Worker {
   job: string;
   /** 0 à 100 */
   skill: number;
-  /** salaire mensuel, $ */
+  /** coût mensuel pour l'employeur, salaire et charges, en euros */
   wage: number;
 }
 
@@ -50,6 +50,9 @@ const FIRST_NAMES = ['Lucie', 'Hugo', 'Inès', 'Noah', 'Léa', 'Yanis', 'Camille
   'Sofia', 'Tom', 'Chloé', 'Amine', 'Julie', 'Rayan', 'Emma', 'Louis', 'Nina', 'Karim'];
 const LAST_NAMES = ['Boucher', 'Fabre', 'Nguyen', 'Roux', 'Faure', 'Girard', 'Petit', 'Moreau', 'Benali', 'Lambert',
   'Caron', 'Dubois', 'Perrot', 'Diallo', 'Reynaud'];
+
+/** Le coût monte plus vite que la compétence : le meilleur profil n'est pas toujours le plus rentable. */
+const baseWage = (skill: number) => 2200 + .4 * skill * skill;
 
 function hashJob(job: string): number {
   let h = 0;
@@ -63,36 +66,61 @@ export function candidatesFor(seed: number, month: number, job: string, count = 
   const list: Worker[] = [];
   for (let i = 0; i < count; i++) {
     const skill = Math.round(range(r, 20, 95));
-    const wage = Math.round((700 + skill * 16 + range(r, -120, 120)) / 10) * 10;
+    const wage = Math.round(baseWage(skill) * range(r, .9, 1.1) / 10) * 10;
     list.push({ id: (month * 1000 + hashJob(job) % 1000) * 10 + i, name: `${pick(r, FIRST_NAMES)} ${pick(r, LAST_NAMES)}`, job, skill, wage });
   }
   return list;
 }
 
 export interface WorkforceEffects {
-  /** multiplie le tonnage brut extractible par poste (conducteur, concasseur, lavage) */
-  extractionMult: number;
-  /** multiplie l'effet utile de chaque camion affecté à un dépôt (chauffeur) */
+  /** coût d'extraction par tonne, minerai et stérile (conducteur) */
+  mineMult: number;
+  /** capacité horaire du concasseur, du broyeur et du crible (opérateur de concassage-criblage) */
+  crushMult: number;
+  /** capacité horaire du lavage (opérateur de lavage) */
+  washMult: number;
+  /** tonnage transporté par camion affecté à un dépôt (chauffeur) */
   truckMult: number;
-  /** multiplie l'intervalle avant immobilisation de la flotte pour entretien (mécanicien) */
+  /** intervalle avant immobilisation de la flotte pour entretien (mécanicien) */
   serviceMult: number;
-  /** multiplie les coûts d'exploitation du poste (laborantin, peseur, électricien, chef de poste) */
+  /** coûts d'exploitation du poste, hors salaires (laborantin, peseur, électricien, chef de poste) */
   opexMult: number;
-  /** multiplie le débit d'eau disponible pour le lavage (pompiste) */
+  /** débit d'eau disponible pour le lavage (pompiste) */
   waterMult: number;
 }
 
 export function workforceEffects(hired: Workforce): WorkforceEffects {
-  const skill = (job: string) => hired[job]?.skill ?? 0;
-  const bonus = (job: string, per: number) => (skill(job) / 100) * per;
+  const bonus = (job: string, per: number) => ((hired[job]?.skill ?? 0) / 100) * per;
   return {
-    extractionMult: 1 + bonus('conducteur', .08) + bonus('concasseur', .08) + bonus('lavage', .04),
+    mineMult: 1 - bonus('conducteur', .12),
+    crushMult: 1 + bonus('concasseur', .15),
+    washMult: 1 + bonus('lavage', .15),
     truckMult: 1 + bonus('chauffeur', .3),
     serviceMult: 1 + bonus('mecanicien', .6),
     opexMult: 1 - (bonus('laborantin', .04) + bonus('peseur', .04) + bonus('electricien', .04) + bonus('chef', .04)),
     waterMult: 1 + bonus('pompiste', .4),
   };
 }
+
+export const NEUTRAL_EFFECTS: WorkforceEffects = workforceEffects({});
+
+const EFFECT_LABELS: Record<keyof WorkforceEffects, string> = {
+  mineMult: "de coût d'extraction", crushMult: 'de capacité de concassage-criblage', washMult: 'de capacité de lavage',
+  truckMult: 'de tonnage par camion', serviceMult: 'de délai entre deux entretiens',
+  opexMult: "de coûts d'exploitation", waterMult: "de débit d'eau",
+};
+
+/** Effet chiffré d'une personne, par exemple « −9,6 % de coût d'extraction ». */
+export function effectText(worker: Worker): string {
+  const effects = workforceEffects({ [worker.job]: worker });
+  return (Object.keys(effects) as (keyof WorkforceEffects)[]).filter(key => effects[key] !== 1).map(key => {
+    const change = (effects[key] - 1) * 100;
+    return `${change < 0 ? '−' : '+'}${Math.abs(change).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} % ${EFFECT_LABELS[key]}`;
+  }).join(', ');
+}
+
+/** Un mois compte 30 postes, un poste par jour. */
+export const wagePerShift = (hired: Workforce) => monthlyWageBill(hired) / 30;
 
 export function monthlyWageBill(hired: Workforce): number {
   return Object.values(hired).reduce((sum, w) => sum + (w?.wage ?? 0), 0);
@@ -109,7 +137,9 @@ export function readWorkforce(saved: unknown): Workforce {
       || typeof worker.job !== 'string' || worker.job !== job
       || typeof worker.skill !== 'number' || !Number.isFinite(worker.skill) || worker.skill < 0 || worker.skill > 100
       || typeof worker.wage !== 'number' || !Number.isFinite(worker.wage) || worker.wage < 0) continue;
-    out[job] = { id: worker.id, name: worker.name, job, skill: worker.skill, wage: worker.wage };
+    out[job] = { id: worker.id, name: worker.name, job, skill: worker.skill, 
+      // les embauches de la V0.49 étaient sous-payées
+      wage: Math.max(worker.wage, Math.floor(baseWage(worker.skill) * .9 / 10) * 10) };
   }
   return out;
 }

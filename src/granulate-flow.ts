@@ -8,7 +8,7 @@ const CAPACITY = {
   screen: [60, 150, 300], wash: [35, 90, 180],
 } as const;
 
-export function granulateFlow(layout: SiteLayout, feedOverride?: number) {
+export function granulateFlow(layout: SiteLayout, feedOverride?: number, boost = { crushMult: 1, washMult: 1 }) {
   const config = readProcess(layout.process, layout.facilities);
   const facilities = new Map(layout.facilities.map(f => [f.id, f]));
   const feed = config.hopper ? (feedOverride ?? config.feed) : 0;
@@ -51,7 +51,8 @@ export function granulateFlow(layout: SiteLayout, feedOverride?: number) {
         continue;
       }
       if (!Object.hasOwn(CAPACITY, f.kind)) continue;
-      const limit = CAPACITY[f.kind as keyof typeof CAPACITY][f.size];
+      const limit = CAPACITY[f.kind as keyof typeof CAPACITY][f.size]
+        * (f.kind === 'wash' ? boost.washMult : f.kind === 'hopper' ? 1 : boost.crushMult);
       const used = processed.get(id) ?? 0;
       const accepted = Math.min(incoming, Math.max(0, limit - used));
       capacityHeld += incoming - accepted;

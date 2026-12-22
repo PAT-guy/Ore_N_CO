@@ -14,7 +14,7 @@ export interface QuarryShiftState extends SiteProduction {
   fractions?: Record<number, Record<string, number>>;
   contract?: GranulateContractId;
   contractProgress?: ContractProgress;
-  lastTicket?: { processed: number; shipped: number; revenue: number; costs: number;
+  lastTicket?: { wages?: number; processed: number; shipped: number; revenue: number; costs: number;
     waste?: number; exportedSpoil?: number; spoilExportCost?: number; wasteMiningCost?: number };
   serviceShifts?: number;
   trucks?: Record<number, number>;
@@ -85,12 +85,12 @@ export function readQuarryShift(saved: QuarryShiftState | undefined, layout: Sit
     ? [...new Set(saved.restored.filter(col => Number.isInteger(col) && col >= 0 && col < NBX * NBY))] : [];
   const ticket = saved?.lastTicket;
   const lastTicket = ticket && [ticket.processed, ticket.shipped, ticket.revenue, ticket.costs].every(valid)
-    ? { processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs,
+    ? { wages: valid(ticket.wages) ? ticket.wages : undefined, processed: ticket.processed, shipped: ticket.shipped, revenue: ticket.revenue, costs: ticket.costs,
       waste: valid(ticket.waste) ? ticket.waste : undefined,
       exportedSpoil: valid(ticket.exportedSpoil) ? ticket.exportedSpoil : undefined,
       spoilExportCost: valid(ticket.spoilExportCost) ? ticket.spoilExportCost : undefined,
       wasteMiningCost: valid(ticket.wasteMiningCost) ? ticket.wasteMiningCost : undefined } : undefined;
-  return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0, outsourceSpoil: saved?.outsourceSpoil === true,
+  return { ...production, lastTicket, raw: 0, removed, stockValue, fractions, contract, contractProgress, trucks, restored, serviceShifts: valid(saved?.serviceShifts) ? Math.min(2 * SERVICE_INTERVAL, Math.floor(saved.serviceShifts)) : 0, spoil: valid(saved?.spoil) ? saved.spoil : 0, outsourceSpoil: saved?.outsourceSpoil === true,
     sectorTarget: valid(saved?.sectorTarget) && Number.isInteger(saved.sectorTarget) && saved.sectorTarget < NBX * NBY * NBZ ? saved.sectorTarget : undefined,
     revenue: valid(saved?.revenue) ? saved!.revenue : 0,
     costs: valid(saved?.costs) ? saved!.costs : 0 };

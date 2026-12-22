@@ -1,5 +1,5 @@
 import { QUARRY_CONCESSIONS, readQuarryCompany, starterQuarry, type QuarryCompany } from './quarry-operations';
-import { candidatesFor, JOBS, monthlyWageBill, workforceEffects, type Worker as QuarryWorker } from './quarry-workers';
+import { candidatesFor, effectText, JOBS, monthlyWageBill, wagePerShift, workforceEffects, type Worker as QuarryWorker } from './quarry-workers';
 import { readQuarryShift } from './quarry-shift';
 import { readSiteProduction } from './site-production';
 import { NETWORKS, readSiteLayout, type NetworkKind } from './site-layout';
@@ -448,7 +448,8 @@ $('quarryAdvanceMonth').onclick = async () => {
       const tonnes = (n: number) => n.toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' t';
       const totals = `${site.name} · ${result.counts[i]} poste(s) sur ${result.days} · ${tonnes(processed)} traitées · ${tonnes(shipped)} expédiées · ${tonnes(waste)} de stériles · Recettes ${money(revenue)} · Coûts ${money(costs)} · Solde ${money(revenue - costs)}`;
       return totals + (exportedSpoil ? ` · Stériles évacués ${tonnes(exportedSpoil)} pour ${money(spoilExportCost)}` : '') + [...reasons].map(([reason, count]) => ` · ${reason} (${count} poste(s))`).join('');
-    }).join('\n');
+    }).join('\n') + (result.wages || result.unpaidDays ? `\nÉquipe · Salaires ${money(result.wages)}` : '')
+      + (result.unpaidDays ? ` · Équipe absente ${result.unpaidDays} jour(s), salaires impayés` : '');
     const month = Math.floor(result.company.shifts / 30);
     quarryCompany.monthlyReports = [...(company.monthlyReports ?? []), { month, summary }].slice(-12);
     quarryMonthSelection = month;
@@ -570,7 +571,7 @@ function renderWorkforce() {
   const host = $('quarryJobs');
   host.replaceChildren();
   const workforce = quarryCompany.workforce ?? {};
-  $('quarryWageBill').textContent = `Masse salariale mensuelle ${money(monthlyWageBill(workforce))}`;
+  $('quarryWageBill').textContent = `Masse salariale ${money(monthlyWageBill(workforce))} par mois, soit ${money(wagePerShift(workforce))} par poste joué, même si le poste ne produit rien.`;
   for (const job of JOBS) {
     const row = document.createElement('div');
     row.className = 'card';
@@ -583,7 +584,7 @@ function renderWorkforce() {
     if (hired) {
       const info = document.createElement('span');
       info.className = 'hint';
-      info.textContent = `${hired.name} · compétence ${hired.skill}/100 · ${money(hired.wage)}/mois`;
+      info.textContent = `${hired.name} · compétence ${hired.skill}/100 · ${effectText(hired)} · ${money(hired.wage)}/mois`;
       const fire = document.createElement('button');
       fire.type = 'button';
       fire.textContent = 'Licencier';
@@ -611,7 +612,7 @@ function renderWorkforce() {
       for (const candidate of candidates) {
         const pick = document.createElement('button');
         pick.type = 'button';
-        pick.textContent = `${candidate.name} · ${candidate.skill}/100 · ${money(candidate.wage)}/mois`;
+        pick.textContent = `${candidate.name} · ${candidate.skill}/100 · ${effectText(candidate)} · ${money(candidate.wage)}/mois`;
         pick.onclick = () => hireWorker(job.id, candidate);
         picks.append(pick);
       }
@@ -2887,6 +2888,7 @@ $('openOperations3d').onclick = async () => {
       quarryShift, quarryPlan, closed, quarryOperating && quarryCompany ? {
         cash: () => budget,
         shift: () => quarryCompany!.shifts,
+        wages: () => wagePerShift(quarryCompany!.workforce ?? {}),
         marketFactor: () => marketNow()[0],
         canRun: costs => budget + 1e-6 >= costs,
         pay: amount => {

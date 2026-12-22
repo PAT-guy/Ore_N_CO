@@ -3,12 +3,11 @@ import { contractAccepts, GRANULATE_CONTRACTS } from './granulate-contracts';
 import { granulateFlow } from './granulate-flow';
 import { depotCapacity, ROCK_PER_SHIFT, quarrySector, takeQuarryFeed, type QuarryShiftPlan, type QuarryShiftState } from './quarry-shift';
 import { FACILITIES, type SiteLayout } from './site-layout';
-import type { WorkforceEffects } from './quarry-workers';
+import { NEUTRAL_EFFECTS, type WorkforceEffects } from './quarry-workers';
 
 const HOURS = 8;
 export const SPOIL_EXPORT_RATE = 4;
 const EPS = 1e-6;
-const NEUTRAL_EFFECTS: WorkforceEffects = { extractionMult: 1, truckMult: 1, serviceMult: 1, opexMult: 1, waterMult: 1 };
 
 export function simulateQuarryCircuit(
   state: QuarryShiftState, layout: SiteLayout, plan: QuarryShiftPlan, shipping: ReadonlyMap<number, number>,
@@ -37,7 +36,7 @@ export function simulateQuarryCircuit(
     });
   }
 
-  const configured = granulateFlow(layout);
+  const configured = granulateFlow(layout, undefined, effects);
   const washers = layout.facilities.filter(f => f.kind === 'wash' && (configured.inputs.get(f.id) ?? 0) > EPS);
   const pumps = layout.facilities.filter(f => f.kind === 'pump');
   const ponds = layout.facilities.filter(f => f.kind === 'pond');
@@ -62,7 +61,7 @@ export function simulateQuarryCircuit(
     displaced -= local;
   }
   function feedObstacle(tonnes: number) {
-    const flow = granulateFlow(layout, tonnes / HOURS);
+    const flow = granulateFlow(layout, tonnes / HOURS, effects);
     if (flow.oversized * HOURS > EPS) return 'Blocs trop gros en entrée de machine';
     if (flow.disconnected * HOURS > EPS) return 'Une sortie du circuit est sans destination';
     if (flow.capacityHeld * HOURS > EPS) {
@@ -80,7 +79,7 @@ export function simulateQuarryCircuit(
   }
 
   // Réduit l’alimentation avant extraction si une machine ou un dépôt sature.
-  const requested = Math.min(Math.floor(ROCK_PER_SHIFT * effects.extractionMult), Math.floor(configured.feed * HOURS));
+  const requested = Math.min(ROCK_PER_SHIFT, Math.floor(configured.feed * HOURS));
   let low = 0, high = waterBlocked ? 0 : requested;
   while (low < high) {
     const middle = Math.ceil((low + high) / 2);
@@ -93,7 +92,7 @@ export function simulateQuarryCircuit(
     : configured.feed * HOURS < 1 ? 'Alimentation inférieure à une tonne par poste'
     : feedObstacle(1);
   const inputRestriction = low > 0 && low < requested ? feedObstacle(low + 1) : undefined;
-  const planned = granulateFlow(layout, low / HOURS);
+  const planned = granulateFlow(layout, low / HOURS, effects);
   const wasteFromCircuit = depots.filter(f => f.kind === 'waste')
     .reduce((sum, f) => sum + (planned.sinks.get(f.id)?.tonnes ?? 0) * HOURS, 0);
   const wasteLimit = operating ? Math.max(0, Math.floor(wasteCapacity - spoil - wasteFromCircuit)) : Infinity;
@@ -103,7 +102,7 @@ export function simulateQuarryCircuit(
   const extraction = manualSectors ? { ...plan, sequence: sector?.sequence ?? [] } : plan;
   const { oreTonnes, waste, value, removed } = takeQuarryFeed(state, low, extraction, operating && state.outsourceSpoil ? Infinity : wasteLimit);
   const exportedSpoil = operating && state.outsourceSpoil ? Math.max(0, waste - wasteLimit) : 0;
-  const flow = granulateFlow(layout, oreTonnes / HOURS);
+  const flow = granulateFlow(layout, oreTonnes / HOURS, effects);
   const stocks = { ...state.stocks }, stockValue = { ...state.stockValue }, fractions = { ...state.fractions };
   const deliveries = new Map<number, number>(), compatible = new Map<number, boolean>();
   let shipped = 0, revenue = 0;
@@ -129,9 +128,9 @@ export function simulateQuarryCircuit(
   const waterUsed = operating ? washWater(flow) * HOURS : 0;
   const waterCosts = waterUsed * (.12 / .35);
   const spoilExportCost = exportedSpoil * SPOIL_EXPORT_RATE;
-  const wasteMiningCost = waste * rates.mine * plan.model.econ.envOpex;
+  const wasteMiningCost = waste * rates.mine * effects.mineMult * plan.model.econ.envOpex;
   const costs = (spoilExportCost + truckCosts + waterCosts + wasteMiningCost
-    + (oreTonnes * (rates.mine + rates.proc) + shipped * rates.transport) * plan.model.econ.envOpex) * effects.opexMult;
+    + (oreTonnes * (rates.mine * effects.mineMult + rates.proc) + shipped * rates.transport) * plan.model.econ.envOpex) * effects.opexMult;
   const contractProgress = { ...state.contractProgress };
   if (orderId && order) contractProgress[orderId] = Math.min(order.tonnes, deliveredBefore + shipped);
   const next: QuarryShiftState = {

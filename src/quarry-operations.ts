@@ -127,6 +127,8 @@ export function recordOperatingTicket(result: NonNullable<QuarryShiftState['last
 export interface OperatingControls {
   cash: () => number;
   shift: () => number;
+  /** salaires de l'équipe dus pour un poste */
+  wages: () => number;
   marketFactor: () => number;
   pay: (amount: number) => boolean;
   canRun: (costs: number) => boolean;
