@@ -282,7 +282,7 @@ export function showOperations3d(
   /** Bascule la caméra à la verticale du point visé, nord en haut, pour comparer avec le plan. */
   function topView() {
     const distance = Math.min(controls.maxDistance, Math.max(controls.minDistance, camera.position.distanceTo(controls.target)));
-    camera.position.set(controls.target.x + .001, controls.target.y + distance, controls.target.z - .001);
+    camera.position.set(controls.target.x, controls.target.y + distance, controls.target.z + .001);
     controls.update();
     draw();
   }
