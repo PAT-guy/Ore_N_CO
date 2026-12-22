@@ -27,6 +27,9 @@ const PROPS: [number, number, number][] = [
   [2.71, 0, 0.01], // marbre
   [2.58, 0.01, 0.02], // greisen : quartz et muscovite, un peu de pyrite
   [2.45, 0, 0.02], // épisyénite : granite décalcifié et poreux, albitisé
+  [2.7, 0.35, 0.03], // cuirasse : maghémite
+  [1.7, 0.1, 0.03], // limonite : poreuse et légère
+  [1.9, 0.12, 0.05], // saprolite : argiles et serpentine
 ];
 void Rock;
 
@@ -111,7 +114,7 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
  * sédiments 1e-4 à 1e-3, andésite ~0,02, granite à magnétite ~0,005, skarn à magnétite ~0,05, formation ferrifère ~0,5,
  * péridotite serpentinisée ~0,05. Voir docs/CONSTANTES.md.
  */
-export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001, 0.0002, 0.0001];
+export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001, 0.0002, 0.0001, 0.02, 0.005, 0.01];
 const G = 6.674e-11;
 const F_NT = 50000; // intensité du champ terrestre (nT)
 const INC = (60 * Math.PI) / 180; // inclinaison du champ (latitudes moyennes)

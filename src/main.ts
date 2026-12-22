@@ -20,7 +20,7 @@ import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLaye
 import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
-import { isProcess, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, PROCESSES, trueLeach, type Process } from './processing';
+import { isProcessFor, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, LIMONITE_FE, PROCESS_SETS, PROCESSES, trueLeach, type Process } from './processing';
 import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
 import { readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
@@ -136,12 +136,16 @@ const usedTabs = new Set<Tab>();
 const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false, ugMethod: 'sublevel', process: 'flotation' };
 /** essai de lixiviation payé dans cette partie */
 let leachTested = false;
+const defaultProcess = (): Process => world.province.ore ? PROCESS_SETS[world.province.ore][0] : 'flotation';
 const plan = { ...defaultPlan };
 
 function syncPlanControls() {
   $<HTMLSelectElement>('method').value = plan.method;
   $<HTMLSelectElement>('ugMethod').value = plan.ugMethod ?? '';
-  $<HTMLSelectElement>('process').value = plan.process ?? '';
+  const processSelect = $<HTMLSelectElement>('process'), options = PROCESS_SETS[world.province.ore ?? 'sulfide'];
+  processSelect.innerHTML = options.map(p => `<option value="${p}">${PROCESSES[p].name}</option>`).join('');
+  processSelect.value = plan.process ?? '';
+  $<HTMLSelectElement>('method').querySelector<HTMLOptionElement>('[value="ug"]')!.disabled = !!world.province.soft;
   $<HTMLInputElement>('cutoff').value = String(plan.cutoff);
   $<HTMLInputElement>('capacity').value = String(plan.capacity);
   $<HTMLInputElement>('rail').checked = !!plan.rail;
@@ -299,8 +303,8 @@ function requestEstimate(): BlockModel | null {
 
   const n = holes.length;
   const { seed, env, topZ, river, province } = world;
-  const { rev0, bulkSlot, quarry, costs, radioactive, sulfide } = province;
-  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive, sulfide } }, holes };
+  const { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft } = province;
+  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft } }, holes };
   try {
     const worker = new Worker(new URL('./block-worker.ts', import.meta.url), { type: 'module' });
     estimateWorker = worker;
@@ -417,9 +421,9 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
           ...UG_KEYS.map(ugMethod => ({ ...base, method: 'ug' as const, ugMethod })),
           ...(model.econ.bulkSlot >= 0 ? [{ ...base, rail: true }, ...UG_KEYS.map(ugMethod => ({ ...base, method: 'ug' as const, ugMethod, rail: true }))] : []),
         ];
-        const eligible = quarryCompany && offersQuarryOperation()
+        const eligible = world.province.soft || (quarryCompany && offersQuarryOperation())
           ? candidates.filter(candidate => candidate.method === 'pit') : candidates;
-        const choices = eligible.flatMap(candidate => model.econ.sulfide ? PROCESS_KEYS.map(process => ({ ...candidate, process })) : [candidate]).map(candidate => ({ candidate, outcome: prudent(model, candidate) }))
+        const choices = eligible.flatMap(candidate => model.econ.ore ? PROCESS_SETS[model.econ.ore].map(process => ({ ...candidate, process })) : [candidate]).map(candidate => ({ candidate, outcome: prudent(model, candidate) }))
           .filter(choice => choice.outcome.oreT > 0).sort((a, b) => b.outcome.npv - a.outcome.npv);
         if (choices.length) { Object.assign(plan, choices[0].candidate); syncPlanControls(); }
         launchGuidePlanTried = !choices.length;
@@ -691,11 +695,11 @@ function suggestPlans(model: BlockModel): Suggestion[] {
 }
 
 function computeSuggestions(model: BlockModel): Suggestion[] {
-  const best = (method: Method, capacities: number[]) => {
-    let p: Plan = { method, ugMethod: plan.ugMethod, process: plan.process, cutoff: 0, capacity: capacities[0], rail: plan.rail };
+  const best = (method: Method, capacities: number[], processes = model.econ.ore ? PROCESS_SETS[model.econ.ore] : [plan.process]) => {
+    let p: Plan = { method, ugMethod: plan.ugMethod, process: processes[0], cutoff: 0, capacity: capacities[0], rail: plan.rail };
     let v = -Infinity;
     // en souterrain, le choix se fait sur la VAN prudente : elle pénalise une méthode dont le pendage n'est pas vérifié
-    for (const ugMethod of method === 'ug' ? UG_KEYS : [plan.ugMethod]) for (const process of model.econ.sulfide ? PROCESS_KEYS : [plan.process]) for (const cutoff of [0, 10, 20, 40]) {
+    for (const ugMethod of method === 'ug' ? UG_KEYS : [plan.ugMethod]) for (const process of processes) for (const cutoff of [0, 10, 20, 40]) {
       const base = { method, ugMethod, process, cutoff, rail: plan.rail }, d = design(model, { ...base, capacity: 1 });
       for (const capacity of capacities) {
         const cand = { ...base, capacity };
@@ -705,6 +709,14 @@ function computeSuggestions(model: BlockModel): Suggestion[] {
     }
     return p;
   };
+  if (model.econ.ore === 'laterite') {
+    const all = [0.5, 1, 1.5, 2, 3, 4, 6, 8, 10], plant = best('pit', all, ['smelt', 'hpal']);
+    return [
+      { label: 'Export du brut', hint: 'Investissement le plus faible. Seule la saprolite riche se vend bien.', plan: best('pit', all, ['export']) },
+      { label: `Une usine · ${PROCESSES[plant.process!].name}`, hint: 'Le procédé unique qui rapporte le plus, d’après tes teneurs en nickel et en fer.', plan: plant },
+      { label: 'Deux usines', hint: 'Limonite et saprolite traitées séparément. Il faut un grand tonnage bien foré.', plan: best('pit', all, ['duo']) },
+    ];
+  }
   const ug = best('ug', [0.5, 1, 1.5, 2, 3]);
   return [
     { label: `Souterrain · ${UG_METHODS[ug.ugMethod!].name}`, hint: `Méthode retenue d'après tes données. ${attachEvidence(model).text}`, plan: ug },
@@ -759,12 +771,19 @@ function planVerdictHtml(f: Outcome, pr: Outcome, indicated: number): string {
 const oreHit = () => holes.some(h => h.grade.some((g, s) => s !== world.province.bulkSlot && g.some(v => v * COMMODITIES[s].factor >= COMMODITIES[s].cutoff)));
 
 function updateProcessPanel(f: Outcome) {
-  const open = !!world.province.sulfide && !!plan.process;
-  $('processPanel').hidden = !open;
-  if (!open || !plan.process) return;
+  const ore = world.province.ore;
+  $('processPanel').hidden = !isProcessFor(ore, plan.process);
+  if (!isProcessFor(ore, plan.process)) return;
   $<HTMLSelectElement>('process').disabled = closed;
   const def = PROCESSES[plan.process], wt = world.env.wt * CELL_M, oxide = f.oxideShare ?? 0;
   $('processLesson').textContent = `Convient à : ${def.fit}. ${def.lesson}`;
+  if (ore === 'laterite') {
+    const warn = !f.oreT ? '' : plan.process === 'hpal' && oxide < .5 ? ' <b>Beaucoup de saprolite :</b> son magnésium consommera l’acide.'
+      : (plan.process === 'smelt' || plan.process === 'export') && oxide > .3 ? ' <b>Beaucoup de limonite :</b> ce débouché la valorise mal.' : '';
+    $('processEvidence').innerHTML = `<b>Tes données :</b> le tri se fait sur le fer. À partir de ${LIMONITE_FE} % c’est de la limonite, en dessous de la saprolite. ${f.oreT ? `Minerai retenu par ce plan : ${pct(oxide)} de limonite, ${pct(1 - oxide)} de saprolite.` : ''}${warn}`;
+    $('leachTest').hidden = true;
+    return;
+  }
   const mix = f.oreT ? `Minerai retenu par ce plan : ${pct(oxide)} oxydé, ${pct(1 - oxide)} sulfuré.` : '';
   const warn = !f.oreT ? '' : plan.process === 'flotation' && oxide > .4 ? ' <b>Beaucoup d’oxydé :</b> la flottation en perdra une bonne part.'
     : plan.process === 'leach' && oxide < .6 ? ' <b>Beaucoup de sulfuré :</b> la lixiviation le dissout mal.' : '';
@@ -809,7 +828,7 @@ function updateProduction() {
   geometryPanel.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach(field => {
     field.disabled = closed || quarryOperating;
   });
-  $('treatmentRow').hidden = !!world.province.costs || !!world.province.quarry;
+  $('treatmentRow').hidden = !!world.province.costs || !!world.province.quarry || world.province.ore === 'laterite';
   for (const id of ['method', 'cutoff', 'capacity', 'rail', 'shallowFirst', 'enhancedProcessing']) $<HTMLInputElement>(id).disabled = closed;
   if (quarryOperating) $<HTMLSelectElement>('method').disabled = true;
   const model = currentEstimate();
@@ -874,7 +893,7 @@ function updateProductionReview(base?: Outcome) {
 }
 
 function comparePlans(reference: Plan, base: Outcome, cautious: Outcome, current: Outcome, currentCautious: Outcome): string {
-  const title = (p: Plan) => `${methodName(p)}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${world.province.sulfide && p.process ? `, ${PROCESSES[p.process].name.toLowerCase()}` : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
+  const title = (p: Plan) => `${methodName(p)}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${isProcessFor(world.province.ore, p.process) ? `, ${PROCESSES[p.process].name.toLowerCase()}` : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
   const rows = [
     ['Minerai retenu', fmtT(base.oreT), fmtT(current.oreT)],
     ['Stérile', fmtT(base.wasteT), fmtT(current.wasteT)],
@@ -944,7 +963,6 @@ function finalScore(): { share: number; score: number; eff: number; note: number
   return { share: sh, score, eff, note, acc };
 }
 
-const PROCESS_KEYS = Object.keys(PROCESSES) as Process[];
 const UG_KEYS = Object.keys(UG_METHODS) as UgMethod[];
 const methodName = (p: Plan) => p.method === 'pit' ? 'Fosse' : p.ugMethod ? `Souterrain (${UG_METHODS[p.ugMethod].name.toLowerCase()})` : 'Souterrain';
 
@@ -963,7 +981,8 @@ function outcomeHtml(r: Outcome): string {
 }
 
 /** Temps de jeu : chaque forage ou levé acheté dure un mois. */
-const month = () => Math.floor((quarryCompany?.shifts ?? 0) / 30) + holes.length + Math.max(0, [...surveyData.keys()].length - (scenario?.freeSurveys?.length ?? 0));
+/** Un forage ou un levé dure un mois ; les trous courts des latérites se forent par maille, une maille par mois. */
+const month = () => Math.floor((quarryCompany?.shifts ?? 0) / 30) + Math.ceil(holes.length / (world.province.ore === 'laterite' ? GRID_N * GRID_N : 1)) + Math.max(0, [...surveyData.keys()].length - (scenario?.freeSurveys?.length ?? 0));
 const marketNow = () => marketIndex(world.seed, month(), DIFFS[diffIdx].k);
 
 function updateProductionIntro() {
@@ -971,7 +990,7 @@ function updateProductionIntro() {
   const q = e.quarry;
   if (q) $('prices').innerHTML = `<b>Carrière</b> : la ville la plus proche est à <b>${q.townKm} km</b>. Le transport en camion coûte ${q.transport.toFixed(1).replace('.', ',')} € par tonne livrée (0,10 € par tonne et par kilomètre). Prix rendu chantier : granulat ${Math.round(e.rev[0] * 100)} €/t, sables et graviers ${Math.round(e.rev[1] * 100)} €/t, pierre de taille ${Math.round(e.rev[2] * 100)} €/t de blocs, calcaire à ciment ${Math.round(e.rev[3] * 100)} €/t. Chaque tonne part vers son meilleur débouché. Le marché local absorbe au plus 1,5 Mt par an. Une carrière est une installation classée (ICPE) : autorisation préfectorale et remise en état du site sont obligatoires. Interdit ici : le village et 200 m autour (périmètre corail), le lit des rivières principales et leurs berges.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   else if (world.province.nugget) $('prices').innerHTML = `<b>Gemmes</b> : il n'y a pas de cours officiel, chaque pierre est négociée selon sa taille, sa couleur et sa pureté. Valeur moyenne du carat brut retenue : diamant ${Math.round(e.rev[0] * 100 / 0.9)} $, rubis et saphir ${Math.round(e.rev[1] * 100 / 0.8)} $, émeraude ${Math.round(e.rev[2] * 100 / 0.8)} $, tourmaline et béryl ${Math.round(e.rev[3] * 100 / 0.8)} $ (moyenne d'un tout-venant : beaucoup de petites pierres, quelques belles). Traitement par milieu dense et tri optique : moins cher qu'une usine de métaux.${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
-  else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
+  else $('prices').innerHTML = `${marketHtml(COMMODITIES.map((c) => c.key), e.mult, marketNow(), month(), getLevel() === 'decouverte').replace('un forage ou', world.province.ore === 'laterite' ? '25 trous courts ou' : 'un forage ou')}${world.province.bulkSlot >= 0 ? ' Le fer n\'est exploitable qu\'avec un chemin de fer, qui se rentabilise sur de gros tonnages.' : ''}${holes.length ? '' : '<br>Fore d\'abord : sans forage, il n\'y a rien à exploiter.'}`;
   $<HTMLButtonElement>('openMine').disabled = closed || !holes.length;
 }
 
@@ -1469,7 +1488,9 @@ function showPendingDrill(c: Cell) {
       <span>Minéralisation</span><select id="prMin"><option value="-1">Stérile sur tout le trou</option>${COMMODITIES.map((cm, i) => `<option value="${i}" ${i === predForm.mineral ? 'selected' : ''}>${cm.name} au-dessus de ${cm.cutoff} ${cm.unit}</option>`).join('')}</select>
       <span>Confiance</span><select id="prConf">${[0.5, 0.7, 0.9].map((v) => `<option value="${v}" ${v === predForm.conf ? 'selected' : ''}>${pct(v)}</option>`).join('')}</select>
     </div>
-    <div class="row" style="margin-top:8px"><button id="pdOk" class="primary">Forer (Entrée)</button><button id="pdNo">Annuler (Échap)</button></div>`;
+    <div class="row" style="margin-top:8px"><button id="pdOk" class="primary">Forer (Entrée)</button><button id="pdNo">Annuler (Échap)</button></div>
+    ${world.province.ore === 'laterite' ? gridOffer(c, len) : ''}`;
+  $('pdOk').parentElement!.parentElement!.querySelector<HTMLButtonElement>('#pdGrid')?.addEventListener('click', () => drillGrid(c, len));
   const cancel = () => { pendingDrill = null; el.style.display = 'none'; drawOverlays(); };
   $('pdOk').onclick = confirmDrill;
   $('pdNo').onclick = cancel;
@@ -1915,7 +1936,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     renderFieldNotes();
     Object.assign(plan, d.plan);
     if (!isUgMethod(d.plan.ugMethod)) plan.ugMethod = 'sublevel';
-    if (!isProcess(d.plan.process)) plan.process = 'flotation';
+    if (!isProcessFor(world.province.ore, d.plan.process)) plan.process = defaultProcess();
     syncPlanControls();
     designing = d.designing;
     budget = d.budget;
@@ -2029,7 +2050,7 @@ function newWorld(seed: number) {
   $('core').style.display = 'none';
   $('cash').style.display = 'none';
   hidePending();
-  Object.assign(plan, defaultPlan);
+  Object.assign(plan, defaultPlan, { process: defaultProcess() });
   syncPlanControls();
   viewedBlocks = false;
   launchGuidePlanTried = false;
@@ -2050,6 +2071,41 @@ const cellAt = (e: PointerEvent): Cell => {
   };
 };
 const canAct = () => isPlan() || (tool === 'trace' && mode === 'interpSec');
+
+const GRID_N = 5, GRID_STEP = 10;
+/** Collets libres d'une maille verticale de 5 × 5 trous centrée sur un point. */
+const gridCollars = (c: Cell): Cell[] => Array.from({ length: GRID_N * GRID_N }, (_, k) => ({
+  x: c.x + (k % GRID_N - (GRID_N - 1) / 2) * GRID_STEP, y: c.y + (Math.floor(k / GRID_N) - (GRID_N - 1) / 2) * GRID_STEP,
+})).filter(p => p.x >= 0 && p.y >= 0 && p.x < NX && p.y < NY && !holes.some(h => Math.hypot(h.x - p.x, h.y - p.y) < GRID_STEP / 2));
+
+function gridOffer(c: Cell, cells: number): string {
+  const n = gridCollars(c).length, cost = scenario?.freeDrill ? 0 : n * holeCost(cells) * world.env.drill;
+  return `<p class="hint" style="margin-top:10px">Une latérite s’étale sur de grandes surfaces, à faible profondeur : on la reconnaît par une maille régulière de trous courts, pas par quelques trous isolés.${predForm.on ? ' Ta prédiction portera sur le trou central.' : ''}</p>
+    <div class="row"><button id="pdGrid" type="button" ${!n || cost * .6 > budget ? 'disabled' : ''}>Forer une maille · ${n} trous de ${cells * CELL_M} m, tous les ${GRID_STEP * CELL_M} m · ${cost ? `${money(cost * .6)} à ${money(cost * 1.3)} selon les roches` : 'gratuit'}</button></div>`;
+}
+
+function drillGrid(c: Cell, cells: number) {
+  if (closed) return;
+  let last: Hole | null = null, hits = 0;
+  const collars = gridCollars(c);
+  for (const p of collars) {
+    const h = drillHole(world, holes.length + 1, p.x, p.y, cells, budget);
+    if (!h.cells) break;
+    if (!scenario?.freeDrill) budget -= h.cost;
+    holes.push(h);
+    last = h;
+    if (predForm.on && p.x === c.x && p.y === c.y) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
+    if (bestIntercept(h, 0)) hits++;
+  }
+  if (!last) return;
+  launchGuidePlanTried = false;
+  invalidateEstimate();
+  pendingDrill = null;
+  hidePending();
+  $('plan').style.display = 'none';
+  $('coords').textContent = `Maille forée : ${hits} trous sur ${collars.length} recoupent du nickel au-dessus du seuil.`;
+  refresh();
+}
 
 function confirmDrill() {
   const c = pendingDrill;
@@ -2759,7 +2815,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
       <div class="hpanel"><h3>Partager une mission ou un atelier</h3><div class="row"><select id="sharedMission" aria-label="Mission à partager">${[...MISSIONS, ...ATELIERS].map((s) => `<option value="${s.id}">${s.title}</option>`).join('')}</select><button data-go="share-mission">Préparer le lien</button></div><div id="missionShare" class="hint"></div><p class="hint">Les élèves jouent la même mission et peuvent exporter leur bilan en fin de partie.</p></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
-      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="laterite">Latérites à nickel</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));

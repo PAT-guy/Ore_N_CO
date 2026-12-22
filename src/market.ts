@@ -18,6 +18,8 @@ export const MARKET: Record<string, MarketQuote> = {
   pz: { label: 'Zinc / plomb', real: '3 677 / 1 840 $/t', realPerUnit: 27.6, source: 'LME, cash (Westmetall), moyenne des deux' },
   fe: { label: 'Minerai de fer 62 %', real: '91 $/t', realPerUnit: 1.47, source: 'Indice 62 % Fe, Chine' },
   ni: { label: 'Nickel', real: '15 745 $/t', realPerUnit: 157.5, source: 'LME, cash (Westmetall)' },
+  co: { label: 'Cobalt', real: 'cours très volatil', realPerUnit: null, source: 'non relevé ; prix du jeu choisi comme ordre de grandeur' },
+  sc: { label: 'Scandium', real: 'pas de cours public', realPerUnit: null, source: 'marché de quelques dizaines de tonnes par an' },
   pge: { label: 'Platine / palladium', real: '1 307 / 878 $/oz', realPerUnit: 35.1, source: 'Daily Metal Price, moyenne des deux' },
   cr: { label: 'Chromite', real: 'non relevé', realPerUnit: null, source: 'pas de cours public fiable' },
   li: { label: 'Lithium (carbonate Li2CO3)', real: 'environ 10 000 $/t', realPerUnit: null, source: 'ordre de grandeur, cours très volatil ; conversion en teneur minerai non établie ici' },
@@ -26,7 +28,7 @@ export const MARKET: Record<string, MarketQuote> = {
 };
 
 /** Prix du métal retenu par le jeu ($ par unité de teneur et par tonne), avant part payable et variation de cours. */
-export const GAME_PRICE: Record<string, number> = { cu: 110, au: 104, pz: 25, fe: 1.5, ni: 140, pge: 31, cr: 2.8 };
+export const GAME_PRICE: Record<string, number> = { cu: 110, au: 104, pz: 25, fe: 1.5, ni: 140, co: 250, pge: 31, cr: 2.8 };
 
 const fmtUnit = (key: string, v: number) =>
   key === 'au' || key === 'pge' ? `${Math.round(v * 31.1035).toLocaleString('fr-FR')} $/oz`

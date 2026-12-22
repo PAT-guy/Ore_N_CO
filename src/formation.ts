@@ -19,6 +19,7 @@ const ROCK: Record<string, [string, string]> = {
   [C.gabbro]: ['Gabbro', 'xx'], [C.pyx]: ['Pyroxénite', 'hachures'], [C.chr]: ['Chromitite', 'aucun'], [C.anor]: ['Anorthosite', 'points'],
   [C.perid]: ['Péridotite', 'ronds'], [C.skarn]: ['Skarn', 'xx'], [C.ox]: ['Zone oxydée', 'aucun'],
   '#dfe8ef': ['Marbre', 'brique'], '#55585a': ['Schiste noir', 'tirets'], '#d6c896': ['Alluvions (sables, graviers)', 'galets'],
+  '#7a3426': ['Cuirasse ferrugineuse', 'galets'], '#d68034': ['Limonite', 'points'], '#c4c86e': ['Saprolite', 'ronds'],
   '#466e5a': ['Kimberlite', 'breche'], '#b09a70': ['Conglomérat', 'galets'], '#c8b432': ['Amas sulfuré (zinc)', 'hachures'], '#d2783c': ['Amas sulfuré (cuivre)', 'hachures'],
   '#5a7a4a': ['Volcanites anciennes', 'v'], '#6b5a3a': ['Terre végétale, découverte', 'points'], '#8fbfe6': ['Mer', 'aucun'], '#b8474a': ['Bande de fer (hématite)', 'aucun'], '#c9c3b6': ['Bande de silice (chert)', 'aucun'],
 };
@@ -197,6 +198,29 @@ const LAYERED: Step[] = [
   { title: '5. Basculement et érosion', text: 'Les mouvements tectoniques basculent l\'intrusion, puis l\'érosion la recoupe : chaque couche affleure en bande. En suivant le pendage, la même couche s\'enfonce.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.2, W, H); chamber(g, W, H, 1, 0.35 * ease(t)); erosion(g, W, H, t, 0.3); } },
 ];
 
+/** Profil d'altération : la surface du plateau, et l'épaisseur de latérite qui diminue sur les versants. */
+function lateriteSection(g: CanvasRenderingContext2D, W: number, H: number, grow: number, valley: number, zones: boolean) {
+  sky(g, W, H);
+  const plateau = (x: number) => 0.3 + 0.3 * valley * Math.exp(-(((x - 0.72) / 0.09) ** 2));
+  const thick = (x: number) => grow * 0.34 * (1 - valley * Math.min(1, 1.6 * Math.exp(-(((x - 0.72) / 0.13) ** 2))));
+  const band = (col: string, a: number, b: number) => {
+    paint(g, col); g.beginPath();
+    for (let k = 0; k <= 60; k++) { const x = k / 60, y = plateau(x) + a * thick(x); if (k) g.lineTo(x * W, y * H); else g.moveTo(0, y * H); }
+    for (let k = 60; k >= 0; k--) { const x = k / 60; g.lineTo(x * W, (b > 1 ? 1 : plateau(x) + b * thick(x)) * H); }
+    g.closePath(); g.fill();
+  };
+  band(C.perid, 1, 2);
+  if (grow <= 0) return;
+  if (!zones) { band('#d68034', 0, 1); return; }
+  band('#7a3426', 0, 0.15); band('#d68034', 0.15, 0.5); band('#c4c86e', 0.5, 1);
+}
+const LATERITE: Step[] = [
+  { title: '1. Une tranche de manteau en surface', text: 'Une collision pousse une nappe de péridotite, roche du manteau, par-dessus la croûte océanique et des sédiments. Elle ne contient que 0,25 % de nickel, dispersé dans l\'olivine.', draw: (g, W, H, t) => { sky(g, W, H); paint(g, C.basement); g.fillRect(0, H * 0.75, W, H); paint(g, C.volc); g.fillRect(0, H * 0.62, W, H * 0.13); paint(g, C.perid); g.fillRect(W * (1 - ease(t)), H * 0.3, W, H * 0.32); } },
+  { title: '2. La pluie dissout la roche', text: 'Sous un climat chaud et humide, l\'eau de pluie s\'infiltre et dissout l\'olivine. Le magnésium et la silice partent vers les rivières. Le fer, insoluble, reste sur place et colore le sol en rouge.', draw: (g, W, H, t) => { lateriteSection(g, W, H, 0.6 * ease(t), 0, false); dots(g, C.water, 26, 0, W, H * 0.03, H * 0.26, 2.5, 3 + Math.floor(t * 8)); } },
+  { title: '3. Le nickel descend et se concentre', text: 'En millions d\'années, le profil s\'épaissit : cuirasse, limonite à nickel et cobalt, saprolite. Une partie du nickel descend et se fixe dans la saprolite, en garniérite verte dans les fractures.', draw: (g, W, H, t) => { lateriteSection(g, W, H, 0.6 + 0.4 * ease(t), 0, true); dots(g, '#1fa463', Math.round(34 * ease(t)), 0, W, H * 0.49, H * 0.62, 3, 5); } },
+  { title: '4. L\'érosion découpe les plateaux', text: 'Les rivières entaillent la nappe. Le profil disparaît sur les versants et dans les vallées, il reste sur les plateaux et les pentes douces. C\'est là qu\'il faut forer, avec des trous courts et serrés.', draw: (g, W, H, t) => lateriteSection(g, W, H, 1, ease(t), true) },
+];
+
 const GEM_STACK: [string, number][] = [[C.basement, 0.2], ['#dfe8ef', 0.15], ['#55585a', 0.12], ['#dfe8ef', 0.12], [C.basement, 0.15]];
 
 function kimberlite(g: CanvasRenderingContext2D, W: number, H: number, t: number) {
@@ -367,6 +391,7 @@ const CUT_STEPS: Step[] = [
 const LBL: [Step[], Label[][]][] = [
   [ARC, [[['Surface de l\'époque', 0.85, 0.22]], [['Pluton (granite, porphyre)', 0.5, 0.6], ['Surface de l\'époque', 0.85, 0.22]], [['Potassique (cœur)', 0.5, 0.55], ['Phyllique (coiffe)', 0.5, 0.3], ['Propylitique', 0.73, 0.45], ['Skarn au contact', 0.67, 0.68]], [['Faille', 0.73, 0.6], ['Veines d\'or épithermal', 0.69, 0.35]], [['Partie érodée', 0.5, 0.15], ['Surface actuelle', 0.2, 0.3]], [['Nappe phréatique', 0.12, 0.44], ['Chapeau de fer (oxydé)', 0.45, 0.38], ['Enrichissement supergène', 0.55, 0.45]]]],
   [LAYERED, [[], [['Chambre magmatique', 0.5, 0.62]], [['Cumulats (cristaux tombés au fond)', 0.3, 0.82], ['Chromitite', 0.7, 0.745]], [['Gouttes de sulfures Ni-Cu', 0.5, 0.86]], [['Couches basculées', 0.5, 0.6], ['Surface actuelle', 0.15, 0.38]]]],
+  [LATERITE, [[['Nappe de péridotite', 0.6, 0.45]], [['Pluie', 0.2, 0.12], ['Altération', 0.5, 0.38]], [['Limonite', 0.3, 0.41], ['Saprolite à garniérite', 0.6, 0.56]], [['Plateau : profil conservé', 0.25, 0.4], ['Versant décapé', 0.72, 0.66]]]],
   [GEMS, [[['Futur marbre', 0.2, 0.72], ['Vases noires', 0.8, 0.59]], [['Granite', 0.4, 0.7], ['Corindon (métamorphisme du marbre)', 0.15, 0.72]], [['Pegmatites (tourmaline, béryl)', 0.32, 0.45], ['Émeraude : saumures le long d\'une faille', 0.17, 0.59]], [['Cheminée de kimberlite (diamants)', 0.78, 0.5]], [['Graviers à gemmes', 0.12, 0.26], ['Dépression sur la kimberlite', 0.78, 0.27]]]],
   [QUARRY, [[['Surface arasée', 0.5, 0.7]], [['Calcaire épais', 0.5, 0.35]], [['Roche broyée, mauvais granulat', 0.73, 0.6]], [['Alluvions (sables et graviers)', 0.47, 0.36], ['Vallée', 0.5, 0.25]]]],
   [BIF, [[['Fer dissous (Fe²⁺)', 0.5, 0.45], ['Océan sans oxygène', 0.2, 0.2]], [['Cyanobactéries', 0.5, 0.2], ['Boue ferrugineuse', 0.5, 0.68]], [['Bande de fer (hématite)', 0.3, 0.56], ['Bande de silice (chert)', 0.7, 0.53]], [['Minerai enrichi > 60 % Fe', 0.75, 0.38], ['Pli', 0.25, 0.55]]]],
@@ -380,6 +405,7 @@ LBL.forEach(([steps, ls]) => ls.forEach((l, i) => { if (steps[i]) steps[i].label
 const META: [Step[], string, string, string[]][] = [
   [ARC, '1 km', 'sans exagération', ['≈ −300 Ma', '≈ −290 Ma', '≈ −290 Ma (≈ 1 Ma de fluides)', '≈ −290 Ma', '−290 à −5 Ma', '−5 Ma à aujourd\'hui']],
   [LAYERED, '10 km', 'exagération verticale ×3', ['≈ −2 100 Ma', '≈ −2 055 Ma', '≈ −2 055 Ma', '≈ −2 055 Ma', '−2 000 Ma à aujourd\'hui']],
+  [LATERITE, '100 m', 'exagération verticale ×5', ['≈ −35 Ma', '−30 Ma', '−25 à −5 Ma', '−5 Ma à aujourd\'hui']],
   [GEMS, '1 km', 'sans exagération', ['≈ −700 Ma', '≈ −550 Ma', '≈ −540 Ma', '≈ −100 Ma', '−100 Ma à aujourd\'hui']],
   [QUARRY, '500 m', 'exagération verticale ×5', ['≈ −300 Ma', '≈ −160 Ma', '≈ −30 Ma', '−2 Ma à aujourd\'hui']],
   [BIF, '100 m', 'bandes très exagérées', ['≈ −2 500 Ma', '≈ −2 450 Ma', '≈ −2 450 Ma', '−2 000 Ma à aujourd\'hui']],
@@ -406,6 +432,7 @@ export interface SchemaEntry { id: string; label: string; group: string; steps: 
 export const SCHEMAS: SchemaEntry[] = [
   { id: 'arc', label: 'Porphyre, skarn et or épithermal', group: 'Formation des gisements', steps: ARC },
   { id: 'layered', label: 'Intrusion litée : chrome, platinoïdes, nickel', group: 'Formation des gisements', steps: LAYERED },
+  { id: 'laterite', label: 'Latérite à nickel et cobalt', group: 'Formation des gisements', steps: LATERITE },
   { id: 'mixte', label: 'Province mixte', group: 'Formation des gisements', steps: [] },
   { id: 'gemmes', label: 'Gemmes : diamant, corindon, émeraude', group: 'Formation des gisements', steps: GEMS },
   { id: 'carriere', label: 'Roches de carrière', group: 'Formation des gisements', steps: QUARRY },
@@ -418,7 +445,7 @@ export const SCHEMAS: SchemaEntry[] = [
 ];
 
 export const FORMATION: Record<string, Step[]> = {
-  gemmes: GEMS, carriere: QUARRY, arc: ARC, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
+  gemmes: GEMS, carriere: QUARRY, arc: ARC, laterite: LATERITE, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
 SCHEMAS.find((e) => e.id === 'mixte')!.steps = FORMATION.mixte;
 
 /** Lance la séquence dans un canvas, étape par étape. Renvoie une fonction d'arrêt. */

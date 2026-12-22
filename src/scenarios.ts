@@ -252,6 +252,14 @@ export const ATELIERS: Scenario[] = [
     progress: (s) => ({ value: s.note === null ? 0 : Math.min(1, s.note / 10), label: s.note === null ? 'Décision en attente' : `${s.note.toFixed(1)} / 20` }),
     endOnSuccess: false,
   },
+  {
+    id: 'a13', kind: 'atelier', title: 'Trier une latérite', skill: 'Choisir un procédé selon le minerai',
+    intro: "Ce plateau de péridotite altérée est déjà foré par une maille de trous courts. Ouvre une carotte et repère la limonite (plus de 30 % de fer) puis la saprolite. Compare ensuite l'export du brut, les deux usines possibles et leur association. Méfie-toi du plan qui promet le plus.",
+    seed: 2, province: 'laterite', diff: 1, freeDrill: true, preHoles: { x0: 2, y0: 2, x1: 92, y1: 92, step: 10, len: 10 },
+    goal: 'Lancer une mine de nickel avec une VAN réelle positive.',
+    progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : comparer les procédés, puis lancer' }),
+    endOnSuccess: false,
+  },
 ];
 
 const KEY = 'orenco-campaign';
@@ -273,7 +281,7 @@ export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[
 
 // ------------------------------------------------------------------ codes de classe
 
-const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', X: undefined };
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', T: 'laterite', X: undefined };
 const DL = ['F', 'N', 'D'];
 
 /** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */
@@ -283,7 +291,7 @@ export function makeClassCode(province: ProvinceId | undefined, diff: number, se
 }
 
 export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
-  const m = code.trim().toUpperCase().match(/^([ALNMCGX])([FND])-(\d{1,9})$/);
+  const m = code.trim().toUpperCase().match(/^([ALNMCGTX])([FND])-(\d{1,9})$/);
   if (!m) return null;
   return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
 }

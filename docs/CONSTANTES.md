@@ -120,3 +120,19 @@ Nouvelle province (src/geology/province.ts, PROVINCES.granite) : pegmatites à l
 Décision : la surtaxe de fermeture/instruction de l'uranium (PERMIT.uranium) s'applique à toute mine de la province, pas seulement à la part du gisement réellement uranifère — simplification pédagogique assumée (toute exploitation y gère des stériles potentiellement radioactifs). Les prix du marché réel (src/market.ts) pour lithium, étain-tungstène et uranium sont affichés en texte informatif seulement (`realPerUnit: null`) : convertir un cours de métal en $ par unité de teneur minerai, en particulier pour une commodité combinée Sn+W, demandait des hypothèses de stœchiométrie et de récupération que je n'étais pas en mesure de sourcer avec assez de confiance pour les afficher comme un écart chiffré fiable.
 
 Mesure sur 12 mondes (grille de forage fixe, connaissance parfaite) : résultats dans le même ordre de grandeur que les autres provinces (centaines de millions de $ de VAN, positifs ou négatifs selon si le gisement est atteint), pas d'explosion ni de rentabilité systématique.
+
+## Latérites à nickel (V0.57)
+
+| Grandeur | Jeu | Repère | Statut |
+|---|---|---|---|
+| Profil | cuirasse, limonite (Ni 1 à 1,5 %, Fe 42 à 52 %), saprolite (Ni 1,3 à 4 %, Fe 10 à 22 %), péridotite (Ni 0,25 %) | Ordres de grandeur classiques des latérites sur péridotite | simplifié, non sourcé précisément |
+| Épaisseur du profil | jusqu'à environ 100 m, davantage près des failles | Souvent 20 à 60 m | exagéré : une cellule du modèle fait 10 m |
+| Limite limonite et saprolite | 30 % de fer | Tri réel par le fer et la magnésie | simplifié |
+| Densité en place | 1,5 t/m3 | Matériau poreux et humide | ordre de grandeur |
+| Export du brut | 22 $/t, 25 M$ par Mt/an, 46 % du nickel de la saprolite payé, 15 % pour la limonite | - | choix de jeu |
+| Fusion en ferronickel | 62 $/t, 185 M$ par Mt/an, cobalt non payé | Investissements réels bien plus élevés | choix de jeu |
+| Lixiviation acide sous pression | 40 $/t, 180 M$ par Mt/an, 45 % du nickel sur saprolite | Investissements réels bien plus élevés | choix de jeu |
+| Fusion et lixiviation acide | 185 M$ par Mt/an, plus 340 M$ | - | choix de jeu |
+| Cobalt, scandium | 250 $ par % et par tonne ; scandium 0,06 $ par g/t | Cobalt très volatil ; scandium : marché minuscule | non sourcé |
+
+Mesure sur 12 mondes, 5 mailles de 25 trous de 100 m sur les pentes douces (environ 2,3 M$) : la VAN prudente est positive dans 6 mondes, dont 5 gagnent réellement. Les 6 mondes à VAN prudente négative perdent tous de l'argent.

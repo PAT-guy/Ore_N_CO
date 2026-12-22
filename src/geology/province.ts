@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite' | 'laterite';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -41,8 +41,12 @@ export interface Province {
   costs?: { mine: number; proc: number; fixed: number; perMt: number };
   /** province à minerai radioactif (uranium) : fermeture et instruction nettement plus lourdes (voir mine.ts, PERMIT.uranium) */
   radioactive?: boolean;
-  /** minerais sulfurés oxydés au-dessus de la nappe : le joueur choisit entre flottation et lixiviation (voir processing.ts) */
-  sulfide?: boolean;
+  /** minerai dont le procédé de traitement se choisit : sulfures oxydés au-dessus de la nappe, ou latérite à nickel (voir processing.ts) */
+  ore?: 'sulfide' | 'laterite';
+  /** densité du minerai en place (t/m3), 2,8 par défaut */
+  density?: number;
+  /** terrain tendre : coût minier ($/t) et investissement fixe ($) d'une fosse sans tir de mine */
+  soft?: { mine: number; fixed: number };
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
@@ -97,6 +101,13 @@ const GRANITE_STRAT: StratUnit[] = [
   { rock: Rock.Limestone, min: 5, max: 8 },
 ];
 
+/** Nappe ophiolitique : péridotite du manteau charriée sur des basaltes et des sédiments. */
+const LATERITE_STRAT: StratUnit[] = [
+  { rock: Rock.Peridotite, min: 24, max: 30 },
+  { rock: Rock.Volcanics, min: 7, max: 11 },
+  { rock: Rock.Shale, min: 5, max: 8 },
+];
+
 const GEM_STRAT: StratUnit[] = [
   { rock: Rock.Schist, min: 6, max: 10 },
   { rock: Rock.Limestone, min: 8, max: 12 },
@@ -106,6 +117,31 @@ const GEM_STRAT: StratUnit[] = [
 ];
 
 export const PROVINCES: Record<ProvinceId, Province> = {
+  laterite: {
+    ore: 'laterite', density: 1.5, soft: { mine: 7, fixed: 70e6 },
+    id: 'laterite', label: 'Latérites à nickel (contexte néo-calédonien)', summary: "Nappe de péridotite altérée sous climat tropical : cuirasse, limonite à nickel et cobalt, saprolite à garniérite. Le minerai suit la surface, pas une couche profonde.",
+    commodities: [
+      C('ni', 'Nickel (latérite)', '%', 4, 1, [60, 220, 140], 0.0047),
+      C('co', 'Cobalt', '%', 0.4, 0.08, [70, 110, 235], 0.0017),
+      C('sc', 'Scandium', 'g/t', 160, 60, [190, 150, 220], 16),
+      C('fel', 'Fer (indicateur, non vendu)', '%', 68, 30, [235, 70, 70], 5.6),
+    ],
+    // nickel et cobalt : même décote que les autres métaux ; scandium : marché minuscule, valorisé très en dessous de son prix ; fer : sert à trier le minerai
+    rev0: [0.9 * 140, 0.85 * 250, 0.06, 0],
+    phys: { dens: [0, 0, 0, 0], mag: [0, 0, 0, 0], ip: [0, 0, 0, 0] },
+    geochem: { A: [9000, 700, 60], bg: [300, 30, 5], units: ['ppm', 'ppm', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: LATERITE_STRAT, basement: Rock.Schist,
+    fold: { a1: [2, 4], a2: [1, 2], tilt: [-0.05, 0.05], L1: [100, 150] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [0, 0], s0: 62,
+    types: [
+      { name: 'Nickel de la saprolite et de la limonite', lesson: "La péridotite ne contient que 0,25 % de nickel, dispersé dans l'olivine. Sous un climat chaud et humide, la pluie dissout l'olivine : le magnésium et la silice partent, le fer reste sur place. Le nickel descend un peu et se fixe plus bas, dans les argiles et la garniérite verte de la saprolite, jusqu'à 2 ou 3 %. La limonite, au-dessus, en garde 1 à 1,5 % dans ses oxydes de fer. Il faut des millions d'années de pluie et un relief doux : sur une forte pente, l'érosion emporte le profil.", indices: ["Péridotite au substratum, jamais basalte ou schiste", "Plateaux et pentes douces", "Cuirasse rouge sombre en surface", "Sols très riches en nickel", "Garniérite le long des fractures"] },
+      { name: 'Cobalt de la base de la limonite', lesson: "Le cobalt se fixe dans des oxydes de manganèse noirs (asbolane), juste au-dessus du passage entre limonite et saprolite. L'hydrométallurgie le récupère avec le nickel. La fusion en ferronickel ne le valorise pas.", indices: ["Bas de la limonite", "Enduits noirs de manganèse", "Même plateau que le nickel"] },
+      { name: 'Scandium de la limonite', lesson: "Le scandium remplace le fer dans les oxydes de la limonite. Son prix au kilogramme est très élevé, mais le marché mondial ne dépasse pas quelques dizaines de tonnes par an : une seule mine le saturerait. Le jeu lui donne donc une valeur faible.", indices: ["Limonite épaisse et très ferrugineuse", "Récupérable seulement en hydrométallurgie"] },
+      { name: 'Fer : repère du profil', lesson: "Ici, le fer ne se vend pas. Il dit où tu es dans le profil : environ 45 % ou plus dans la limonite, 10 à 20 % dans la saprolite, 6 % dans la péridotite saine. Les exploitants trient le minerai entre les usines avec ce type d'analyse.", indices: ["Plus de 30 % : limonite", "Moins de 30 % : saprolite ou roche saine"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Obduction : une nappe de péridotite est charriée sur des basaltes et des argilites (${n} unités, ${m} m), sur un socle schisteux.` },
+  },
   granite: {
     id: 'granite', label: 'Granite à métaux rares (contexte français)', summary: 'Pile sédimentaire sur un granite à plusieurs coupoles : pegmatites à lithium, greisens et skarns à étain-tungstène, filons et épisyénites uranifères.',
     commodities: [
@@ -186,7 +222,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : plateau de ${n} unités calcaires et gréseuses sur socle granitique, épaisseur ${m} m ; vallée alluviale récente.` },
   },
   mixte: {
-    sulfide: true,
+    ore: 'sulfide',
     id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
     commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
@@ -205,7 +241,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${m} m.` },
   },
   arc: {
-    sulfide: true,
+    ore: 'sulfide',
     id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
     commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255], 0.0078), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70], 5.6)],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],

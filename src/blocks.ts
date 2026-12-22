@@ -4,10 +4,10 @@ import type { Hole } from './drill';
 import type { EnvContext } from './geology/environment';
 import type { Province } from './geology/province';
 import { mulberry32 } from './rng';
-import { trueLeach } from './processing';
+import { trueLeach, type OreKind } from './processing';
 import { trueDip } from './ug-methods';
 
-type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'sulfide'>;
+type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'ore' | 'density' | 'soft'>;
 export type EstimateTerrain = Pick<World, 'seed' | 'env' | 'river' | 'topZ'> & { province: EconomicProvince };
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
@@ -16,7 +16,7 @@ export const NBX = NX / BX, NBY = NY / BY, NBZ = NZ / BZ;
 export const bidx = (i: number, j: number, k: number) => (k * NBY + j) * NBX + i;
 
 export const BLOCK_DENSITY = 2.8; // t/m3
-const BLOCK_T = BX * BY * BZ * CELL_M ** 3 * BLOCK_DENSITY;
+const BLOCK_M3 = BX * BY * BZ * CELL_M ** 3;
 
 export interface Econ {
   /** multiplicateur de cours par substance, tiré de la graine */
@@ -44,8 +44,10 @@ export interface Econ {
   costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
   /** province à minerai radioactif (uranium) : voir mine.ts, PERMIT.uranium */
   uranium: boolean;
-  /** choix entre flottation et lixiviation ouvert dans cette province */
-  sulfide: boolean;
+  /** famille de minerai qui ouvre le choix du procédé de traitement, sinon indéfini */
+  ore?: OreKind;
+  /** terrain tendre : coûts propres à la fosse */
+  soft?: { mine: number; fixed: number };
 }
 
 /** Distance minimale d'exclusion autour des habitations (cellules de 10 m) et le long de la rivière. */
@@ -81,7 +83,8 @@ export function makeEcon(seed: number, env: EnvContext, prov: EconomicProvince):
   return {
     costs: prov.costs ?? null,
     uranium: prov.radioactive ?? false,
-    sulfide: prov.sulfide ?? false,
+    ore: prov.ore,
+    soft: prov.soft,
     quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm, village: villageFor(seed) } : null,
     forbidden: null,
     mult,
@@ -144,7 +147,7 @@ const emptyModel = (w: EstimateTerrain): BlockModel => ({
   hasEstimate: new Uint8Array(NBX * NBY * NBZ),
 });
 
-function geometry(w: Pick<World, 'topZ'>, m: BlockModel) {
+function geometry(w: Pick<EstimateTerrain, 'topZ' | 'province'>, m: BlockModel) {
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
@@ -155,7 +158,7 @@ function geometry(w: Pick<World, 'topZ'>, m: BlockModel) {
         const cx = i * BX + BX / 2, cy = j * BY + BY / 2;
         top = w.topZ[Math.floor(cy) * NX + Math.floor(cx)];
         const b = bidx(i, j, k);
-        m.tonnes[b] = (solid / (BX * BY * BZ)) * BLOCK_T;
+        m.tonnes[b] = (solid / (BX * BY * BZ)) * BLOCK_M3 * (w.province.density ?? BLOCK_DENSITY);
         m.depthM[b] = Math.max(0, (top - (k * BZ + BZ / 2)) * CELL_M);
       }
 }
@@ -448,6 +451,10 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
   geometry(w, m);
   if (!holes.length) return m;
   const samples = collectSamples(holes);
+  // latérite : le minerai suit la surface ; on estime « à plat », en profondeur sous le sol et non en altitude
+  const flat = w.province.ore === 'laterite';
+  const ground = (x: number, y: number) => w.topZ[Math.max(0, Math.min(NY - 1, Math.floor(y))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x)))];
+  if (flat) for (const s of samples) s.z -= ground(s.x, s.y);
   vaniso = fitAnisotropy(samples);
   m.anisotropy = vaniso;
   const vgs = fitVariograms(samples);
@@ -455,14 +462,14 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
   m.variogram = vg;
   m.variograms = vgs.slice(0, 4);
   const sill = vg.c0 + vg.c;
-  const plane = anisotropy ? fitGoldPlane(samples, w.seed) : null;
+  const plane = anisotropy && w.province.ore !== 'laterite' ? fitGoldPlane(samples, w.seed) : null;
   m.goldPlane = plane ?? undefined;
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
         const b = bidx(i, j, k);
         if (m.tonnes[b] <= 0) continue;
-        const cx = i * BX + BX / 2, cy = j * BY + BY / 2, cz = k * BZ + BZ / 2;
+        const cx = i * BX + BX / 2, cy = j * BY + BY / 2, cz = k * BZ + BZ / 2 - (flat ? ground(cx, cy) : 0);
         const cand: { s: Sample; d: number }[] = [];
         for (const s of samples) {
           if (Math.hypot(s.x - cx, s.y - cy) > SEARCH_H || Math.abs(s.z - cz) > SEARCH_V) continue;

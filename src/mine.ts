@@ -3,7 +3,7 @@ import { CELL_M } from './geology/engine';
 import { mulberry32 } from './rng';
 import { CAT_INDICATED, BX, BY, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
 
-import { LEACH_ASSUMED, LEACH_PROC, LEACH_PRUDENT, PROCESSES, recoveryFactor, type Process, type Route } from './processing';
+import { isProcessFor, LEACH_ASSUMED, LEACH_PRUDENT, LIMONITE_FE, PROCESS_SETS, PROCESSES, ROUTES, recoveryFactor, type Process, type Route } from './processing';
 import { cavingColumns, misfit, UG_METHODS, type UgMethod } from './ug-methods';
 
 export type Method = 'pit' | 'ug';
@@ -21,7 +21,7 @@ export interface Plan {
   shallowFirst?: boolean;
   /** Traitement renforcé pour les minerais autres que le fer, les granulats et les gemmes. */
   enhancedProcessing?: boolean;
-  /** procédé de traitement ; sans effet hors des provinces à sulfures, absent dans les anciennes parties */
+  /** procédé de traitement ; sans effet s'il n'appartient pas à la famille de minerai de la province, absent dans les anciennes parties */
   process?: Process;
   pitGeometry?: PitGeometry;
   startBySector?: boolean;
@@ -123,7 +123,7 @@ export interface Outcome {
   nearVillage: number;
   /** inadaptation moyenne de la méthode souterraine au pendage, de 0 à 1 */
   misfit?: number;
-  /** part du minerai extrait au-dessus de la nappe, donc oxydé */
+  /** part du minerai extrait oxydée (au-dessus de la nappe) ou limonitique */
   oxideShare?: number;
 }
 
@@ -147,19 +147,20 @@ const blockRevenue = (m: BlockModel, b: number, grades: Float32Array[], plan: Pl
   let r = 0;
   // carrière : une tonne ne part que vers un seul débouché, le meilleur
   if (m.econ.quarry) { for (let s = 0; s < 4; s++) r = Math.max(r, m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor); return r; }
-  const oxide = isOxide(m, b);
+  const oxide = isOxide(m, b, grades);
   for (let s = 0; s < 4; s++) if (s !== bs) r += m.econ.rev[s] * px(s) * grades[s][b] * COMMODITIES[s].factor * (route ? recoveryFactor(route, oxide, s, response) : 1);
   return r;
 };
 
-/** Au-dessus de la nappe, les sulfures sont oxydés. */
-export const isOxide = (m: BlockModel, b: number) => m.depthM[b] < m.econ.wtDepthM;
+/** Partie haute du gisement : sulfures oxydés au-dessus de la nappe, ou limonite reconnue à sa teneur en fer. */
+export const isOxide = (m: BlockModel, b: number, grades = m.grade) => m.econ.ore === 'laterite'
+  ? grades[3][b] * COMMODITIES[3].factor >= LIMONITE_FE : m.depthM[b] < m.econ.wtDepthM;
 
 /** Circuit suivi par un bloc, décidé sur le modèle estimé. Indéfini si le choix du procédé ne s'applique pas. */
 function routeOf(est: BlockModel, b: number, plan: Plan): Route | undefined {
-  if (!plan.process || !est.econ.sulfide || isIron(est, b)) return undefined;
-  if (plan.process !== 'both') return plan.process;
-  return routeMargin(est, est, b, plan, 'leach') > routeMargin(est, est, b, plan, 'flotation') ? 'leach' : 'flotation';
+  if (!isProcessFor(est.econ.ore, plan.process) || isIron(est, b)) return undefined;
+  const [first, second] = PROCESSES[plan.process].routes;
+  return second && routeMargin(est, est, b, plan, second) > routeMargin(est, est, b, plan, first) ? second : first;
 }
 function routeMargin(est: BlockModel, source: BlockModel, b: number, plan: Plan, route?: Route): number {
   const enhanced = canEnhance(est, b, plan, route);
@@ -197,7 +198,7 @@ const methodBase = (m: BlockModel, method: Method) => {
     ? { name: METHODS.pit.name, mine: c.mine, proc: c.proc, depth: 0.04, fixed: c.fixed }
     : { name: METHODS.ug.name, mine: c.mine * 8, proc: c.proc, depth: 0.1, fixed: c.fixed * 1.5 };
   const q = m.econ.quarry;
-  if (!q) return METHODS[method];
+  if (!q) return method === 'pit' && m.econ.soft ? { ...METHODS.pit, ...m.econ.soft } : METHODS[method];
   return method === 'pit'
     ? { name: METHODS.pit.name, mine: q.mine, proc: q.proc + q.transport, depth: 0.01, fixed: q.fixed }
     : { name: METHODS.ug.name, mine: q.mine * 5, proc: q.proc + q.transport, depth: 0.03, fixed: q.fixed * 3 };
@@ -210,13 +211,13 @@ const blockCost = (m: BlockModel, b: number, plan: Mining, route?: Route) => {
     c = i.mine * (ugDef(plan)?.mine ?? 1) + i.proc + i.rail + i.depth * m.depthM[b];
   } else {
     const p = meth(m, plan);
-    c = p.mine + (route === 'leach' ? LEACH_PROC : p.proc) + p.depth * m.depthM[b];
+    c = p.mine + ((route && ROUTES[route].proc) ?? p.proc) + p.depth * m.depthM[b];
   }
   return (c + dewatering(m, b)) * m.econ.envOpex;
 };
 
 const canEnhance = (m: BlockModel, b: number, plan: Plan, route?: Route) =>
-  !!plan.enhancedProcessing && route !== 'leach' && !m.econ.quarry && !m.econ.costs && !isIron(m, b);
+  !!plan.enhancedProcessing && (!route || route === 'flotation') && !m.econ.quarry && !m.econ.costs && !isIron(m, b);
 
 function productionBlockCost(m: BlockModel, b: number, plan: Plan, enhanced: boolean, route?: Route): number {
   const extra = enhanced ? 0.1 * meth(m, plan).proc * m.econ.envOpex : 0;
@@ -414,7 +415,7 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
     if (oreT >= capT && year - permitYears < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const process = plan.process && est.econ.sulfide ? PROCESSES[plan.process] : undefined;
+  const process = isProcessFor(est.econ.ore, plan.process) ? PROCESSES[plan.process] : undefined;
   const capex = (meth(est, plan).fixed + (process?.fixed ?? 0) + (est.econ.quarry?.perMt ?? est.econ.costs?.perMt ?? process?.perMt ?? CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
   const permitCost = d.sequence.length ? P.cost : 0;
   // l'usine se construit pendant la dernière année d'instruction : le capex est actualisé d'autant
@@ -482,8 +483,9 @@ export function potential(tru: BlockModel, seed: number, diff = 1, nominal = fal
   let best = 0;
   let bestPlan: Plan | null = null;
   const path = undefined;
-  const processes: (Process | undefined)[] = tru.econ.sulfide ? Object.keys(PROCESSES) as Process[] : [undefined];
-  const minings: Mining[] = [{ method: 'pit' }, ...(Object.keys(UG_METHODS) as UgMethod[]).map(ugMethod => ({ method: 'ug' as const, ugMethod }))];
+  const processes: (Process | undefined)[] = tru.econ.ore ? PROCESS_SETS[tru.econ.ore] : [undefined];
+  // terrain tendre et superficiel : une mine souterraine n'y tiendrait pas
+  const minings: Mining[] = [{ method: 'pit' }, ...(tru.econ.soft ? [] : Object.keys(UG_METHODS) as UgMethod[]).map(ugMethod => ({ method: 'ug' as const, ugMethod }))];
   for (const mining of minings)
     for (const process of processes)
     for (const cutoff of [0, 20, 40])

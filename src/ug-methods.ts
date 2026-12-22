@@ -118,6 +118,7 @@ export function oreEvidence(model: BlockModel, holes: Hole[], measures: Measure[
     const dip = Math.round(Math.acos(Math.min(1, Math.abs(plane.n[2]))) * 180 / Math.PI);
     return { shape, dip, text: `${seen} sur un filon incliné de ${dip}°, d’après ${plane.inliers} forages alignés.` };
   }
+  if (province === 'laterite') return { shape, dip: 0, text: `${seen} dans le profil d’altération : le minerai suit la surface, comme une couverture posée sur le relief.` };
   if (!measures.length) return { shape, dip: undefined, text: `${seen} dans des couches, de pendage non mesuré. Outil « Inspecter », puis « Relever le pendage » sur un affleurement.` };
   const cx = kept.reduce((s, h) => s + h.x, 0) / kept.length, cy = kept.reduce((s, h) => s + h.y, 0) / kept.length;
   const near = [...measures].sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy)).slice(0, 3)

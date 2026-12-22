@@ -2,9 +2,9 @@ import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
 import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
-import { PROCESSES } from './processing';
+import { isProcessFor, PROCESSES } from './processing';
 import { misfit, UG_METHODS } from './ug-methods';
-import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
+import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan, isOxide } from './mine';
 import { surfaceCanvas } from './map-style';
 import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
@@ -121,7 +121,7 @@ export function analyse(inp: DebriefInput): Analysis {
     const nom = nominalRisk(plan), path = pricePath(world.seed, inp.diff, inp.start), real = realRisk(plan, world.seed, inp.diff);
     const f0 = simulate(est, est, plan, d, undefined, nom).npv;
     const dipped = plan.method === 'ug' && plan.ugMethod;
-    const leached = est.econ.sulfide && (plan.process === 'leach' || plan.process === 'both') && est.leach === undefined;
+    const leached = est.econ.ore === 'sulfide' && (plan.process === 'leach' || plan.process === 'both') && est.leach === undefined;
     const f1 = simulate(est, { ...tru, dipAt: est.dipAt, leach: est.leach }, plan, d, undefined, nom).npv;
     const fDip = simulate(est, { ...tru, leach: est.leach }, plan, d, undefined, nom).npv;
     const fLeach = simulate(est, tru, plan, d, undefined, nom).npv;
@@ -177,11 +177,21 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
       out.push(`Méthode souterraine : ${def.name.toLowerCase()} (convient à : ${def.fit}). Minerai exploité : ${shape}. ${share > .05 ? `La méthode était inadaptée à ${Math.round(100 * share)} % : une partie du minerai est restée sur place, le reste a coûté plus cher.` : 'La méthode convenait à cette géométrie.'}`);
     }
   }
-  if (inp.played && a.plan.process && inp.est.econ.sulfide) {
+  if (inp.played && inp.est.econ.ore === 'laterite' && isProcessFor('laterite', a.plan.process)) {
+    const ore = design(inp.est, a.plan).ore;
+    let total = 0, limonite = 0, wrong = 0;
+    for (const b of ore) {
+      const t = inp.est.tonnes[b], real = isOxide(inp.tru, b);
+      total += t; if (real) limonite += t;
+      if (real !== isOxide(inp.est, b)) wrong += t;
+    }
+    if (total) out.push(`Traitement : ${PROCESSES[a.plan.process].name.toLowerCase()} (convient à : ${PROCESSES[a.plan.process].fit}). Minerai exploité : ${Math.round(100 * limonite / total)} % de limonite, ${Math.round(100 * (1 - limonite / total))} % de saprolite. ${Math.round(100 * wrong / total)} % du tonnage était mal classé d’après les teneurs en fer estimées${wrong > .15 * total ? ' : des forages plus serrés auraient mieux placé la limite entre les deux.' : '.'}`);
+  }
+  if (inp.played && a.plan.process && inp.est.econ.ore === 'sulfide') {
     const o = simulate(inp.est, inp.tru, a.plan, design(inp.est, a.plan), undefined, nominalRisk(a.plan)), oxide = o.oxideShare ?? 0;
     if (o.oreT) out.push(`Traitement : ${PROCESSES[a.plan.process].name.toLowerCase()}. Minerai exploité : ${Math.round(100 * oxide)} % oxydé (au-dessus de la nappe), ${Math.round(100 * (1 - oxide))} % sulfuré. ${a.plan.process === 'flotation' ? oxide > .4 ? 'Une grande part de l’oxydé est partie aux résidus : une lixiviation, ou deux circuits, méritait d’être comparée.' : 'La flottation convient à un minerai surtout sulfuré.' : `Le minerai rendait ${Math.round(100 * (inp.tru.leach ?? 1))} % d’une lixiviation idéale. ${inp.est.leach === undefined ? 'Un essai sur carotte l’aurait montré avant l’investissement.' : 'Tu le savais grâce à l’essai.'}`}`);
   }
-  if (w.structures.length && w.province.id !== 'layered') {
+  if (w.structures.length && w.province.id !== 'layered' && w.province.id !== 'laterite') {
     const main = w.structures[0];
     const inclined = inp.holes.filter((h) => h.plunge < 89).length / inp.holes.length;
     out.push(`Failles réelles : ${w.structures.map((f) => `direction N${f.strike}°, pendage ${f.dip}° vers N${f.dipDir}°`).join(' ; ')}. ${inclined < 0.3 ? `Tes forages étaient surtout verticaux : sur une faille à ${main.dip}°, un forage vertical la longe presque. Incliné vers N${(main.dipDir + 180) % 360}° (à contre-pendage), il l'aurait recoupée franchement, avec une épaisseur apparente proche de la vraie.` : `${Math.round(100 * inclined)} % de tes forages étaient inclinés : c'est la bonne pratique pour recouper une structure à fort pendage, à condition de forer à contre-pendage (vers N${(main.dipDir + 180) % 360}° pour la faille principale).`}`);

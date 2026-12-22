@@ -85,6 +85,21 @@ export function readHole(w: World, h: Hole): SystemReading {
       barrenCause: trapped ? null : hosts.length ? 'système sans piège' : 'hors système',
     };
   }
+  if (w.province.id === 'laterite') {
+    const kPer = first(h, (k) => h.rock[k] === Rock.Peridotite), kLim = first(h, (k) => h.rock[k] === Rock.Limonite), kSap = first(h, (k) => h.rock[k] === Rock.Saprolite), kCap = first(h, (k) => h.rock[k] === Rock.Ferricrete);
+    const parent = kPer >= 0 || kLim >= 0 || kSap >= 0;
+    const profile = [kCap >= 0 ? `cuirasse à ${at(kCap)}` : '', kLim >= 0 ? `limonite à ${at(kLim)}` : '', kSap >= 0 ? `saprolite à ${at(kSap)}` : '', kPer >= 0 ? `péridotite saine à ${at(kPer)}` : ''].filter(Boolean).join(', ');
+    const nickel = !!bestIntercept(h, 0) || !!bestIntercept(h, 1), deep = h.cells > 15;
+    return {
+      source: { state: parent ? 'prouvé' : 'absent ici', text: parent ? 'péridotite ou son altération : la roche mère du nickel est là' : 'pas de péridotite : aucune latérite à nickel ne peut se former ici' },
+      transport: { state: kLim >= 0 || kSap >= 0 ? 'prouvé' : 'non observé', text: kLim >= 0 || kSap >= 0 ? `la pluie a dissous la roche et déplacé le nickel vers le bas : ${profile}` : 'pas de profil d\'altération conservé' },
+      trap: { state: nickel ? 'prouvé' : 'absent ici', text: nickel ? trapText : 'aucun intervalle à nickel ou cobalt au-dessus des seuils' },
+      preservation: { state: kCap >= 0 ? 'prouvé' : kLim >= 0 || kSap >= 0 ? 'probable' : 'non observé', text: kCap >= 0 ? 'la cuirasse dure protège le profil de l\'érosion' : kLim >= 0 || kSap >= 0 ? 'profil conservé, sans cuirasse épaisse' : 'le profil a pu être décapé, surtout sur une pente' },
+      vector: !parent ? 'Change de roche : reviens sur la péridotite, repérable par son magnétisme.'
+        : `${nickel ? 'Suis le plateau : le minerai épouse la surface. Resserre les forages pour placer la limite entre limonite et saprolite, qui décide du procédé.' : 'Cherche un plateau ou une pente douce sur la péridotite : sur une forte pente, l\'érosion emporte le profil.'}${deep ? ' Inutile de forer profond : sous la saprolite, la péridotite saine ne contient que 0,25 % de nickel.' : ''}`,
+      barrenCause: nickel ? null : parent ? 'lessivé' : 'hors système',
+    };
+  }
   if (w.province.id === 'layered') {
     const layered = new Set(w.province.strat.map((u) => u.rock));
     const kLay = first(h, (k) => layered.has(h.rock[k]));
