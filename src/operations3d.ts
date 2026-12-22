@@ -165,7 +165,7 @@ export function showOperations3d(
   scene.add(layoutGroup);
   const workersGroup = new THREE.Group();
   scene.add(workersGroup);
-  let workers: { mesh: THREE.Group; base: THREE.Vector3; phase: number }[] = [];
+  let workers: { mesh: THREE.Group; base: THREE.Vector3; clearance: number; phase: number }[] = [];
   let workerLoopId: number | undefined;
   function disposeWorkers() {
     workersGroup.traverse(object => {
@@ -176,12 +176,32 @@ export function showOperations3d(
   }
   function workerModel(): THREE.Group {
     const group = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.CapsuleGeometry(2, 5, 4, 8), new THREE.MeshStandardMaterial({ color: '#ffb841' }));
-    body.position.y = 4.5;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 8), new THREE.MeshStandardMaterial({ color: '#f0d9b5' }));
-    head.position.y = 8.5;
-    group.add(body, head);
+    // transparent + renderOrder : dessinés après les pastilles des installations, qui sinon les recouvrent
+    const part = (geometry: THREE.BufferGeometry, color: string, y: number) => {
+      const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: .35, transparent: true }));
+      mesh.position.y = y;
+      mesh.renderOrder = 5;
+      group.add(mesh);
+    };
+    part(new THREE.CylinderGeometry(1.3, 1.1, 3.6, 8), '#26344d', 1.8);
+    part(new THREE.CylinderGeometry(1.5, 1.8, 3.8, 8), '#ff7a1a', 5.4);
+    part(new THREE.SphereGeometry(1.3, 10, 8), '#f0c9a0', 8.2);
+    part(new THREE.SphereGeometry(1.6, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), '#ffe14a', 8.5);
     return group;
+  }
+  const WORKER_PX = 34, WORKER_HEIGHT = 10;
+  /** Taille minimale à l'écran : de loin, un personnage à l'échelle serait invisible. */
+  function placeWorkers(t: number) {
+    const viewHeight = renderer.domElement.clientHeight || 1;
+    const perPixel = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / viewHeight;
+    for (const w of workers) {
+      const scale = Math.max(1, WORKER_PX * perPixel * camera.position.distanceTo(w.base) / WORKER_HEIGHT);
+      const angle = t * .35 + w.phase, radius = Math.max(w.clearance, 7 * scale);
+      const x = THREE.MathUtils.clamp(w.base.x + Math.sin(angle) * radius, 0, (NX - 1) * CELL_M);
+      const z = THREE.MathUtils.clamp(w.base.z + Math.cos(angle) * radius, 0, (NY - 1) * CELL_M);
+      w.mesh.scale.setScalar(scale);
+      w.mesh.position.set(x, height(x, z) + Math.abs(Math.sin(t * 5 + w.phase)) * .5 * scale, z);
+    }
   }
   function stopWorkerLoop() {
     if (workerLoopId !== undefined) cancelAnimationFrame(workerLoopId);
@@ -189,12 +209,7 @@ export function showOperations3d(
   }
   function startWorkerLoop() {
     const tick = () => {
-      const t = performance.now() / 1000;
-      for (const w of workers) {
-        w.mesh.position.x = w.base.x + Math.sin(t * .5 + w.phase) * 9;
-        w.mesh.position.z = w.base.z + Math.cos(t * .5 + w.phase) * 9;
-        w.mesh.rotation.y = -(t * .5 + w.phase) + Math.PI / 2;
-      }
+      placeWorkers(performance.now() / 1000);
       renderer.render(scene, camera);
       workerLoopId = requestAnimationFrame(tick);
     };
@@ -205,13 +220,14 @@ export function showOperations3d(
     for (const job of JOBS) {
       const worker: Worker | undefined = hired[job.id];
       if (!worker) continue;
-      const facility = layout.facilities.find(f => f.kind === job.facility);
+      // sans installation dédiée, la personne se tient près de la première installation du site
+      const facility = layout.facilities.find(f => f.kind === job.facility) ?? layout.facilities[0];
       if (!facility) continue;
       const mesh = workerModel();
-      const base = new THREE.Vector3(facility.x + 9, height(facility.x, facility.z), facility.z + 9);
+      const base = new THREE.Vector3(facility.x, height(facility.x, facility.z), facility.z);
       mesh.position.copy(base);
       workersGroup.add(mesh);
-      workers.push({ mesh, base, phase: workers.length * 1.3 });
+      workers.push({ mesh, base, clearance: FACILITIES[facility.kind].radius * SIZES[facility.size] + 4, phase: workers.length * 1.3 });
     }
     stopWorkerLoop();
     if (workers.length) startWorkerLoop(); else draw();

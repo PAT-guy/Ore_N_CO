@@ -234,3 +234,6 @@ Descriptions des levés alignées sur le cours et sur ce que le moteur simule : 
 
 ## V0.52
 Salaires de la carrière revus. Le coût employeur va d'environ 2 100 à 6 400 € par mois et monte plus vite que la compétence. Il est prélevé à chaque poste joué comme à l'avancée du mois, et figure dans le solde du poste et dans le bilan mensuel. Une équipe impayée est absente : le chantier tourne au régime de base. Chaque candidat affiche son effet chiffré. Correction : le conducteur, l'opérateur de concassage et l'opérateur de lavage n'avaient aucun effet réel en V0.49, car le plafond qu'ils relevaient n'était jamais atteint. Ils agissent maintenant sur le coût d'extraction, la capacité de concassage-criblage et la capacité de lavage. Ordre de grandeur sur le circuit de départ, compétence 80 : gain de 7 000 à 8 200 € par mois à plein régime, environ 2 300 € à 40 t/h, pour un salaire voisin de 4 800 €.
+
+## V0.53
+Personnages de la vue 3D agrandis : casque jaune et gilet orange, avec une taille minimale d'environ 34 pixels à l'écran quelle que soit la distance de la caméra. Ils passent devant les pastilles des installations. Une personne dont l'installation n'est pas construite apparaît près de la première installation du site, au lieu d'être invisible.
