@@ -255,3 +255,6 @@ Note des ateliers dont les forages sont fournis (« Choisir un plan de mine », 
 
 ## V0.59
 La coordonnée N affichée croît désormais vers le nord (fonction northing, src/geology/engine.ts), en accord avec la flèche du nord. Le modèle interne garde sa ligne y croissante vers le sud ; les sauvegardes ne changent pas.
+
+## V0.60
+Les bornes « Nord min. » et « Nord max. » de la fosse suivent le même sens que la carte (flipNorth, src/mine.ts). La conversion se fait à l'affichage : les plans sauvegardés désignent toujours la même zone.

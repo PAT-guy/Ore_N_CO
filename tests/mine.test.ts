@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { generateWorld } from '../src/geology/engine';
 import { drillHole } from '../src/drill';
 import { bidx, CAT_INDICATED, estimateModel, trueModel } from '../src/blocks';
-import { DEFAULT_PIT_GEOMETRY, design, forecast, forecastAtPrices, nominalRisk, simulate, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
+import { flipNorth, DEFAULT_PIT_GEOMETRY, design, forecast, forecastAtPrices, nominalRisk, simulate, realize, pricePath, potential, realRisk, founderShare, scoreRealize, type Plan } from '../src/mine';
 
 const w = generateWorld(1, undefined, 'mixte');
 const holes = [];
@@ -123,4 +123,11 @@ describe('phase production', () => {
     expect(forecastAtPrices(est, plan, 0.8).npv).toBeLessThan(standard.npv);
   });
 
+});
+
+it('les bornes nord affichées sont l\'inverse de celles du modèle, sans perte', () => {
+  const g = { ...DEFAULT_PIT_GEOMETRY, northMin: 200, northMax: 600 };
+  expect(flipNorth(g)).toMatchObject({ northMin: 1000, northMax: 1400 });
+  expect(flipNorth(flipNorth(g))).toEqual(g);
+  expect(flipNorth(DEFAULT_PIT_GEOMETRY)).toEqual(DEFAULT_PIT_GEOMETRY);
 });

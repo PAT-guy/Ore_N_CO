@@ -32,6 +32,7 @@ export interface PitGeometry {
   levelsPerSetback: number;
   eastMin: number;
   eastMax: number;
+  /** lignes du modèle, en mètres depuis le bord nord : l'affichage passe par flipNorth */
   northMin: number;
   northMax: number;
 }
@@ -56,6 +57,10 @@ export function readPitGeometry(value?: PitGeometry): PitGeometry {
     northMax: clean('northMax', BY * CELL_M, DEFAULT_PIT_GEOMETRY.northMax),
   };
 }
+
+/** Échange bornes du modèle (croissantes vers le sud) et bornes affichées (croissantes vers le nord). Appliquée deux fois, elle ne change rien. */
+export const flipNorth = (g: PitGeometry): PitGeometry =>
+  ({ ...g, northMin: DEFAULT_PIT_GEOMETRY.northMax - g.northMax, northMax: DEFAULT_PIT_GEOMETRY.northMax - g.northMin });
 
 export const METHODS: Record<Method, { name: string; mine: number; proc: number; depth: number; fixed: number }> = {
   pit: { name: 'Fosse à ciel ouvert', mine: 10, proc: 34, depth: 0.06, fixed: 150e6 },

@@ -22,7 +22,7 @@ import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { isProcessFor, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, LIMONITE_FE, PROCESS_SETS, PROCESSES, trueLeach, type Process } from './processing';
 import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
-import { readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
+import { flipNorth, readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
 import { bestIntercept, BULK_COST, bulkSample, drillHole, holeCost, previewTrace, type Hole } from './drill';
@@ -152,7 +152,7 @@ function syncPlanControls() {
   $<HTMLInputElement>('shallowFirst').checked = !!plan.shallowFirst;
   $<HTMLInputElement>('enhancedProcessing').checked = !!plan.enhancedProcessing;
   $<HTMLInputElement>('pitStartBySector').checked = plan.startBySector === true;
-  for (const [name, value] of Object.entries(readPitGeometry(plan.pitGeometry))) {
+  for (const [name, value] of Object.entries(flipNorth(readPitGeometry(plan.pitGeometry)))) {
     $<HTMLDetailsElement>('pitGeometry').querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`)!.value = String(value);
   }
 }
@@ -2466,7 +2466,7 @@ pitGeometryPanel.ontoggle = () => { if (pitGeometryPanel.open && designing) upda
 pitGeometryPanel.onchange = event => {
   const field = event.target as HTMLInputElement | HTMLSelectElement;
   if (!field.name || !field.value || field.disabled || quarryOperating || closed) return;
-  plan.pitGeometry = readPitGeometry({ ...readPitGeometry(plan.pitGeometry), [field.name]: Number(field.value) });
+  plan.pitGeometry = flipNorth(readPitGeometry({ ...flipNorth(readPitGeometry(plan.pitGeometry)), [field.name]: Number(field.value) }));
   syncPlanControls();
   refresh();
 };
