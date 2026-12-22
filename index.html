@@ -120,6 +120,11 @@
             <details id="adjustPlan" class="card">
               <summary>2 · Ajuster le plan</summary>
               <div class="row"><label>Méthode <select id="method"><option value="pit">Fosse à ciel ouvert</option><option value="ug">Souterrain</option></select></label></div>
+              <div id="ugPanel" hidden>
+                <div class="row"><label>Méthode souterraine <select id="ugMethod"><option value="rooms">Chambres et piliers</option><option value="sublevel">Sous-niveaux abattus</option><option value="fill">Tranches remblayées</option><option value="caving">Foudroyage par blocs</option></select></label></div>
+                <p id="ugLesson" class="hint"></p>
+                <p id="ugEvidence" class="hint" aria-live="polite"></p>
+              </div>
               <div class="row adv"><label><span id="cutoffTerm"></span> <input id="cutoff" type="range" min="0" max="80" step="5" value="10" /></label><span id="cutoffLabel"></span></div>
               <div class="row adv"><label>Capacité <input id="capacity" type="range" min="0.5" max="12" step="0.5" value="2" /></label><span id="capLabel"></span></div>
               <div class="row" id="railRow"><label><input id="rail" type="checkbox" /> Chemin de fer (+200 M$), seul moyen d'exporter le fer</label></div>

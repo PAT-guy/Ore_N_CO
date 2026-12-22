@@ -3,9 +3,13 @@ import { CELL_M } from './geology/engine';
 import { mulberry32 } from './rng';
 import { CAT_INDICATED, BX, BY, NBX, NBY, NBZ, bidx, type BlockModel } from './blocks';
 
+import { cavingColumns, misfit, UG_METHODS, type UgMethod } from './ug-methods';
+
 export type Method = 'pit' | 'ug';
 export interface Plan {
   method: Method;
+  /** variante souterraine ; absente dans les anciennes parties, calculées avec les coûts des sous-niveaux et sans effet du pendage */
+  ugMethod?: UgMethod;
   /** marge minimale par tonne de minerai ($/t) */
   cutoff: number;
   /** capacité de traitement, Mt par an */
@@ -72,18 +76,24 @@ const DEPRECIATION_YEARS = 10;
 const MAX_YEARS = 40;
 
 export interface YearRow { year: number; oreT: number; wasteT: number; revenue: number; cost: number; tax: number; cashflow: number }
-export interface Risk { dilution: number; recovery: number; opexMult: number; capexMult: number }
+export interface Risk { dilution: number; recovery: number; opexMult: number; capexMult: number; /** inadaptation supposée quand le pendage n'est pas connu (scénario prudent) */ unknownDip?: number }
 
 const NOMINAL: Record<Method, { dilution: number; recovery: number }> = {
   pit: { dilution: 0.04, recovery: 0.97 },
   ug: { dilution: 0.08, recovery: 0.92 },
 };
-export const nominalRisk = (m: Method): Risk => ({ ...NOMINAL[m], opexMult: 1, capexMult: 1 });
+type Mining = Pick<Plan, 'method' | 'ugMethod'>;
+const ugDef = (p: Mining) => p.method === 'ug' && p.ugMethod ? UG_METHODS[p.ugMethod] : undefined;
+const nominal = (p: Mining) => { const d = ugDef(p); return d ? { dilution: d.dilution, recovery: d.recovery } : NOMINAL[p.method]; };
+const asMining = (p: Method | Mining): Mining => typeof p === 'string' ? { method: p } : p;
+export const nominalRisk = (p: Method | Mining): Risk => ({ ...nominal(asMining(p)), opexMult: 1, capexMult: 1 });
+/** Méthode mal adaptée au pendage : minerai laissé en place, stérile mélangé et surcoût, à inadaptation totale. */
+const MISFIT = { recovery: .35, dilution: .25, cost: .4 };
 
 /** Aléas de l'exploitation réelle, propres au monde. `diff` vaut 0,5 (facile), 1 (normal) ou 1,6 (difficile). */
-export function realRisk(method: Method, seed: number, diff: number): Risk {
+export function realRisk(mining: Method | Mining, seed: number, diff: number): Risk {
   const r = mulberry32(seed * 17 + 3);
-  const n = NOMINAL[method];
+  const n = nominal(asMining(mining));
   return {
     dilution: n.dilution * (0.7 + 0.9 * r() * diff),
     recovery: Math.min(0.99, n.recovery - 0.05 * r() * diff + 0.015),
@@ -108,6 +118,8 @@ export interface Outcome {
   /** surface touchée (ha) et part des blocs exploités près des habitations (carrière) */
   areaHa: number;
   nearVillage: number;
+  /** inadaptation moyenne de la méthode souterraine au pendage, de 0 à 1 */
+  misfit?: number;
 }
 
 /** Autorisation et fermeture : tronc commun mines et carrières, montants différents.
@@ -154,7 +166,11 @@ export const revenueBreakdown = (m: BlockModel, b: number, plan: Plan): number[]
 const dewatering = (m: BlockModel, b: number) => 6 * m.econ.wet * Math.max(0, m.depthM[b] - m.econ.wtDepthM) / 100;
 
 /** Coûts de la méthode, remplacés par ceux de la carrière si la province en a. */
-const meth = (m: BlockModel, method: Method) => {
+const meth = (m: BlockModel, plan: Mining) => {
+  const base = methodBase(m, plan.method), d = ugDef(plan);
+  return d ? { ...base, mine: base.mine * d.mine, fixed: base.fixed * d.fixed } : base;
+};
+const methodBase = (m: BlockModel, method: Method) => {
   const c = m.econ.costs;
   if (c) return method === 'pit'
     ? { name: METHODS.pit.name, mine: c.mine, proc: c.proc, depth: 0.04, fixed: c.fixed }
@@ -166,13 +182,13 @@ const meth = (m: BlockModel, method: Method) => {
     : { name: METHODS.ug.name, mine: q.mine * 5, proc: q.proc + q.transport, depth: 0.03, fixed: q.fixed * 3 };
 };
 
-const blockCost = (m: BlockModel, b: number, method: Method) => {
+const blockCost = (m: BlockModel, b: number, plan: Mining) => {
   let c: number;
   if (isIron(m, b)) {
-    const i = IRON[method];
-    c = i.mine + i.proc + i.rail + i.depth * m.depthM[b];
+    const i = IRON[plan.method];
+    c = i.mine * (ugDef(plan)?.mine ?? 1) + i.proc + i.rail + i.depth * m.depthM[b];
   } else {
-    const p = meth(m, method);
+    const p = meth(m, plan);
     c = p.mine + p.proc + p.depth * m.depthM[b];
   }
   return (c + dewatering(m, b)) * m.econ.envOpex;
@@ -182,8 +198,8 @@ const canEnhance = (m: BlockModel, b: number, plan: Plan) =>
   !!plan.enhancedProcessing && !m.econ.quarry && !m.econ.costs && !isIron(m, b);
 
 function productionBlockCost(m: BlockModel, b: number, plan: Plan, enhanced: boolean): number {
-  const extra = enhanced ? 0.1 * meth(m, plan.method).proc * m.econ.envOpex : 0;
-  return blockCost(m, b, plan.method) + extra;
+  const extra = enhanced ? 0.1 * meth(m, plan).proc * m.econ.envOpex : 0;
+  return blockCost(m, b, plan) + extra;
 }
 
 interface Design { shell: Uint8Array | null; ore: number[]; sequence: number[] }
@@ -210,6 +226,11 @@ export function design(est: BlockModel, plan: Plan): Design {
     }
     return true;
   };
+  if (plan.method === 'ug' && plan.ugMethod === 'caving') {
+    ore = cavingColumns(est, NBZ, b => est.cat[b] === CAT_INDICATED && est.tonnes[b] > 0 && !est.econ.forbidden?.[b % (NBX * NBY)],
+      b => blockMargin(est, est, b, plan), plan.cutoff);
+    return { shell: null, ore, sequence: ore };
+  }
   for (let b = 0; b < size; b++) {
     if (est.cat[b] !== CAT_INDICATED || est.tonnes[b] <= 0) continue;
     if (est.econ.forbidden?.[b % (NBX * NBY)]) continue; // carrière : habitations et rivière
@@ -230,7 +251,7 @@ export function design(est: BlockModel, plan: Plan): Design {
     for (let b = 0; b < size; b++) {
       if (!shell[b]) continue;
       if (oreSet.has(b)) value += est.tonnes[b] * blockMargin(est, est, b, plan);
-      else value -= est.tonnes[b] * meth(est, 'pit').mine * est.econ.envOpex;
+      else value -= est.tonnes[b] * meth(est, { method: 'pit' }).mine * est.econ.envOpex;
     }
     if (value >= 0) {
       const sequence = pitSequence(shell);
@@ -343,34 +364,38 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   const nearVillage = nSeq ? nNear / nSeq : 0;
   const permitYears = d.sequence.length ? P.years + (nearVillage > 0 ? 1 : 0) : 0;
   let year = 1 + permitYears, oreT = 0, wasteT = 0, rev = 0, cost = 0;
-  let totalOre = 0, totalWaste = 0;
+  let totalOre = 0, totalWaste = 0, misfitT = 0;
   const close = () => {
     const royalty = ROYALTY * rev;
     rows.push({ year, oreT, wasteT, revenue: rev, cost: cost + royalty, tax: 0, cashflow: 0 });
     year++; oreT = 0; wasteT = 0; rev = 0; cost = 0;
   };
   for (const b of d.sequence) {
-    const t = est.tonnes[b];
+    let t = est.tonnes[b];
     if (oreSet.has(b)) {
+      t *= ugDef(plan)?.extraction ?? 1;
       const p = path ? path.map((s) => s[Math.min(year - permitYears, MAX_YEARS)]) : undefined;
       const enhanced = canEnhance(est, b, plan);
-      const recovery = Math.min(1, risk.recovery * (enhanced ? 1.03 : 1));
+      const bad = plan.method === 'ug' && plan.ugMethod
+        ? Math.max(misfit(plan.ugMethod, source.dipAt?.(b)), source.dipAt?.(b) === undefined && plan.ugMethod !== 'fill' ? risk.unknownDip ?? 0 : 0) : 0;
+      misfitT += bad * t;
+      const recovery = Math.min(1, risk.recovery * (enhanced ? 1.03 : 1)) * (1 - MISFIT.recovery * bad);
       rev += t * blockRevenue(est, b, source.grade, plan, p) * recovery;
-      cost += t * productionBlockCost(est, b, plan, enhanced) * (1 + risk.dilution) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
+      cost += t * productionBlockCost(est, b, plan, enhanced) * (1 + risk.dilution + MISFIT.dilution * bad) * (1 + MISFIT.cost * bad) * risk.opexMult * (nearV(b) ? 1 + NUISANCE_OPEX : 1);
       oreT += t; totalOre += t;
     } else {
-      cost += t * meth(est, plan.method).mine * est.econ.envOpex * risk.opexMult;
+      cost += t * meth(est, plan).mine * est.econ.envOpex * risk.opexMult;
       wasteT += t; totalWaste += t;
     }
     if (oreT >= capT && year - permitYears < MAX_YEARS) close();
   }
   if (oreT > 0 || wasteT > 0) close();
-  const capex = (meth(est, plan.method).fixed + (est.econ.quarry?.perMt ?? est.econ.costs?.perMt ?? CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
+  const capex = (meth(est, plan).fixed + (est.econ.quarry?.perMt ?? est.econ.costs?.perMt ?? CAPEX_PER_MT) * plan.capacity + (plan.rail ? RAIL_CAPEX : 0)) * est.econ.envCapex * risk.capexMult;
   const permitCost = d.sequence.length ? P.cost : 0;
   // l'usine se construit pendant la dernière année d'instruction : le capex est actualisé d'autant
   let npv = -permitCost - capex / (1 + DISCOUNT) ** Math.max(0, permitYears - 1);
-  const areaHa = plan.method === 'pit' ? cols.size * 0.16 : 0;
-  const closure = d.sequence.length ? (plan.method === 'pit' ? areaHa * P.closurePerHa : P.closureUg) : 0;
+  const areaHa = plan.method === 'pit' || plan.ugMethod === 'caving' ? cols.size * 0.16 : 0; // le foudroyage fait s'affaisser la surface
+  const closure = d.sequence.length ? (plan.method === 'pit' ? areaHa * P.closurePerHa : P.closureUg + areaHa * P.closurePerHa) : 0;
   // mise sous cocon : l'exploitation s'arrête après deux années de flux négatif
   let neg = 0, wasPositive = false;
   for (let n = 0; n < rows.length; n++) {
@@ -387,29 +412,29 @@ export function simulate(est: BlockModel, source: BlockModel, plan: Plan, d: Des
   // fermeture et remise en état, dues à la fin de l'exploitation (garanties financières constituées dès le départ)
   const endYear = rows.length ? rows[rows.length - 1].year + 1 : 1;
   npv -= closure / (1 + DISCOUNT) ** endYear;
-  return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows, permitYears, permitCost, closure, areaHa, nearVillage };
+  return { risk, oreT: totalOre, wasteT: totalWaste, strip: totalOre ? totalWaste / totalOre : 0, years: rows.length, capex, npv, rows, permitYears, permitCost, closure, areaHa, nearVillage, misfit: totalOre ? misfitT / totalOre : 0 };
 }
 
 /** Prévision sur le modèle estimé, cours constants, aléas nominaux. */
 export function forecast(est: BlockModel, plan: Plan): Outcome {
-  return simulate(est, est, plan, design(est, plan), undefined, nominalRisk(plan.method));
+  return simulate(est, est, plan, design(est, plan), undefined, nominalRisk(plan));
 }
 
 /** Sensibilité des flux à un autre niveau de cours, avec les mêmes blocs et le même plan. */
 export function forecastAtPrices(est: BlockModel, plan: Plan, factor: number): Outcome {
   const path = COMMODITIES.map(() => Array<number>(MAX_YEARS + 1).fill(factor));
-  return simulate(est, est, plan, design(est, plan), path, nominalRisk(plan.method));
+  return simulate(est, est, plan, design(est, plan), path, nominalRisk(plan));
 }
 
 /** Scénario prudent : dilution x1,5, récupération -3 points, coûts +10 %, capex +25 %, cours constants. */
 export function prudent(est: BlockModel, plan: Plan): Outcome {
-  const n = nominalRisk(plan.method);
-  return simulate(est, est, plan, design(est, plan), undefined, { dilution: n.dilution * 1.5, recovery: n.recovery - 0.03, opexMult: 1.1, capexMult: 1.25 });
+  const n = nominalRisk(plan);
+  return simulate(est, est, plan, design(est, plan), undefined, { dilution: n.dilution * 1.5, recovery: n.recovery - 0.03, opexMult: 1.1, capexMult: 1.25, unknownDip: .5 });
 }
 
 /** Résultat réel : mêmes blocs, teneurs vraies, cours variables et aléas tirés. */
 export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1, start?: number[]): Outcome {
-  return simulate(est, tru, plan, design(est, plan), pricePath(seed, diff, start), realRisk(plan.method, seed, diff));
+  return simulate(est, tru, plan, design(est, plan), pricePath(seed, diff, start), realRisk(plan, seed, diff));
 }
 
 /** Meilleure VAN atteignable avec une connaissance parfaite du gisement, dans les mêmes conditions réelles. */
@@ -418,7 +443,7 @@ export function realize(est: BlockModel, tru: BlockModel, plan: Plan, seed: numb
  * Le joueur ne contrôle pas les cours, le score ne doit pas récompenser la chance sur le marché.
  */
 export function scoreRealize(est: BlockModel, tru: BlockModel, plan: Plan, seed: number, diff = 1): Outcome {
-  return simulate(est, tru, plan, design(est, plan), undefined, realRisk(plan.method, seed, diff));
+  return simulate(est, tru, plan, design(est, plan), undefined, realRisk(plan, seed, diff));
 }
 
 /**
@@ -432,14 +457,15 @@ export function potential(tru: BlockModel, seed: number, diff = 1, nominal = fal
   let best = 0;
   let bestPlan: Plan | null = null;
   const path = undefined;
-  for (const method of ['pit', 'ug'] as const)
+  const minings: Mining[] = [{ method: 'pit' }, ...(Object.keys(UG_METHODS) as UgMethod[]).map(ugMethod => ({ method: 'ug' as const, ugMethod }))];
+  for (const mining of minings)
     for (const cutoff of [0, 20, 40])
-    for (const rail of [false, true])
+    for (const rail of tru.econ.bulkSlot >= 0 ? [false, true] : [false])
     {
-      const d = design(tru, { method, cutoff, capacity: 1, rail });
+      const d = design(tru, { ...mining, cutoff, capacity: 1, rail });
       for (const capacity of [0.5, 1.5, 3, 6, 10]) {
-        const plan = { method, cutoff, capacity, rail };
-        const o = simulate(tru, tru, plan, d, path, nominal ? nominalRisk(method) : realRisk(method, seed, diff));
+        const plan = { ...mining, cutoff, capacity, rail };
+        const o = simulate(tru, tru, plan, d, path, nominal ? { ...nominalRisk(mining), unknownDip: .5 } : realRisk(mining, seed, diff));
         if (o.npv > best) { best = o.npv; bestPlan = plan; }
       }
     }

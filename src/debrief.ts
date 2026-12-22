@@ -2,6 +2,7 @@ import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
 import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
+import { misfit, UG_METHODS } from './ug-methods';
 import { blockMargin, design, nominalRisk, pricePath, realRisk, revenueBreakdown, simulate, type Outcome, type Plan } from './mine';
 import { surfaceCanvas } from './map-style';
 import { hillshade, renderView, type ViewMode } from './render';
@@ -116,14 +117,17 @@ export function analyse(inp: DebriefInput): Analysis {
   let waterfall: Analysis['waterfall'] = null;
   if (inp.played) {
     const d = design(est, plan);
-    const nom = nominalRisk(plan.method), path = pricePath(world.seed, inp.diff, inp.start), real = realRisk(plan.method, world.seed, inp.diff);
+    const nom = nominalRisk(plan), path = pricePath(world.seed, inp.diff, inp.start), real = realRisk(plan, world.seed, inp.diff);
     const f0 = simulate(est, est, plan, d, undefined, nom).npv;
-    const f1 = simulate(est, tru, plan, d, undefined, nom).npv;
+    const dipped = plan.method === 'ug' && plan.ugMethod;
+    const f1 = simulate(est, { ...tru, dipAt: est.dipAt }, plan, d, undefined, nom).npv;
+    const fDip = simulate(est, tru, plan, d, undefined, nom).npv;
     const f2 = simulate(est, tru, plan, d, path, nom).npv;
     const f3 = simulate(est, tru, plan, d, path, real).npv;
     waterfall = [
       { label: 'Prévision (teneurs estimées, cours constants)', npv: f0 },
       { label: 'Avec les vraies teneurs', npv: f1 },
+      ...(dipped ? [{ label: 'Avec le vrai pendage du minerai', npv: fDip }] : []),
       { label: 'Avec les vrais cours', npv: f2 },
       { label: 'Avec dilution, récupération et dérapages de coûts', npv: f3 },
     ];
@@ -149,6 +153,25 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
   if (vg) {
     const c0 = vg[0], c1 = vg[1];
     out.push(`Le variogramme « ${COMMODITIES[0].name} » a une portée de ${Math.round(c0.a * CELL_M)} m : les forages plus rapprochés que cela sont redondants, plus espacés ils laissent des blocs mal contraints. Pour « ${COMMODITIES[1].name} », la portée apparente est de ${Math.round(c1.a * CELL_M)} m, mais ce type de minéralisation est étroit ou en couche mince : le variogramme peut surestimer la continuité dans la direction où elle est la plus courte.`);
+  }
+  if (inp.played && a.plan.method === 'ug' && a.plan.ugMethod) {
+    const def = UG_METHODS[a.plan.ugMethod], ore = design(inp.est, a.plan).ore;
+    let total = 0, massive = 0, bad = 0;
+    const dips: { dip: number; t: number }[] = [];
+    for (const b of ore) {
+      const t = inp.est.tonnes[b], dip = inp.tru.dipAt?.(b);
+      total += t; bad += t * misfit(a.plan.ugMethod, dip);
+      if (typeof dip === 'number') dips.push({ dip, t }); else massive += t;
+    }
+    if (total) {
+      dips.sort((p, q) => p.dip - q.dip);
+      const planar = total - massive;
+      let half = planar / 2, median = 0;
+      for (const d of dips) { median = d.dip; half -= d.t; if (half <= 0) break; }
+      const shape = [planar > .05 * total ? `${Math.round(100 * planar / total)} % en couche ou filon, pendage médian ${median}°` : '', massive > .05 * total ? `${Math.round(100 * massive / total)} % en amas` : ''].filter(Boolean).join(', ');
+      const share = bad / total;
+      out.push(`Méthode souterraine : ${def.name.toLowerCase()} (convient à : ${def.fit}). Minerai exploité : ${shape}. ${share > .05 ? `La méthode était inadaptée à ${Math.round(100 * share)} % : une partie du minerai est restée sur place, le reste a coûté plus cher.` : 'La méthode convenait à cette géométrie.'}`);
+    }
   }
   if (w.structures.length && w.province.id !== 'layered') {
     const main = w.structures[0];

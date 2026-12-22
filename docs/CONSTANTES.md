@@ -28,6 +28,9 @@ Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : 
 | Coût de forage carotté | 150 $/m | NRCan 2024 : 284 $CA/m tout compris ; tarifs 110 à 250 $/m hors analyses | aligné (bas de fourchette) |
 | Coût minier fosse | 10 $/t déplacée (minerai et stérile) | 2 à 3 $/t déplacée | ajusté (voir décisions) |
 | Coût minier souterrain | 45 $/t | Ordre de grandeur publié 30 à 80 $/t selon méthode | non sourcé précisément |
+| Méthodes souterraines, coût minier | x0,6 chambres et piliers, x1 sous-niveaux, x1,35 tranches remblayées, x0,25 foudroyage | Hiérarchie classique des coûts entre méthodes | hiérarchie réaliste, valeurs choisies pour le jeu |
+| Méthodes souterraines, extraction et dilution | piliers laissés 25 % ; dilution 5, 8, 4 et 20 % | - | non sourcé |
+| Méthode inadaptée au pendage | jusqu'à -35 % de récupération, +25 points de dilution, +40 % de coût | - | choix de jeu |
 | Traitement | 34 $/t | Concentrateurs de porphyre 5,6 à 11,3 $/t (Southern Copper, études 2025) | ajusté (voir décisions) |
 | Capex | 150 à 250 M$ fixes + 110 M$ par Mt/an | Intensité capitalistique des projets cuivre 2020-2025 : 30 à 60 k$ par t de cuivre annuelle | simplifié |
 | Taux d'actualisation | 10 % | Standard des études NI 43-101 : 5 à 10 % | aligné |

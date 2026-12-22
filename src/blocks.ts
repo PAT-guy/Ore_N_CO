@@ -4,6 +4,7 @@ import type { Hole } from './drill';
 import type { EnvContext } from './geology/environment';
 import type { Province } from './geology/province';
 import { mulberry32 } from './rng';
+import { trueDip } from './ug-methods';
 
 type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive'>;
 export type EstimateTerrain = Pick<World, 'seed' | 'env' | 'river' | 'topZ'> & { province: EconomicProvince };
@@ -115,6 +116,8 @@ export interface BlockModel {
   econ: Econ;
   /** plan de filon aurifère ajusté sur les forages, s'il existe */
   goldPlane?: Plane;
+  /** pendage du minerai par bloc : vérité pour le modèle réel, indices du joueur pour l'estimation (voir ug-methods.ts) */
+  dipAt?: (b: number) => number | null | undefined;
 }
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
@@ -173,6 +176,7 @@ export function trueModel(w: World): BlockModel {
         for (let s = 0; s < 4; s++) m.grade[s][b] = n ? sum[s] / n : 0;
         m.cat[b] = CAT_INDICATED;
       }
+  m.dipAt = trueDip(w, m);
   return m;
 }
 

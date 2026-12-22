@@ -192,7 +192,7 @@ export const ATELIERS: Scenario[] = [
   },
   {
     id: 'a4', kind: 'atelier', title: 'Choisir un plan de mine', skill: 'Économie minière',
-    intro: "Le gisement est déjà bien foré. Compare fosse et souterrain, joue sur la marge minimale et la capacité, regarde la VAN prudente, puis lance. Seule ta décision compte ici.",
+    intro: "Le gisement est déjà bien foré. Compare la fosse et les quatre méthodes souterraines, joue sur la marge minimale et la capacité, regarde la VAN prudente, puis lance. Seule ta décision compte ici.",
     seed: 1, province: 'mixte', diff: 1, freeDrill: true, preHoles: { x0: 48, y0: 55, x1: 72, y1: 79, step: 6, len: 72 },
     goal: 'Lancer une mine avec une VAN réelle positive.',
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : concevoir, puis lancer' }),

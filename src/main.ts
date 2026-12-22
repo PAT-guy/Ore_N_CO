@@ -20,6 +20,7 @@ import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLaye
 import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
+import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
 import { readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
@@ -131,11 +132,12 @@ const predForm = { on: true, depth: 200, rock: -1, mineral: -1, conf: 0.7 };
 /** outils et onglets déjà utilisés dans cette partie (atelier « Repérer les commandes ») */
 const usedTools = new Set<Tool>();
 const usedTabs = new Set<Tab>();
-const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false };
+const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false, ugMethod: 'sublevel' };
 const plan = { ...defaultPlan };
 
 function syncPlanControls() {
   $<HTMLSelectElement>('method').value = plan.method;
+  $<HTMLSelectElement>('ugMethod').value = plan.ugMethod ?? '';
   $<HTMLInputElement>('cutoff').value = String(plan.cutoff);
   $<HTMLInputElement>('capacity').value = String(plan.capacity);
   $<HTMLInputElement>('rail').checked = !!plan.rail;
@@ -269,7 +271,20 @@ function currentEstimate(): BlockModel {
     invalidateEstimate();
     estCache = { n: holes.length, model: estimateModel(world, holes) };
   }
+  attachEvidence(estCache.model);
   return estCache.model;
+}
+
+let evidence: { model: BlockModel; key: string; value: OreEvidence } | null = null;
+/** Pendage du minerai déduit des carottes et des relevés du joueur, utilisé par les prévisions. */
+function attachEvidence(model: BlockModel): OreEvidence {
+  const key = measures.map(m => `${m.x},${m.y}`).join(' ');
+  if (evidence?.model !== model || evidence.key !== key) {
+    const value = oreEvidence(model, holes, measures, world.province.id);
+    evidence = { model, key, value };
+    model.dipAt = () => value.dip;
+  }
+  return evidence.value;
 }
 
 function requestEstimate(): BlockModel | null {
@@ -394,12 +409,12 @@ function guideLaunch(indicated = 0, projected?: Outcome, cautious?: Outcome) {
         const base = { ...defaultPlan, pitGeometry: plan.pitGeometry, startBySector: plan.startBySector, cutoff: 0, capacity: .5 };
         const candidates: Plan[] = [
           base,
-          { ...base, method: 'ug' },
-          ...(model.econ.bulkSlot >= 0 ? [{ ...base, rail: true }, { ...base, method: 'ug' as const, rail: true }] : []),
+          ...UG_KEYS.map(ugMethod => ({ ...base, method: 'ug' as const, ugMethod })),
+          ...(model.econ.bulkSlot >= 0 ? [{ ...base, rail: true }, ...UG_KEYS.map(ugMethod => ({ ...base, method: 'ug' as const, ugMethod, rail: true }))] : []),
         ];
         const eligible = quarryCompany && offersQuarryOperation()
           ? candidates.filter(candidate => candidate.method === 'pit') : candidates;
-        const choices = eligible.map(candidate => ({ candidate, outcome: forecast(model, candidate) }))
+        const choices = eligible.map(candidate => ({ candidate, outcome: prudent(model, candidate) }))
           .filter(choice => choice.outcome.oreT > 0).sort((a, b) => b.outcome.npv - a.outcome.npv);
         if (choices.length) { Object.assign(plan, choices[0].candidate); syncPlanControls(); }
         launchGuidePlanTried = !choices.length;
@@ -662,19 +677,29 @@ $('activateQuarry').onclick = () => {
 };
 
 /** Trois points de départ sur le plan minier, à affiner ensuite avec les réglages détaillés. */
-function suggestPlans(model: BlockModel): { label: string; hint: string; plan: Plan }[] {
+type Suggestion = { label: string; hint: string; plan: Plan };
+let suggestionCache: { model: BlockModel; key: string; list: Suggestion[] } | null = null;
+function suggestPlans(model: BlockModel): Suggestion[] {
+  const key = `${plan.rail}/${attachEvidence(model).dip}`;
+  if (suggestionCache?.model !== model || suggestionCache.key !== key) suggestionCache = { model, key, list: computeSuggestions(model) };
+  return suggestionCache.list;
+}
+
+function computeSuggestions(model: BlockModel): Suggestion[] {
   const best = (method: Method, capacities: number[]) => {
     let p: Plan = { method, cutoff: 0, capacity: capacities[0], rail: plan.rail };
     let v = -Infinity;
-    for (const cutoff of [0, 10, 20, 40]) for (const capacity of capacities) {
-      const cand = { method, cutoff, capacity, rail: plan.rail };
-      const npv = forecast(model, cand).npv;
+    // en souterrain, le choix se fait sur la VAN prudente : elle pénalise une méthode dont le pendage n'est pas vérifié
+    for (const ugMethod of method === 'ug' ? UG_KEYS : [plan.ugMethod]) for (const cutoff of [0, 10, 20, 40]) for (const capacity of capacities) {
+      const cand = { method, ugMethod, cutoff, capacity, rail: plan.rail };
+      const npv = method === 'ug' ? prudent(model, cand).npv : forecast(model, cand).npv;
       if (npv > v) { v = npv; p = cand; }
     }
     return p;
   };
+  const ug = best('ug', [0.5, 1, 1.5, 2, 3]);
   return [
-    { label: 'Souterrain sélectif', hint: 'Peu de tonnage, marge haute : limite le risque si le gisement est petit ou irrégulier.', plan: best('ug', [0.5, 1, 1.5, 2, 3]) },
+    { label: `Souterrain · ${UG_METHODS[ug.ugMethod!].name}`, hint: `Méthode retenue d'après tes données. ${attachEvidence(model).text}`, plan: ug },
     { label: 'Fosse mesurée', hint: 'Compromis tonnage et découverture, pour un gisement de taille moyenne.', plan: best('pit', [0.5, 1, 2, 3]) },
     { label: 'Grande fosse', hint: 'Mise de départ plus lourde, seulement si le tonnage indiqué la justifie.', plan: best('pit', [4, 6, 8, 10]) },
   ];
@@ -739,6 +764,16 @@ function updateProduction() {
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('abandon').disabled = closed;
   $('phaseRow').hidden = plan.method !== 'pit';
+  $('ugPanel').hidden = plan.method !== 'ug' || !plan.ugMethod;
+  $<HTMLSelectElement>('ugMethod').disabled = closed;
+  if (plan.method === 'ug' && plan.ugMethod) {
+    const def = UG_METHODS[plan.ugMethod], ev = attachEvidence(currentEstimate()), bad = misfit(plan.ugMethod, ev.dip);
+    $('ugLesson').textContent = `Convient à : ${def.fit}. ${def.lesson}`;
+    $('ugEvidence').innerHTML = `<b>Tes données :</b> ${ev.text} ${plan.ugMethod === 'fill' ? 'Les tranches remblayées s’en accommodent.'
+      : ev.dip === undefined ? '<b>Choix non vérifié :</b> la prévision suppose que la méthode convient, le scénario prudent en doute.'
+      : bad > .05 ? `<b>Méthode ${bad > .6 ? 'inadaptée' : 'mal adaptée'} :</b> minerai perdu, dilution et surcoût sont déjà comptés dans la prévision.`
+      : 'La méthode convient à ces données.'}`;
+  }
   const geometryPanel = $<HTMLDetailsElement>('pitGeometry');
   geometryPanel.hidden = plan.method !== 'pit';
   geometryPanel.querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select').forEach(field => {
@@ -808,7 +843,7 @@ function updateProductionReview(base?: Outcome) {
 }
 
 function comparePlans(reference: Plan, base: Outcome, cautious: Outcome, current: Outcome, currentCautious: Outcome): string {
-  const title = (p: Plan) => `${METHODS_NAME[p.method]}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
+  const title = (p: Plan) => `${methodName(p)}, ${p.capacity} Mt/an, marge ${p.cutoff} ${cur()}/t${p.rail ? ', rail' : ''}${p.shallowFirst && p.method === 'pit' ? ', deux phases' : ''}${p.enhancedProcessing ? ', traitement renforcé' : ''}`;
   const rows = [
     ['Minerai retenu', fmtT(base.oreT), fmtT(current.oreT)],
     ['Stérile', fmtT(base.wasteT), fmtT(current.wasteT)],
@@ -878,7 +913,8 @@ function finalScore(): { share: number; score: number; eff: number; note: number
   return { share: sh, score, eff, note, acc };
 }
 
-const METHODS_NAME: Record<Method, string> = { pit: 'Fosse', ug: 'Souterrain' };
+const UG_KEYS = Object.keys(UG_METHODS) as UgMethod[];
+const methodName = (p: Plan) => p.method === 'pit' ? 'Fosse' : p.ugMethod ? `Souterrain (${UG_METHODS[p.ugMethod].name.toLowerCase()})` : 'Souterrain';
 
 function outcomeHtml(r: Outcome): string {
   const spent = START_BUDGET - budget;
@@ -891,7 +927,7 @@ function outcomeHtml(r: Outcome): string {
   }
   const f = forecast(currentEstimate(), plan);
   const k = r.risk;
-  return `<div class="hint"><b>Exploitation terminée</b><br>${METHODS_NAME[plan.method]}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>${permitLine(r)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${methodName(plan)}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>${permitLine(r)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}${(r.misfit ?? 0) > .05 ? `<br>Méthode souterraine inadaptée au pendage réel à ${pct(r.misfit!)} : minerai perdu, dilution et surcoût` : ''}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
 }
 
 /** Temps de jeu : chaque forage ou levé acheté dure un mois. */
@@ -1845,6 +1881,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     quarryOperating = Boolean(d.quarryOperating && quarryCompany && world.province.quarry);
     renderFieldNotes();
     Object.assign(plan, d.plan);
+    if (!isUgMethod(d.plan.ugMethod)) plan.ugMethod = 'sublevel';
     syncPlanControls();
     designing = d.designing;
     budget = d.budget;
@@ -2344,6 +2381,7 @@ $('pitPreview').onclick = async () => {
   if (operationsView && !operationsPreview.disabled) chooseOperationsTerrain('project');
 };
 $<HTMLSelectElement>('method').onchange = (e) => { plan.method = (e.target as HTMLSelectElement).value as Method; refresh(); };
+$<HTMLSelectElement>('ugMethod').onchange = (e) => { plan.ugMethod = (e.target as HTMLSelectElement).value as UgMethod; refresh(); };
 $<HTMLInputElement>('cutoff').oninput = (e) => { plan.cutoff = Number((e.target as HTMLInputElement).value); refresh(); };
 $<HTMLInputElement>('shallowFirst').onchange = (e) => { plan.shallowFirst = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLInputElement>('enhancedProcessing').onchange = (e) => { plan.enhancedProcessing = (e.target as HTMLInputElement).checked; refresh(); };
