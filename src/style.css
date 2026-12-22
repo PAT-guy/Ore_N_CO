@@ -27,15 +27,25 @@ button.ghost { border-color: #333a47; color: var(--text); }
 details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 
 /* guide : fine bande sous l'en-tête */
-#guide { background: #1a1f29; border-bottom: 1px solid var(--line); border-left: 3px solid var(--accent); padding: 6px 24px; font-size: 13px; flex-shrink: 0; }
+#guide { background: #1a1f29; border-bottom: 1px solid var(--line); padding: 6px 24px; font-size: 13px; flex-shrink: 0; }
+#guide .steprail { display: flex; align-items: flex-start; gap: 0; padding: 4px 0 8px; max-width: 640px; }
+#guide .step { display: flex; flex-direction: column; align-items: center; flex: 1; position: relative; background: none; border: none; padding: 0; color: var(--muted); }
+#guide .step::before { content: ''; position: absolute; top: 11px; left: -50%; width: 100%; height: 2px; background: var(--line2); z-index: 0; }
+#guide .step:first-child::before { display: none; }
+#guide .step.done::before { background: var(--accent); }
+#guide .step .dot { width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; border: 2px solid var(--line2); background: var(--panel2); color: var(--muted); z-index: 1; }
+#guide .step.done .dot { background: var(--accent); border-color: var(--accent); color: #161a22; }
+#guide .step.current .dot { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 3px rgba(200,127,74,.25); }
+#guide .step .check { width: 11px; height: 11px; }
+#guide .step .name { font-size: 10.5px; margin-top: 4px; }
+#guide .step.current .name { color: var(--text); font-weight: 600; }
+#guide .step.done .name { color: var(--soft); }
+#guide .step:hover:not(:disabled) { color: inherit; }
 #guide .gline { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 #guide .gline b { color: var(--text); font-family: 'Space Grotesk', sans-serif; }
 #guide .gline .sp { flex: 1; color: var(--soft); }
 #guide button { padding: 3px 10px; font-size: 12px; }
 #guide .gmore { margin-top: 6px; color: var(--soft); font-size: 12.5px; max-width: 900px; }
-#guide ol { margin: 6px 0 0; padding-left: 20px; color: var(--muted); font-size: 12px; columns: 2; }
-#guide li.done { color: var(--teal); text-decoration: line-through; }
-#guide li.cur { color: var(--text); }
 
 /* scène : carte, panneau, rail */
 #stage { position: relative; flex: 1; display: flex; min-height: 0; }
@@ -69,7 +79,7 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
 .flyhead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .flyhead span { font-weight: 700; font-size: 15px; }
 .flyhead button { border: none; font-size: 20px; padding: 0 6px; color: var(--muted); }
-#tabs { width: 72px; flex-shrink: 0; background: var(--panel); border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; padding-top: 14px; gap: 10px; }
+#tabs { display: none; }
 #tabs button { width: 56px; padding: 8px 0 6px; display: flex; flex-direction: column; align-items: center; gap: 3px; border-radius: 10px; border-color: var(--line2); }
 #tabs button svg { width: 20px; height: 20px; }
 #tabs button span { font-size: 9.5px; font-weight: 600; }
@@ -164,7 +174,6 @@ details.card summary { cursor: pointer; color: var(--muted); font-size: 13px; }
   #hud { order: 3; flex-basis: 100%; justify-content: flex-start; gap: 12px; font-size: 12px; }
   .hbtns button { padding: 5px 9px; }
   #guide { padding: 6px 12px; }
-  #guide ol { columns: 1; }
   #guide .gline .sp { flex-basis: 100%; order: 2; }
   #stage { flex-direction: column; }
   #mapArea { padding: 48px 8px 8px; flex-direction: column; align-items: stretch; }

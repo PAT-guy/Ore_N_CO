@@ -216,3 +216,6 @@ Le guide n avance plus avec un bouton « J ai compris » : la première étape s
 
 ## V0.46
 Aide à la décision minière : la VAN prévue est présentée avec la VAN prudente comme fourchette, avec un avertissement sur le biais de sélection des blocs. Trois plans de départ chiffrés (souterrain sélectif, fosse mesurée, grande fosse) proposés avant les réglages détaillés. Case « Où forer ensuite » dans l'onglet Estimer : surligne en orange les blocs encore inférés qui seraient rentables au plan choisi, cibles pour les forages suivants.
+
+## V0.47
+Fil conducteur unique : les quatre anciens onglets (Explorer, Estimer, Exploiter, Monde) et le bandeau de guide séparé sont remplacés par un seul rail de cinq étapes (Observer, Sonder, Forer, Estimer, Décider), qui coche chaque étape selon la progression réelle et reste cliquable pour y revenir. L'accès à Monde passe par un bouton d'en-tête. « Nouvelle partie » n'est plus un bouton orange : seule l'action qui fait avancer l'étape du moment l'est.

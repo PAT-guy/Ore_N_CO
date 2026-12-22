@@ -1555,17 +1555,33 @@ function syncPills() {
 // ------------------------------------------------------------------ guide
 
 const GUIDE: { title: string; short: string; text: string }[] = [
-  { title: 'Lire la carte', short: 'Inspecte 3 affleurements sur la carte et touche une roche dans la légende pour la surligner.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. L'étape se valide d'elle-même après trois inspections et un appui sur la légende." },
-  { title: 'Acheter un levé', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
-  { title: 'Forer 5 trous', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
-  { title: 'Lire les blocs', short: 'Onglet Estimer : affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
-  { title: 'Concevoir la mine', short: 'Onglet Exploiter : méthode, marge minimale, capacité.', text: "Fosse : moins chère par tonne mais il faut retirer du stérile. Souterrain : minerai seul, meilleur en profondeur. Compare la VAN prévue à la VAN prudente : si la prudente est négative, le projet est fragile." },
-  { title: 'Décider', short: 'Lance l\'exploitation ou abandonne. Puis lis le débriefing.', text: "Le résultat réel diffère de la prévision (teneurs vraies, dilution, coûts). Ton score est ta part de la VAN réelle aux cours de référence. Parfois, abandonner est la bonne décision." },
+  { title: 'Observer', short: 'Inspecte 3 affleurements sur la carte et touche une roche dans la légende pour la surligner.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. L'étape se valide d'elle-même après trois inspections et un appui sur la légende." },
+  { title: 'Sonder', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
+  { title: 'Forer', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
+  { title: 'Estimer', short: 'Affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
+  { title: 'Décider', short: 'Choisis méthode, marge et capacité, puis lance l\'exploitation ou abandonne.', text: "Fosse : moins chère par tonne mais il faut retirer du stérile. Souterrain : minerai seul, meilleur en profondeur. Compare la VAN prévue à la VAN prudente : si la prudente est négative, le projet est fragile. Le résultat réel diffère de la prévision (teneurs vraies, dilution, coûts) : ton score est ta part de la VAN réelle aux cours de référence. Parfois, abandonner est la bonne décision." },
 ];
 
 function stepDone(i: number): boolean {
   if (skipped.has(i)) return true;
-  return [inspections >= 3 && legendTapped, surveyData.size > 0, holes.length >= 5, viewedBlocks, designing || closed, closed][i];
+  return [inspections >= 3 && legendTapped, surveyData.size > 0, holes.length >= 5, viewedBlocks, closed][i];
+}
+
+/** Étape du fil conducteur correspondant à l'onglet/outil affiché en ce moment. */
+function currentStepIndex(): number {
+  if (curTab === 'exploit') return 4;
+  if (curTab === 'estimate') return 3;
+  if (tool === 'drill') return 2;
+  if (tool === 'survey') return 1;
+  return 0;
+}
+
+/** Fait pointer la carte et les outils vers l'étape choisie dans le rail. */
+function goToStep(i: number) {
+  if (i === 4) setTab('exploit');
+  else if (i === 3) setTab('estimate');
+  else setTool(i === 0 ? (tool === 'trace' ? 'trace' : 'inspect') : i === 1 ? 'survey' : 'drill');
+  renderGuide();
 }
 
 function scenarioState() {
@@ -1579,7 +1595,23 @@ function scenarioState() {
   };
 }
 
-function renderScenario(box: HTMLElement) {
+/** Rail unique qui remplace les anciens onglets : une étape = un onglet/outil, coche seule selon la progression réelle. */
+function stepRailHtml(cur: number): string {
+  return `<div class="steprail">${GUIDE.map((s, i) => {
+    const done = stepDone(i);
+    const cls = `step${done ? ' done' : ''}${i === cur ? ' current' : ''}`;
+    const dot = done
+      ? '<svg class="check" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M3 8.5L6.5 12L13 4.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+      : String(i + 1);
+    return `<button type="button" class="${cls}" data-step="${i}" title="${s.title}"><span class="dot">${dot}</span><span class="name">${s.title}</span></button>`;
+  }).join('')}</div>`;
+}
+
+function wireStepRail(box: HTMLElement) {
+  box.querySelectorAll<HTMLButtonElement>('.step').forEach((b) => { b.onclick = () => goToStep(Number(b.dataset.step)); });
+}
+
+function renderScenarioInfo(): string {
   const sc = scenario!;
   const pr = sc.progress(scenarioState());
   const ok = pr.value >= 1 && (sc.endOnSuccess || closed);
@@ -1589,8 +1621,14 @@ function renderScenario(box: HTMLElement) {
   const list = sc.kind === 'mission' ? MISSIONS : ATELIERS;
   const i = list.indexOf(sc);
   const next = sc.kind === 'mission' && i < list.length - 1 ? list[i + 1] : null;
-  box.style.display = '';
-  box.innerHTML = `<div class="gline"><b>${sc.kind === 'mission' ? `Mission ${i + 1}/${list.length}` : 'Atelier'} · ${sc.title}</b><span class="sp">${sc.goal} <span class="prog"><i style="width:${Math.round(100 * pr.value)}%"></i></span> ${pr.label}${ok ? ' · <b class="okb">Réussi</b>' : ko ? ' · <b class="ko">Échoué : relis les consignes et recommence</b>' : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Consignes'}</button>${ok && next ? '<button id="g-next" class="primary">Mission suivante</button>' : ''}${ko ? '<button id="g-retry" class="primary">Recommencer</button>' : ''}<button id="g-home">Accueil</button></div>${guideOpen ? `<div class="gmore">${sc.intro}</div>` : ''}`;
+  return `<div class="gline"><b>${sc.kind === 'mission' ? `Mission ${i + 1}/${list.length}` : 'Atelier'} · ${sc.title}</b><span class="sp">${sc.goal} <span class="prog"><i style="width:${Math.round(100 * pr.value)}%"></i></span> ${pr.label}${ok ? ' · <b class="okb">Réussi</b>' : ko ? ' · <b class="ko">Échoué : relis les consignes et recommence</b>' : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Consignes'}</button>${ok && next ? '<button id="g-next" class="primary">Mission suivante</button>' : ''}${ko ? '<button id="g-retry" class="primary">Recommencer</button>' : ''}<button id="g-home">Accueil</button></div>${guideOpen ? `<div class="gmore">${sc.intro}</div>` : ''}`;
+}
+
+function wireScenarioInfo() {
+  const sc = scenario!;
+  const list = sc.kind === 'mission' ? MISSIONS : ATELIERS;
+  const i = list.indexOf(sc);
+  const next = sc.kind === 'mission' && i < list.length - 1 ? list[i + 1] : null;
   $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
   $('g-home').onclick = () => showHome();
   const nx = document.getElementById('g-next');
@@ -1601,18 +1639,33 @@ function renderScenario(box: HTMLElement) {
 
 function renderGuide() {
   const box = $('guide');
-  if (scenario) { renderScenario(box); return; }
-  if (guideHidden) { box.style.display = 'none'; return; }
+  const cur = currentStepIndex();
+  const rail = stepRailHtml(cur);
   box.style.display = '';
-  const cur = GUIDE.findIndex((_, i) => !stepDone(i));
-  if (cur < 0) {
-    box.innerHTML = '<div class="gline"><b>Guide terminé.</b><span class="sp">Lance une nouvelle partie pour rejouer.</span><button id="g-hide">×</button></div>';
+  if (scenario) {
+    box.innerHTML = rail + renderScenarioInfo();
+    wireStepRail(box);
+    wireScenarioInfo();
+    return;
+  }
+  if (guideHidden) {
+    box.innerHTML = rail;
+    wireStepRail(box);
+    return;
+  }
+  const allDone = GUIDE.every((_, i) => stepDone(i));
+  let info: string;
+  if (allDone) {
+    info = '<div class="gline"><b>Guide terminé.</b><span class="sp">Lance une nouvelle partie pour rejouer.</span><button id="g-hide">×</button></div>';
   } else {
     const g = GUIDE[cur];
-    box.innerHTML = `<div class="gline"><b>${cur + 1}/6 · ${g.title}</b><span class="sp">${g.short}${cur === 0 ? ` <b>(${Math.min(inspections, 3)}/3 inspections, légende ${legendTapped ? 'touchée' : 'à toucher'})</b>` : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Détails'}</button><button id="g-skip">Passer</button><button id="g-hide" title="Masquer le guide">×</button></div>${guideOpen ? `<div class="gmore">${g.text}<ol>${GUIDE.map((s, i) => `<li class="${stepDone(i) ? 'done' : i === cur ? 'cur' : ''}">${s.title}</li>`).join('')}</ol></div>` : ''}`;
-    $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
-    $('g-skip').onclick = () => { skipped.add(cur); renderGuide(); };
+    info = `<div class="gline"><b>${cur + 1}/5 · ${g.title}</b><span class="sp">${g.short}${cur === 0 ? ` <b>(${Math.min(inspections, 3)}/3 inspections, légende ${legendTapped ? 'touchée' : 'à toucher'})</b>` : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Détails'}</button>${stepDone(cur) ? '' : '<button id="g-skip">Passer</button>'}<button id="g-hide" title="Masquer le guide">×</button></div>${guideOpen ? `<div class="gmore">${g.text}</div>` : ''}`;
   }
+  box.innerHTML = rail + info;
+  wireStepRail(box);
+  $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
+  const skip = document.getElementById('g-skip');
+  if (skip) skip.onclick = () => { skipped.add(cur); renderGuide(); };
   $('g-hide').onclick = () => setGuide(true);
 }
 
@@ -2398,6 +2451,7 @@ $('schemaBtn').onclick = () => openSchema(world ? world.province.id : 'vie');
 $('formClose').onclick = () => { formation?.stop(); $('formModal').style.display = 'none'; };
 $('glossClose').onclick = () => { $<HTMLDialogElement>('gloss').close(); };
 $('helpBtn').onclick = () => setGuide(!guideHidden);
+$('worldBtn').onclick = () => { setTab('world'); renderGuide(); };
 $<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };
 $<HTMLSelectElement>('view').onchange = (e) => { mode = (e.target as HTMLSelectElement).value as ViewMode; refresh(); };
 $<HTMLSelectElement>('survey').onchange = (e) => {
