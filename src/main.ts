@@ -939,7 +939,8 @@ function updateResources() {
 }
 
 const SURVEY_TERM: Record<string, string> = { mag: 'Magnétisme', grav: 'Gravimétrie', ip0: 'Polarisation provoquée', ip1: 'Polarisation provoquée', ip2: 'Polarisation provoquée', gc0: 'Géochimie des sols', gc1: 'Géochimie des sols', gc2: 'Géochimie des sols' };
-const termFor = (kind: string) => kind === 'gc2' && world.province.radioactive ? 'Radiométrie' : SURVEY_TERM[kind];
+const termFor = (kind: string) => kind === 'gc2' && world.province.radioactive ? 'Radiométrie'
+  : kind.startsWith('gc') && world.province.nugget ? 'Minéraux indicateurs' : SURVEY_TERM[kind];
 
 function updateSurveyUi() {
   const def = SURVEYS.find((d) => d.kind === survey);
@@ -1652,7 +1653,7 @@ function syncPills() {
 
 const GUIDE: { title: string; short: string; text: string }[] = [
   { title: 'Observer', short: 'Inspecte 3 affleurements sur la carte et touche une roche dans la légende pour la surligner.', text: "Chaque couleur est une roche : touche son nom dans la légende pour la surligner. Les hachures marquent une altération. Cherche les bandes qui se répètent (plis), les contacts décalés (failles), le disque d'une intrusion et les alignements en relief (dykes durs). La végétation et les alluvions masquent l'affleurement : seules les pentes raides et les roches dures percent. Les cours d'eau suivent la pente et transportent l'or vers l'aval. L'outil Inspecter ne coûte rien. L'étape se valide d'elle-même après trois inspections et un appui sur la légende." },
-  { title: 'Sonder', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
+  { title: 'Sonder', short: 'Outil « Lever », choisis un levé, trace la zone, valide.', text: "Le magnétisme repère le fer et les intrusions, la gravimétrie les roches denses, la polarisation provoquée les sulfures (le graphite donne un faux positif), la géochimie les minéralisations proches de la surface. Une anomalie n'est pas un minerai : croise au moins deux levés avec la géologie avant de forer. Chaque dollar dépensé réduit ta part de la future mine : vise une zone, pas toute la carte." },
   { title: 'Forer', short: 'Outil « Forer » : place le trou, lis l\'étude, prédis, valide. La carotte te corrige.', text: "Resserre les forages autour de la cible, à 60 m environ : une ressource n'est « indiquée » qu'avec au moins 2 forages proches. Avant chaque forage, lis l'étude géologique (affleurement, forages voisins, levés) et prédis la roche à une profondeur et la minéralisation : la moitié de ta note vient de la justesse de ces prédictions. Pour une faille à fort pendage, incline le trou à contre-pendage." },
   { title: 'Estimer', short: 'Affiche le modèle de blocs et change d\'altitude.', text: "Vert = rentable, rouge = perdant, pâle = inféré (trop peu de forages). L'onglet donne tonnages, teneurs, anisotropie et variogrammes ajustés sur tes forages." },
   { title: 'Décider', short: 'Choisis méthode, marge et capacité, puis lance l\'exploitation ou abandonne.', text: "Fosse : moins chère par tonne mais il faut retirer du stérile. Souterrain : minerai seul, meilleur en profondeur. Compare la VAN prévue à la VAN prudente : si la prudente est négative, le projet est fragile. Le résultat réel diffère de la prévision (teneurs vraies, dilution, coûts) : ton score est ta part de la VAN réelle aux cours de référence. Parfois, abandonner est la bonne décision." },

@@ -228,3 +228,6 @@ Effectif de la carrière (src/quarry-workers.ts) : dix métiers embauchables (co
 
 ## V0.50
 Facteur de concentration : chaque intervalle de forage au-dessus du seuil affiche, en plus de la teneur mesurée, son facteur de concentration par rapport à l'abondance moyenne de l'élément dans la croûte continentale (absent pour les gemmes et les granulats, où la notion ne s'applique pas). Nouvelle entrée de glossaire expliquant la notion, avec le contraste fer (facteur ~10) contre or (facteur ~250) pour donner une intuition.
+
+## V0.51
+Descriptions des levés alignées sur le cours et sur ce que le moteur simule : grandeur mesurée, cibles, piège d'interprétation. Correction : dans la province des gemmes, le levé « Minéraux indicateurs » affichait la définition de la géochimie des métaux. Glossaire : ajout d'Anomalie, et d'Électromagnétisme, Résistivité électrique et Sismique, signalés comme non proposés dans le jeu. Abondance crustale des platinoïdes relevée de 0,0005 à 0,001 g/t (platine et palladium cumulés).

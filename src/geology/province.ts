@@ -223,7 +223,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     id: 'layered', label: 'Intrusion litée (orthomagmatique)', summary: 'Complexe mafique-ultramafique à litage magmatique incliné : récif à platinoïdes, chromitite et sulfures de Ni-Cu à la base.',
     commodities: [
       C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140], 0.0047),
-      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245], 0.0005),
+      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245], 0.001),
       C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40], 0.0027),
       C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200], 0.019),
     ],
