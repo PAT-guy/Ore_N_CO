@@ -249,3 +249,6 @@ Choix du traitement (src/processing.ts) dans les provinces à sulfures (arc et m
 
 ## V0.57
 Nouvelle province « Latérites à nickel » (contexte néo-calédonien), choisie explicitement ou par code de classe (lettre T). Une nappe de péridotite est altérée sous climat tropical : l'épaisseur du profil dépend de la pente, du réseau hydrographique et des failles. Quatre traitements : export du brut, fusion en ferronickel, lixiviation acide sous pression, ou les deux usines. Le fer ne se vend pas, il sert à trier limonite et saprolite. Pas de mine souterraine (terrain tendre). L'estimation se fait à plat, en profondeur sous le sol. Forage en maille de 25 trous courts, propre à cette province. Atelier « Trier une latérite », schéma de formation, glossaire. Les mondes des autres provinces ne changent pas.
+
+## V0.58
+Note des ateliers dont les forages sont fournis (« Choisir un plan de mine », « Trier une latérite ») : 20 points pour la décision seule, au lieu de 10 points de prédiction impossibles à gagner. « Juger un modèle de blocs », qui se termine par un abandon demandé, n'est plus noté. Texte de la mission « Trouver le pluton » corrigé : l'intrusion affleure en partie.

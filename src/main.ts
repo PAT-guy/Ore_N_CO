@@ -959,7 +959,9 @@ function finalScore(): { share: number; score: number; eff: number; note: number
   const eff = potentialNpv > 0 ? score / potentialNpv : abandoned ? 1 : score > 0 ? 1 : -1;
   const acc = predictionStats(holes, preds).accuracy ?? 0;
   // note sur 20 : moitié décision économique, moitié justesse du raisonnement géologique
-  const note = 10 * Math.max(0, Math.min(1, eff)) + 10 * acc;
+  // atelier où les forages sont fournis : seule la décision compte
+  const value = Math.max(0, Math.min(1, eff));
+  const note = scenario?.grading === 'decision' ? 20 * value : 10 * value + 10 * acc;
   return { share: sh, score, eff, note, acc };
 }
 
@@ -973,11 +975,12 @@ function outcomeHtml(r: Outcome): string {
   if (sold) return '<div class="hint"><b>Concession vendue</b><br>Le produit de la vente a été versé à la trésorerie de la carrière.</div>';
   if (abandoned) {
     const wise = potentialNpv <= 0;
+    if (scenario?.grading === 'none') return '<div class="hint"><b>Exercice terminé</b><br>Il n’est pas noté : compare ton estimation à la réalité dans le débriefing.</div>';
     return `<div class="hint"><b>Projet abandonné</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (justesse des prédictions ${pct(finalScore().acc)})<br>Score : 0 M$ (${money(spent)} d'exploration financés par les actionnaires).<br>${wise ? 'Aucune mine rentable n\'existait dans ce monde dans ces conditions : abandonner était le bon choix.' : `Une mine rentable existait (potentiel ${fmtM(potentialNpv)}). Tu es passé à côté.`}</div>`;
   }
   const f = forecast(currentEstimate(), plan);
   const k = r.risk;
-  return `<div class="hint"><b>Exploitation terminée</b><br>${methodName(plan)}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>${permitLine(r)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}${(r.misfit ?? 0) > .05 ? `<br>Méthode souterraine inadaptée au pendage réel à ${pct(r.misfit!)} : minerai perdu, dilution et surcoût` : ''}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (10 points pour la décision, 10 pour le raisonnement)</div>`;
+  return `<div class="hint"><b>Exploitation terminée</b><br>${methodName(plan)}, ${fmtT(r.oreT)} traités en ${r.years} an${r.years > 1 ? 's' : ''}, ${T('Découverture', 'découverture')} ${r.strip.toFixed(1)}<br>${permitLine(r)}<br>Aléas : ${T('Dilution minière', 'dilution')} ${pct(k.dilution)}, ${T('Récupération', 'récupération')} ${pct(k.recovery)}, coûts d'exploitation x${k.opexMult.toFixed(2)}, capex x${k.capexMult.toFixed(2)}${(r.misfit ?? 0) > .05 ? `<br>Méthode souterraine inadaptée au pendage réel à ${pct(r.misfit!)} : minerai perdu, dilution et surcoût` : ''}<br>VAN prévue ${fmtM(f.npv)}, VAN réelle aux cours de référence <b style="color:${col(scoreNpv)}">${fmtM(scoreNpv)}</b><br>VAN aux cours réels du marché : ${fmtM(r.npv)} (hors score : tu ne contrôles pas les cours)<br>Exploration ${money(spent)}, ${T('Dilution du capital', 'ta part')} ${pct(sh)}<br>Score : <b style="color:${col(score)}">${fmtM(score)}</b> (${pct(sh)} de ${fmtM(scoreNpv)})<br>Potentiel du monde (connaissance parfaite, sans dilution) : ${fmtM(potentialNpv)}<br>Efficacité : <b>${potentialNpv > 0 ? Math.max(-100, 100 * eff).toFixed(0) + ' %' : 'n/a'}</b>, ${rating(eff)}<br>Justesse de tes prédictions : <b>${pct(finalScore().acc)}</b><br>Note : <b>${finalScore().note.toFixed(1)} / 20</b> (${scenario?.grading === 'decision' ? 'la décision seule, les forages étant fournis' : '10 points pour la décision, 10 pour le raisonnement'})</div>`;
 }
 
 /** Temps de jeu : chaque forage ou levé acheté dure un mois. */
@@ -2503,7 +2506,7 @@ function finish(o: Outcome, decision: Decision = 'mine', saleNpv = 0) {
   potentialPlan = pot.plan;
   scoreNpv = abandoned ? 0 : scoreRealize(currentEstimate(), tru, plan, world.seed, DIFFS[diffIdx].k).npv;
   const fs = finalScore();
-  if (!sold) saveScore(fs.score, fs.eff, fs.note);
+  if (!sold && scenario?.grading !== 'none') saveScore(fs.score, fs.eff, fs.note);
   refresh();
   fillSelects();
   if (abandoned) { showDebrief(); return; }
@@ -2526,7 +2529,7 @@ function showDebrief() {
   const dIn = {
     world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned, sold,
     outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k, start: marketNow(),
-    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: sold ? undefined : finalScore().note,
+    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: sold || scenario?.grading === 'none' ? undefined : finalScore().note, grading: scenario?.grading,
     traces, measures,
   };
   lastLocs = depositLocations(analyse(dIn));

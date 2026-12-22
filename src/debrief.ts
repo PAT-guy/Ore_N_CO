@@ -34,6 +34,7 @@ export interface DebriefInput {
   /** justesse des prédictions avant forage et note sur 20 */
   preds?: PredictionStats;
   note?: number;
+  grading?: 'decision' | 'none';
   traces?: Trace[];
   measures?: Measure[];
 }
@@ -406,8 +407,10 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
     const score = inp.score ?? 0;
     const share = inp.share ?? 1;
     const parts: string[] = [];
-    if (inp.note !== undefined) parts.push(`<p class="hint">Note : 10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>`);
-    if (inp.preds) parts.push(predHtml(inp.preds));
+    if (inp.note !== undefined) parts.push(inp.grading === 'decision'
+      ? '<p class="hint">Note : 20 points pour la décision économique (efficacité par rapport au potentiel du monde). Les forages étaient fournis, il n’y avait rien à prédire.</p>'
+      : '<p class="hint">Note : 10 points pour la décision économique (efficacité par rapport au potentiel du monde), 10 pour la justesse de tes prédictions avant forage.</p>');
+    if (inp.preds && (!inp.grading || inp.preds.n)) parts.push(predHtml(inp.preds));
     if (inp.sold) parts.push('<p>Concession vendue à partir de la VAN prudente du plan étudié.</p>');
     else if (!inp.played) parts.push(`<p>Projet abandonné après ${(inp.spent / 1e6).toFixed(2)} M$ d'exploration. ${inp.potentialNpv > 0 ? `Une mine rentable existait : le meilleur plan avec connaissance parfaite valait ${mm(inp.potentialNpv)}.` : 'Aucune mine rentable n\'existait : abandonner était la bonne décision.'}</p>`);
     if (a.waterfall) {

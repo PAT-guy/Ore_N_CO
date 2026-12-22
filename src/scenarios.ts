@@ -39,6 +39,8 @@ export interface Scenario {
   freeSurveys?: SurveyKind[];
   /** forages déjà en place au départ : grille (pas en cellules) et zone */
   preHoles?: { x0: number; y0: number; x1: number; y1: number; step: number; len: number };
+  /** Barème : « decision » quand les forages sont fournis (rien à prédire), « none » quand l'exercice ne se note pas. */
+  grading?: 'decision' | 'none';
   /** Chantier école déjà implanté pour les premières commandes. */
   deliveryTutorial?: boolean;
   /** Dernier forage que le joueur prépare et valide lui-même dans le tutoriel. */
@@ -69,7 +71,7 @@ export const MISSIONS: Scenario[] = [
   },
   {
     id: 'm2', kind: 'mission', title: 'Trouver le pluton', skill: 'Utiliser un levé avant de forer',
-    intro: "Un pluton est caché sous la plaine. Les intrusions sont souvent magnétiques. Achète un levé magnétique sur une zone, repère l'anomalie, puis fore dedans.",
+    intro: "Un pluton affleure par endroits, mais les alluvions de la plaine en masquent une partie. Les intrusions sont souvent magnétiques. Achète un levé magnétique sur une zone, repère jusqu'où va l'anomalie, puis fore dedans.",
     seed: 7, province: 'arc', ctx: 'plaine', diff: 1,
     goal: 'Acheter au moins un levé, puis recouper une intrusion (granite, porphyre ou skarn).',
     progress: (s) => {
@@ -185,7 +187,7 @@ export const ATELIERS: Scenario[] = [
   {
     id: 'a3', kind: 'atelier', title: 'Juger un modèle de blocs', skill: 'Krigeage, maille et lissage',
     intro: "Une maille de forages est déjà en place. Ouvre l'onglet Estimer, regarde le modèle en plan et en coupe, ajoute quelques forages là où il te semble mal contraint, puis termine (abandonne) pour comparer ton modèle à la réalité dans le débriefing.",
-    seed: 1, province: 'arc', diff: 0, freeDrill: true, preHoles: { x0: 46, y0: 52, x1: 74, y1: 80, step: 7, len: 72 },
+    seed: 1, province: 'arc', diff: 0, freeDrill: true, grading: 'none', preHoles: { x0: 46, y0: 52, x1: 74, y1: 80, step: 7, len: 72 },
     goal: 'Terminer et lire « Prévision contre réalité » dans le débriefing.',
     progress: (s) => ({ value: s.closed ? 1 : 0, label: s.closed ? 'Débriefing ouvert' : 'Termine quand tu es prêt (onglet Exploiter, Abandonner)' }),
     endOnSuccess: false,
@@ -193,7 +195,7 @@ export const ATELIERS: Scenario[] = [
   {
     id: 'a4', kind: 'atelier', title: 'Choisir un plan de mine', skill: 'Économie minière',
     intro: "Le gisement est déjà bien foré. Compare la fosse, les quatre méthodes souterraines et les procédés de traitement, joue sur la marge minimale et la capacité, regarde la VAN prudente, puis lance. Seule ta décision compte ici.",
-    seed: 1, province: 'mixte', diff: 1, freeDrill: true, preHoles: { x0: 48, y0: 55, x1: 72, y1: 79, step: 6, len: 72 },
+    seed: 1, province: 'mixte', diff: 1, freeDrill: true, grading: 'decision', preHoles: { x0: 48, y0: 55, x1: 72, y1: 79, step: 6, len: 72 },
     goal: 'Lancer une mine avec une VAN réelle positive.',
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : concevoir, puis lancer' }),
     endOnSuccess: false,
@@ -255,7 +257,7 @@ export const ATELIERS: Scenario[] = [
   {
     id: 'a13', kind: 'atelier', title: 'Trier une latérite', skill: 'Choisir un procédé selon le minerai',
     intro: "Ce plateau de péridotite altérée est déjà foré par une maille de trous courts. Ouvre une carotte et repère la limonite (plus de 30 % de fer) puis la saprolite. Compare ensuite l'export du brut, les deux usines possibles et leur association. Méfie-toi du plan qui promet le plus.",
-    seed: 2, province: 'laterite', diff: 1, freeDrill: true, preHoles: { x0: 2, y0: 2, x1: 92, y1: 92, step: 10, len: 10 },
+    seed: 2, province: 'laterite', diff: 1, freeDrill: true, grading: 'decision', preHoles: { x0: 2, y0: 2, x1: 92, y1: 92, step: 10, len: 10 },
     goal: 'Lancer une mine de nickel avec une VAN réelle positive.',
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : comparer les procédés, puis lancer' }),
     endOnSuccess: false,
