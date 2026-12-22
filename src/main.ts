@@ -13,7 +13,7 @@ import { rockSwatch, rockTile } from './litho';
 import { applyLevel, getLevel, LEVEL_INFO, setLevel, type Level } from './level';
 import './style.css';
 import type { ContextId } from './geology/environment';
-import { strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
+import { northing, strikeOf, generateWorld, randomSeed, idx, CELL_M, NX, NY, NZ, type World } from './geology/engine';
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { RIVER_COLOR, VEG_COLOR, surfaceCanvas } from './map-style';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
@@ -209,7 +209,7 @@ function updateSlider() {
   sl.max = String(max);
   pos = Math.min(pos, max);
   sl.value = String(pos);
-  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : `${mode === 'blocksSec' || mode === 'interpSec' ? ' ligne de coupe' : ''} ${mode === 'secEW' || mode === 'blocksSec' || mode === 'interpSec' ? 'N' : 'E'} ${pos * CELL_M} m`;
+  $('posLabel').textContent = vertical ? ` altitude ${pos * CELL_M} m` : `${mode === 'blocksSec' || mode === 'interpSec' ? ' ligne de coupe' : ''} ${mode === 'secEW' || mode === 'blocksSec' || mode === 'interpSec' ? `N ${northing(pos)}` : `E ${pos * CELL_M}`} m`;
 }
 
 // ------------------------------------------------------------------ outils et onglets
@@ -1006,7 +1006,7 @@ function updateResources() {
   $<HTMLInputElement>('showTargets').disabled = !model;
   $('showBlocks').classList.toggle('on', mode === 'blocks');
   const ref = $<HTMLSelectElement>('referenceHole');
-  ref.replaceChildren(new Option('Aucun', '-1'), ...holes.map((h) => new Option(`F${h.id} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`, String(h.id))));
+  ref.replaceChildren(new Option('Aucun', '-1'), ...holes.map((h) => new Option(`F${h.id} · E ${h.x * CELL_M} m, N ${northing(h.y)} m`, String(h.id))));
   ref.value = String(selected);
   $('uncertaintyHelp').hidden = !showUncertainty;
   $('targetsHelp').hidden = !showTargets;
@@ -1481,7 +1481,7 @@ function showPendingDrill(c: Cell) {
   for (let d = 50; d <= maxD; d += 50) depths.push(d);
   if (!depths.length) depths.push(0);
   el.innerHTML = `<div class="pophead"><h2 style="margin:0">Préparer F${holes.length + 1}</h2><button id="pdNo2" title="Annuler (Échap)">×</button></div>
-    <div class="hint">E ${c.x * CELL_M} m, N ${c.y * CELL_M} m · ${p.cells * CELL_M} m le long du trou · ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>${drillPrice} · ${T('Dilution du capital', 'ta part')} ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}</div>
+    <div class="hint">E ${c.x * CELL_M} m, N ${northing(c.y)} m · ${p.cells * CELL_M} m le long du trou · ${pl === 90 ? 'vertical' : `${T('Plongée', 'plongée')} ${pl}° vers ${T('Azimut', 'N' + az + '°')}`}<br>${drillPrice} · ${T('Dilution du capital', 'ta part')} ${pct(share())} → ≈ ${pct(share(p.estCost * 1.15))}${afford ? '' : '<br><b>Budget insuffisant : le trou s\'arrêtera avant la fin.</b>'}</div>
     <p class="hint">${budgetLine}</p>
     <div class="study"><b>Étude géologique</b> (ce que tu sais déjà)<br>${studyHtml(world, holes, surveyData, c.x, c.y, p.pz[k])}</div>
     <label class="row"><input type="checkbox" id="prOn" ${predForm.on ? 'checked' : ''}/> Je fais une prédiction (notée)</label>
@@ -1525,7 +1525,7 @@ function openCore(h: Hole, animate: boolean) {
   selectFieldPoint(h);
   $('fieldAdvice').replaceChildren();
   $('coreTitle').innerHTML = `Journal, F${h.id}`;
-  $('coreSub').textContent = `${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`} · E ${h.x * CELL_M} m, N ${h.y * CELL_M} m`;
+  $('coreSub').textContent = `${h.cells * CELL_M} m · ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`} · E ${h.x * CELL_M} m, N ${northing(h.y)} m`;
   $('core').style.display = '';
   setTab('explore');
   $('coreText').replaceChildren();
@@ -1615,7 +1615,7 @@ function updateFieldAdvice(h: Hole) {
 function selectFieldPoint(c: Cell) {
   fieldCursor = { x: c.x, y: c.y };
   const entry = notes.find((item) => item.x === c.x && item.y === c.y);
-  $('fieldPosition').textContent = `Cible · E ${c.x * CELL_M} m, N ${c.y * CELL_M} m`;
+  $('fieldPosition').textContent = `Cible · E ${c.x * CELL_M} m, N ${northing(c.y)} m`;
   $<HTMLInputElement>('fieldTitle').value = entry?.title ?? '';
   $<HTMLTextAreaElement>('fieldNote').value = entry?.note ?? '';
   $<HTMLButtonElement>('fieldSave').disabled = closed;
@@ -1628,7 +1628,7 @@ function renderFieldNotes() {
   for (const entry of notes) {
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = `${entry.title} · E ${entry.x * CELL_M} m, N ${entry.y * CELL_M} m`;
+    button.textContent = `${entry.title} · E ${entry.x * CELL_M} m, N ${northing(entry.y)} m`;
     button.onclick = () => { selectFieldPoint(entry); mode = 'surface'; refresh(); mapCv.focus({ preventScroll: true }); drawOverlays(); };
     box.append(button);
   }
@@ -1718,7 +1718,7 @@ function holeList() {
     el.className = h.id === selected ? 'sel' : '';
     const pv = preds.get(h.id); const vv = pv ? evaluate(h, pv) : null;
     const tag = vv ? ` <span class="${vv.mineralOk && vv.rockOk !== false ? 'ok' : 'ko'}">${[vv.rockOk, vv.mineralOk].filter((x) => x !== null).filter(Boolean).length}/${[vv.rockOk, vv.mineralOk].filter((x) => x !== null).length}</span>` : ' <span class="hint">aveugle</span>';
-    el.innerHTML = `<b>F${h.id}</b>${tag} (${h.x * CELL_M}, ${h.y * CELL_M}) ${h.cells * CELL_M} m, ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`}<br>${interceptsHtml(h)}`;
+    el.innerHTML = `<b>F${h.id}</b>${tag} (${h.x * CELL_M}, ${northing(h.y)}) ${h.cells * CELL_M} m, ${h.plunge >= 89 ? 'vertical' : `plongée ${h.plunge}° vers N${h.az}°`}<br>${interceptsHtml(h)}`;
     el.onclick = () => { openCore(h, false); drawOverlays(); };
     box.appendChild(el);
   });
@@ -2179,7 +2179,7 @@ function inspectAt(c: Cell) {
   const near = holes.find((h) => Math.hypot(h.x - c.x, h.y - c.y) <= 2);
   if (near) { openCore(near, false); drawOverlays(); return; }
   const z = world.topZ[c.y * NX + c.x];
-  $('coords').innerHTML = `E ${c.x * CELL_M} m, N ${c.y * CELL_M} m, altitude ${z * CELL_M} m, couvert végétal ${Math.round((100 * world.veg[c.y * NX + c.x]) / 255)} %${world.river[c.y * NX + c.x] ? ', cours d\'eau' : ''}. L'inspection est gratuite.`;
+  $('coords').innerHTML = `E ${c.x * CELL_M} m, N ${northing(c.y)} m, altitude ${z * CELL_M} m, couvert végétal ${Math.round((100 * world.veg[c.y * NX + c.x]) / 255)} %${world.river[c.y * NX + c.x] ? ', cours d\'eau' : ''}. L'inspection est gratuite.`;
 }
 
 mapCv.addEventListener('pointerdown', (e) => {
@@ -2193,7 +2193,7 @@ mapCv.addEventListener('pointermove', (e) => {
   if (mode === 'interpSec') { $('coords').textContent = `E ${hover.x * CELL_M} m, altitude ${(NZ - 1 - hover.y) * CELL_M} m`; return; }
   if (e.pointerType === 'mouse') {
     const z = world.topZ[hover.y * NX + hover.x];
-    $('coords').textContent = `E ${hover.x * CELL_M} m, N ${hover.y * CELL_M} m, altitude ${z * CELL_M} m`;
+    $('coords').textContent = `E ${hover.x * CELL_M} m, N ${northing(hover.y)} m, altitude ${z * CELL_M} m`;
   }
   if (tool === 'drill' || (tool === 'survey' && down)) drawOverlays();
 });
@@ -2250,7 +2250,7 @@ mapCv.addEventListener('keydown', (e) => {
   if (!move) { useMapTool(point); return; }
   const step = e.shiftKey ? 10 : 1;
   fieldCursor = { x: Math.max(0, Math.min(NX - 1, point.x + move[0] * step)), y: Math.max(0, Math.min(NY - 1, point.y + move[1] * step)) };
-  $('coords').textContent = `Curseur E ${fieldCursor.x * CELL_M} m, N ${fieldCursor.y * CELL_M} m · Entrée pour utiliser l’outil.`;
+  $('coords').textContent = `Curseur E ${fieldCursor.x * CELL_M} m, N ${northing(fieldCursor.y)} m · Entrée pour utiliser l’outil.`;
   drawOverlays();
 });
 
@@ -2368,7 +2368,7 @@ function updateVolume() {
       opacity: volumeNumber('volumeOpacity') / 100, ceiling: k, cut, color, selectedHole: selected, traces: displayedTraces,
     });
     $('volumeAltitude').textContent = `${k * BZ * CELL_M} m`;
-    $('volumeCutValue').textContent = cut === NBY ? 'Bloc entier' : `N ${(cut * BY - 1) * CELL_M} m`;
+    $('volumeCutValue').textContent = cut === NBY ? 'Bloc entier' : `N ${northing(cut * BY - 1)} m`;
     $('volumeZoomValue').textContent = pct(zoom);
     $('volumeExagValue').textContent = `×${exaggeration.toLocaleString('fr-FR')}`;
     const bands = (stops: string[]) => `<span class="volume-band" aria-hidden="true" style="background:linear-gradient(90deg,${stops.join(',')})"></span>`;

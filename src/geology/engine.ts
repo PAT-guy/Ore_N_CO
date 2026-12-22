@@ -60,6 +60,8 @@ export interface World {
   bedding: (x: number, y: number, z: number) => { strike: number; dip: number; dipDir: number } | null;
 }
 
+/** Coordonnée N affichée, en mètres : croît vers le nord, alors que la ligne y du modèle croît vers le sud. */
+export const northing = (y: number) => Math.round((NY - 1 - y) * CELL_M);
 export const idx = (x: number, y: number, z: number) => (z * NY + y) * NX + x;
 
 /** Légère sinuosité d'une faille le long de sa strike (jogs), pour éviter une trace parfaitement rectiligne : à combiner avec la distance signée au plan. */

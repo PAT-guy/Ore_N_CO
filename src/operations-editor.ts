@@ -1,4 +1,5 @@
 import { equipmentPrice, MOVE_RATE, networkCost, quarryShipping, recordOperatingTicket, RESTORE_COST, SERVICE_COST, SERVICE_INTERVAL, TRUCK_MAX, TRUCK_SHIFT_COST, WASTE_REUSE, type OperatingControls } from './quarry-operations';
+import { CELL_M, northing } from './geology/engine';
 import { getLevel } from './level';
 import { GRANULATE_CONTRACTS, contractComplete, isContractId } from './granulate-contracts';
 import { simulateQuarryCircuit, SPOIL_EXPORT_RATE } from './quarry-circuit';
@@ -290,7 +291,7 @@ export function mountSiteEditor(
       const overflow = Math.max(0, option.waste - freeSpoil);
       const cost = option.waste * mineRate + (quarry.outsourceSpoil ? overflow * SPOIL_EXPORT_RATE : 0);
       const opened = (quarry.removed[option.target] ?? 0) > 0 ? 'Front déjà ouvert · ' : '';
-      row.textContent = `${opened}E ${option.x} m · N ${option.z} m · ${formatT(option.ore)} de brut · ${formatT(option.waste)} à décaper · ${eur(cost)} estimés · Premier brut au poste ${1 + Math.floor(option.waste / ROCK_PER_SHIFT)} au plus tôt`
+      row.textContent = `${opened}E ${option.x} m · N ${northing(option.z / CELL_M)} m · ${formatT(option.ore)} de brut · ${formatT(option.waste)} à décaper · ${eur(cost)} estimés · Premier brut au poste ${1 + Math.floor(option.waste / ROCK_PER_SHIFT)} au plus tôt`
         + (!quarry.outsourceSpoil && overflow > 0 ? ` · Capacité de dépôt manquante ${formatT(overflow)}` : '');
       const show = document.createElement('button');
       show.type = 'button';
@@ -712,7 +713,7 @@ export function mountSiteEditor(
       const observation = view.exposedSample(point.x, point.z);
       if (!observation || !quarryPlan) return message('Choisis un front déjà décapé dans la vue Avancement.');
       const estimate = quarryPlan.model.grade[0][observation.block];
-      message(`Front E ${observation.x} m, N ${observation.z} m · ${observation.rock}. Indice de qualité granulats simulé ${Math.round(observation.value * 100)} % · estimation du bloc ${Math.round(estimate * 100)} %.`);
+      message(`Front E ${observation.x} m, N ${northing(observation.z / CELL_M)} m · ${observation.rock}. Indice de qualité granulats simulé ${Math.round(observation.value * 100)} % · estimation du bloc ${Math.round(estimate * 100)} %.`);
       return;
     }
     if (draft) {

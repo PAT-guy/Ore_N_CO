@@ -252,3 +252,6 @@ Nouvelle province « Latérites à nickel » (contexte néo-calédonien), choisi
 
 ## V0.58
 Note des ateliers dont les forages sont fournis (« Choisir un plan de mine », « Trier une latérite ») : 20 points pour la décision seule, au lieu de 10 points de prédiction impossibles à gagner. « Juger un modèle de blocs », qui se termine par un abandon demandé, n'est plus noté. Texte de la mission « Trouver le pluton » corrigé : l'intrusion affleure en partie.
+
+## V0.59
+La coordonnée N affichée croît désormais vers le nord (fonction northing, src/geology/engine.ts), en accord avec la flèche du nord. Le modèle interne garde sa ligne y croissante vers le sud ; les sauvegardes ne changent pas.

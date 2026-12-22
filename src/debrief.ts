@@ -1,5 +1,5 @@
 import { COMMODITIES, ROCK_INFO, Rock } from './geology/rocks';
-import { CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
+import { northing, CELL_M, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, bidx, NBX, NBY, NBZ, type BlockModel } from './blocks';
 import type { Hole } from './drill';
 import { isProcessFor, PROCESSES } from './processing';
@@ -270,7 +270,7 @@ function drawHoles(g: CanvasRenderingContext2D, holes: Hole[]) {
 export function depositLocations(a: Analysis): Record<string, string> {
   const out: Record<string, string> = {};
   for (const t of a.types) {
-    const x = Math.round((t.sx / t.tonnes) * CELL_M / 10) * 10, y = Math.round((t.sy / t.tonnes) * CELL_M / 10) * 10, d = Math.round(t.sd / t.tonnes / 10) * 10;
+    const x = Math.round((t.sx / t.tonnes) * CELL_M / 10) * 10, y = Math.round(northing(t.sy / t.tonnes) / 10) * 10, d = Math.round(t.sd / t.tonnes / 10) * 10;
     out[String(t.key)] = `${mt(t.tonnes)} de minerai réel, centré vers E ${x} m, N ${y} m, à environ ${d} m de profondeur. Tes forages en ont reconnu ${Math.round((100 * t.found) / t.tonnes)} %.`;
   }
   return out;
@@ -345,7 +345,7 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
   drawPv('plan');
   const pvNote = document.createElement('p');
   pvNote.className = 'hint';
-  pvNote.textContent = `Vert : bloc rentable ; rouge : perdant ; pâle : inféré. Carte à l'altitude où se concentre le minerai (${a.bestLevel * CELL_M} m), coupe est-ouest par son centre (N ${a.centroid.y * CELL_M} m).`;
+  pvNote.textContent = `Vert : bloc rentable ; rouge : perdant ; pâle : inféré. Carte à l'altitude où se concentre le minerai (${a.bestLevel * CELL_M} m), coupe est-ouest par son centre (N ${northing(a.centroid.y)} m).`;
   pv.parentElement!.appendChild(pvNote);
 
   let body = section('De la prévision au résultat');
