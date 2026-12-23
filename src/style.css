@@ -510,3 +510,9 @@ body.lvl-decouverte .adv { display: none !important; }
 #updateBar { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
 #updateBar button { flex-shrink: 0; }
 @media (max-width: 600px) { #updateBar { flex-wrap: wrap; width: calc(100vw - 24px); bottom: 72px; } #updateBar > span { flex-basis: 100%; } }
+.flash canvas { display: block; width: 100%; height: auto; border-radius: 10px; }
+.flash .fl-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.flash .fl-choices button { padding: 12px; }
+.flash .fl-choices button:disabled { opacity: .55; }
+.flash .fl-choices .good { opacity: 1 !important; border-color: var(--teal); color: var(--teal); }
+.flash .fl-choices .bad { opacity: 1 !important; border-color: #e07a6a; color: #e07a6a; }

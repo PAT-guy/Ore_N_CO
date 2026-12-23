@@ -269,3 +269,6 @@ Corrections issues d'un parcours complet du TD : le menu « Vue » liste tous le
 
 ## V0.63
 Un bandeau « Nouvelle version en ligne » propose de recharger la page. Le jeu compare sa version à celle du service worker publié, au démarrage, toutes les cinq minutes et au retour sur l'onglet. Le texte précise ce que devient la partie ; « Plus tard » masque le bandeau jusqu'à la version suivante.
+
+## V0.64
+« Carotte flash » : dix carottes à reconnaître parmi dix-huit (dessin procédural, description à la loupe, tests de terrain contre un point). Les erreurs reviennent dans la série suivante. Accès par l'accueil ou par le lien ?carotte.

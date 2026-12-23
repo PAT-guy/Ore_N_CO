@@ -32,6 +32,7 @@ import { GLOSSARY, T, glossaryHtml } from './glossary';
 import { scoreInterp, type Measure, type Trace } from './interp';
 import { readHole } from './system';
 import { ALT_INFO } from './geology/engine';
+import { bestCoreScore, playCoreQuiz } from './core-quiz';
 import { watchUpdates } from './update';
 import { GAME_VERSION, SAVE_FORMAT, clearSave, fingerprint, parseSave, readSave, writeSave, type SaveData, type SavedSurvey } from './save';
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
@@ -2852,7 +2853,7 @@ function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | 
 
 const todaySeed = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 
-function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 'teacher' = 'main') {
+function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 'teacher' | 'flash' = 'main') {
   const el = $('home');
   el.style.display = '';
   const prog = readProgress();
@@ -2875,6 +2876,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 
         ${card('career', 'Carrière', 'Fais grandir ta société en explorant plusieurs concessions. Exploite, vends ou abandonne chaque projet.', career ? careerMoney(career.cash) + ' en trésorerie' : 'Capital de départ · 3 M$')}
         ${card('free', 'Partie libre', 'La partie complète, avec tous les réglages : graine, province, contexte, difficulté.', 'Note sur 20')}
         ${card('ateliers', 'Ateliers', 'Exercices ciblés sur une seule compétence, forages gratuits : prédire, interpréter, estimer, décider.', `${ATELIERS.length} ateliers`)}
+        ${card('flash', 'Carotte flash', 'Dix carottes à reconnaître à la loupe, avec les minerais et les roches qui les accompagnent.', bestCoreScore() ? `Meilleur résultat : ${bestCoreScore()} / 20` : 'Environ cinq minutes')}
         ${card('class', 'Défi du jour et classe', 'Le même monde pour tous : celui du jour, ou celui d\'un code donné par l\'enseignant.', `Défi du ${new Date().toLocaleDateString('fr-FR')}`)}
       </div>${started && !inCareer ? '<div class="hfoot"><button data-go="resume">Reprendre la partie en cours</button></div>' : saved ? `<div class="hfoot"><button class="primary" data-go="restore">Reprendre ta partie sauvegardée</button><div class="hint">${saved.scenario ? 'Mission ou atelier' : saved.classCode ? `Classe ${saved.classCode}` : `Graine ${saved.seed}`}, ${saved.holes.length} forage${saved.holes.length > 1 ? 's' : ''}, ${new Date(saved.savedAt).toLocaleString('fr-FR')}</div><div id="restoreMsg" class="hint"></div></div>` : ''}`;
   } else if (view === 'campaign' || view === 'ateliers') {
@@ -2907,12 +2909,15 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 
       <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="laterite">Latérites à nickel</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   } else if (view === 'teacher') {
     body = `${back}${teacherHtml([...MISSIONS, ...ATELIERS])}`;
+  } else if (view === 'flash') {
+    body = `${back}<h2 class="title big">Carotte flash</h2><p class="hint">Dessins de principe : une vraie roche varie bien davantage. Fie-toi à la description autant qu’à l’image.</p><div id="flash"></div>`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
+  if (view === 'flash') playCoreQuiz($('flash'));
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
-    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career' || g === 'teacher') showHome(g);
+    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career' || g === 'teacher' || g === 'flash') showHome(g);
     else if (g === 'launch-tutorial' || g === 'delivery-tutorial') {
       if ((saved || (started && !closed)) && !window.confirm('Lancer le tutoriel à la place de la partie en cours ?')) return;
       startScenario(ATELIERS.find(item => item.id === (g === 'delivery-tutorial' ? 'a12' : 'a11'))!);
@@ -3035,7 +3040,7 @@ if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.
 
 newWorld(1);
 applyLevel();
-showHome();
+showHome(new URLSearchParams(location.search).has('carotte') ? 'flash' : 'main');
 
 // ------------------------------------------------------------------ poignées : taille de la carte, largeur du volet
 (() => {

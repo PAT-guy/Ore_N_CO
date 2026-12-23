@@ -19,7 +19,7 @@ export function teacherHtml(all: Scenario[], base = `${location.origin}${locatio
     <div class="hpanel"><h3>Une séance de deux heures, du terrain à la mine</h3>
       <p>Compte 10 minutes d’accueil, les quatre activités, puis 20 minutes de mise en commun. Ces durées sont des estimations.</p>
       <div class="compare-scroll"><table class="plan-compare session"><thead><tr><th scope="col">Durée</th><th scope="col">Activité et lien</th><th scope="col">Objectif</th><th scope="col">Prérequis</th></tr></thead><tbody>${rows}</tbody></table></div>
-      <p class="hint">Version courte d’une heure : garde la première et la dernière activité. Étudiants en avance : atelier « Trier une latérite ».</p></div>
+      <p class="hint">Version courte d’une heure : garde la première et la dernière activité. Étudiants en avance : atelier « Trier une latérite ». Échauffement de cinq minutes : <a href="${base}?carotte">Carotte flash</a>, dix roches à reconnaître.</p></div>
     <div class="hpanel"><h3>Récupérer le travail</h3>
       <p>En fin d’activité, le bouton « Mon bilan » produit un texte à copier dans un courriel : prédictions, décision, justification écrite avant le résultat et causes de l’écart.</p></div>
     <div class="hpanel"><h3>Mise en commun</h3>
