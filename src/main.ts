@@ -22,6 +22,8 @@ import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { isProcessFor, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, LIMONITE_FE, PROCESS_SETS, PROCESSES, trueLeach, type Process } from './processing';
 import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
+import { teacherHtml } from './teacher';
+import { reportText } from './report';
 import { flipNorth, readPitGeometry, design, forecast, forecastAtPrices, founderShare, marketIndex, nominalRisk, potential, prudent, realize, scoreRealize, type Outcome, type Plan, type Method } from './mine';
 import { PROVINCES, type ProvinceId } from './geology/province';
 import { relabelSurveys, SURVEYS, stationCount, surveyField, type SurveyKind } from './geophysics';
@@ -126,6 +128,8 @@ let traceKind: 'contact' | 'faille' = 'contact';
 let classCode: string | null = null;
 let scenarioDone = false;
 let started = false;
+/** forages fournis au départ par l'atelier */
+let givenHoles = 0;
 let purchases: SavedSurvey[] = [];
 let restoring = false;
 let preds = new Map<number, Prediction>();
@@ -136,6 +140,8 @@ const usedTabs = new Set<Tab>();
 const defaultPlan: Plan = { method: 'pit', cutoff: 10, capacity: 2, rail: false, shallowFirst: false, enhancedProcessing: false, pitGeometry: undefined, startBySector: false, ugMethod: 'sublevel', process: 'flotation' };
 /** essai de lixiviation payé dans cette partie */
 let leachTested = false;
+/** l'invitation à justifier la décision a déjà été affichée dans cette partie */
+let reasonAsked = false;
 const defaultProcess = (): Process => world.province.ore ? PROCESS_SETS[world.province.ore][0] : 'flotation';
 const plan = { ...defaultPlan };
 
@@ -812,6 +818,8 @@ function updateProduction() {
   $('cutoffLabel').textContent = `${plan.cutoff} $/t`;
   $('capLabel').textContent = `${plan.capacity} Mt/an`;
   $<HTMLButtonElement>('abandon').disabled = closed;
+  $<HTMLTextAreaElement>('reason').readOnly = closed;
+  $('reasonRow').hidden = quarryOperating || Boolean(scenario?.deliveryTutorial);
   $('phaseRow').hidden = plan.method !== 'pit';
   $('ugPanel').hidden = plan.method !== 'ug' || !plan.ugMethod;
   $<HTMLSelectElement>('ugMethod').disabled = closed;
@@ -1811,7 +1819,7 @@ function renderScenarioInfo(): string {
   const list = sc.kind === 'mission' ? MISSIONS : ATELIERS;
   const i = list.indexOf(sc);
   const next = sc.kind === 'mission' && i < list.length - 1 ? list[i + 1] : null;
-  return `<div class="gline"><b>${sc.kind === 'mission' ? `Mission ${i + 1}/${list.length}` : 'Atelier'} · ${sc.title}</b><span class="sp">${sc.goal} <span class="prog"><i style="width:${Math.round(100 * pr.value)}%"></i></span> ${pr.label}${ok ? ' · <b class="okb">Réussi</b>' : ko ? ' · <b class="ko">Échoué : relis les consignes et recommence</b>' : ''}</span><button id="g-more">${guideOpen ? 'Moins' : 'Consignes'}</button>${ok && next ? '<button id="g-next" class="primary">Mission suivante</button>' : ''}${ko ? '<button id="g-retry" class="primary">Recommencer</button>' : ''}<button id="g-home">Accueil</button></div>${guideOpen ? `<div class="gmore">${sc.intro}</div>` : ''}`;
+  return `<div class="gline"><b>${sc.kind === 'mission' ? `Mission ${i + 1}/${list.length}` : 'Atelier'} · ${sc.title}</b><span class="sp">${sc.goal} <span class="prog"><i style="width:${Math.round(100 * pr.value)}%"></i></span> ${pr.label}${ok ? ' · <b class="okb">Réussi</b>' : ko ? ' · <b class="ko">Échoué : relis les consignes et recommence</b>' : ''}</span>${(ok || ko) && !closed ? '<button id="g-report" class="primary">Mon bilan</button>' : ''}<button id="g-more">${guideOpen ? 'Moins' : 'Consignes'}</button>${ok && next ? '<button id="g-next" class="primary">Mission suivante</button>' : ''}${ko ? '<button id="g-retry" class="primary">Recommencer</button>' : ''}<button id="g-home">Accueil</button></div>${guideOpen ? `<div class="gmore">${sc.intro}</div>` : ''}`;
 }
 
 function wireScenarioInfo() {
@@ -1821,6 +1829,7 @@ function wireScenarioInfo() {
   const next = sc.kind === 'mission' && i < list.length - 1 ? list[i + 1] : null;
   $('g-more').onclick = () => { guideOpen = !guideOpen; renderGuide(); };
   $('g-home').onclick = () => showHome();
+  document.getElementById('g-report')?.addEventListener('click', openReport);
   const nx = document.getElementById('g-next');
   if (nx && next) nx.onclick = () => startScenario(next);
   const rt = document.getElementById('g-retry');
@@ -1878,7 +1887,7 @@ function snapshot(): SaveData {
     format: SAVE_FORMAT, game: GAME_VERSION, savedAt: new Date().toISOString(), fingerprint: fingerprint(world),
     seed: world.seed, province: forcedProv, ctx: forcedCtx, diff: diffIdx, scenario: scenario?.id ?? null, classCode,
     budget, holes: holes.map((h) => ({ x: h.x, y: h.y, cells: h.cells, az: h.az, plunge: h.plunge, cost: h.cost, bulk: h.bulk })),
-    preds: [...preds.entries()], surveys: purchases, traces, measures, leachTest: leachTested || undefined, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
+    preds: [...preds.entries()], surveys: purchases, traces, measures, leachTest: leachTested || undefined, reason: $<HTMLTextAreaElement>('reason').value || undefined, plan: { ...plan }, designing, notes, comparison: comparison ?? undefined,
     siteLayout, siteProduction, quarryShift, quarryOperating, quarryCompany: quarryCompany ?? undefined,
   };
 }
@@ -1928,6 +1937,7 @@ function restore(d: SaveData, careerGame = false): string | null {
     traces = d.traces ?? [];
     measures = d.measures ?? [];
     leachTested = d.leachTest === true;
+    $<HTMLTextAreaElement>('reason').value = typeof d.reason === 'string' ? d.reason : '';
     $('toggleDips').hidden = !measures.length;
     notes = readFieldNotes(d.notes);
     comparison = d.comparison ?? null;
@@ -2006,10 +2016,14 @@ function newWorld(seed: number) {
   shade = hillshade(world);
   litRock = -1;
   holes = [];
+  givenHoles = 0;
   purchases = [];
   traces = [];
   measures = [];
   leachTested = false;
+  $<HTMLTextAreaElement>('reason').value = '';
+  $('reasonStatus').textContent = '';
+  reasonAsked = false;
   inspectedDip = null;
   $('inspectDipStatus').textContent = 'Choisis un point pour examiner le terrain.';
   $<HTMLButtonElement>('recordDip').disabled = true;
@@ -2519,6 +2533,15 @@ function finish(o: Outcome, decision: Decision = 'mine', saleNpv = 0) {
   tick();
 }
 
+function debriefInput() {
+  return {
+    world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned, sold,
+    outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k, start: marketNow(),
+    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: sold || scenario?.grading === 'none' ? undefined : finalScore().note, grading: scenario?.grading,
+    traces, measures,
+  };
+}
+
 function showDebrief() {
   const result = inCareer ? career?.results.at(-1) : undefined;
   $('careerResult').hidden = !result;
@@ -2526,12 +2549,7 @@ function showDebrief() {
     $('careerResult').innerHTML = `<b>${careerLabels[result.decision]}</b> · Exploration ${careerMoney(result.spent)} · Recettes ${careerMoney(result.proceeds)}<br>Trésorerie ${careerMoney(career.cash)}<br><button id="careerNext" class="primary">Retour à la carrière</button>${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder ce résultat.</p>'}`;
     $('careerNext').onclick = () => { $<HTMLDialogElement>('debrief').close(); showHome('career'); };
   }
-  const dIn = {
-    world, holes, est: currentEstimate(), tru: (truthCache ??= trueModel(world)), plan: { ...plan }, played: !abandoned, sold,
-    outcome: mineOutcome, potentialNpv, potentialPlan, spent: START_BUDGET - budget, diff: DIFFS[diffIdx].k, start: marketNow(),
-    score: finalScore().score, share: finalScore().share, preds: predictionStats(holes, preds), note: sold || scenario?.grading === 'none' ? undefined : finalScore().note, grading: scenario?.grading,
-    traces, measures,
-  };
+  const dIn = debriefInput();
   lastLocs = depositLocations(analyse(dIn));
   $('exportDebrief').onclick = () => downloadJson({
     jeu: GAME_VERSION, graine: world.seed, province: world.province.id, contexte: world.env.id,
@@ -2558,8 +2576,50 @@ function showDebrief() {
 $('dclose').onclick = () => { $<HTMLDialogElement>('debrief').close(); };
 $('reopenDebrief').onclick = showDebrief;
 
+/** En atelier ou en classe, invite une fois à justifier la décision ; un second clic passe outre. */
+function reasonGiven(): boolean {
+  const field = $<HTMLTextAreaElement>('reason');
+  const guided = classCode || (scenario && !scenario.launchTarget && !scenario.deliveryTutorial);
+  if (!guided || reasonAsked || field.value.trim()) return true;
+  reasonAsked = true;
+  $('reasonStatus').textContent = 'Écris d’abord pourquoi tu fais ce choix. Pour continuer sans justification, clique de nouveau sur le bouton.';
+  field.focus();
+  return false;
+}
+$<HTMLTextAreaElement>('reason').onchange = () => autosave();
+
+function buildReport(): string {
+  const est = currentEstimate();
+  const waterfall = closed && !abandoned ? analyse(debriefInput()).waterfall : null;
+  return reportText({
+    version: GAME_VERSION, activity: scenario ? scenario.title : classCode ? `Classe ${classCode}` : 'Partie libre',
+    province: world.province.label, seed: world.seed, holes, given: givenHoles, surveys: purchases.length,
+    preds, stats: predictionStats(holes, preds), leachTest: leachTested,
+    decision: !closed ? undefined : {
+      kind: sold ? 'vente' : abandoned ? 'abandon' : 'mine', reason: $<HTMLTextAreaElement>('reason').value,
+      ...(abandoned ? {} : {
+        plan: `${methodName(plan).toLowerCase()}${est.econ.ore ? `, ${PROCESSES[plan.process ?? defaultProcess()].name.toLowerCase()}` : ''}, ${plan.capacity} Mt/an`,
+        prudent: prudent(est, plan).npv, forecast: forecast(est, plan).npv, real: scoreNpv, causes: waterfall ?? undefined,
+      }),
+      note: sold || scenario?.grading === 'none' ? undefined : finalScore().note,
+    },
+  });
+}
+function openReport() {
+  $<HTMLTextAreaElement>('reportText').value = buildReport();
+  $('reportStatus').textContent = '';
+  $<HTMLDialogElement>('report').showModal();
+}
+$('openReport').onclick = openReport;
+$('reportClose').onclick = () => $<HTMLDialogElement>('report').close();
+$('reportCopy').onclick = async () => {
+  const field = $<HTMLTextAreaElement>('reportText');
+  try { await navigator.clipboard.writeText(field.value); $('reportStatus').textContent = 'Bilan copié.'; }
+  catch { field.focus(); field.select(); $('reportStatus').textContent = 'Copie automatique refusée : le texte est sélectionné, utilise Ctrl+C.'; }
+};
+
 $('launch').onclick = () => {
-  if (closed || !designing || $<HTMLButtonElement>('launch').disabled) return;
+  if (closed || !designing || $<HTMLButtonElement>('launch').disabled || !reasonGiven()) return;
   finish(realize(currentEstimate(), (truthCache ??= trueModel(world)), plan, world.seed, DIFFS[diffIdx].k, marketNow()));
 };
 function closeWithoutMine(decision: 'sale' | 'abandon', npv = 0) {
@@ -2567,7 +2627,7 @@ function closeWithoutMine(decision: 'sale' | 'abandon', npv = 0) {
   sold = decision === 'sale';
   finish({ risk: nominalRisk('ug'), oreT: 0, wasteT: 0, strip: 0, years: 0, capex: 0, npv: 0, rows: [], permitYears: 0, permitCost: 0, closure: 0, areaHa: 0, nearVillage: 0 }, decision, npv);
 }
-$('abandon').onclick = () => { if (!closed) closeWithoutMine('abandon'); };
+$('abandon').onclick = () => { if (!closed && reasonGiven()) closeWithoutMine('abandon'); };
 $('sellProject').onclick = () => {
   if (closed || !inCareer) return;
   const npv = prudent(currentEstimate(), plan).npv;
@@ -2733,6 +2793,7 @@ function startScenario(sc: Scenario) {
       holes.push(drillHole(world, holes.length + 1, x, y, g.len));
     }
   }
+  givenHoles = holes.length;
   if (sc.deliveryTutorial) {
     Object.assign(plan, defaultPlan, { cutoff: 0, capacity: .5 });
     syncPlanControls();
@@ -2767,7 +2828,7 @@ function startFree(seed: number, prov: ProvinceId | undefined, ctx: ContextId | 
 
 const todaySeed = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 
-function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 'main') {
+function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 'teacher' = 'main') {
   const el = $('home');
   el.style.display = '';
   const prog = readProgress();
@@ -2815,16 +2876,19 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' = 
       ${careerSaved ? '' : '<p class="hint">Le navigateur n’a pas pu sauvegarder la carrière.</p>'}`;
   } else if (view === 'class') {
     body = `${back}<h2 class="title big">Défi du jour et classe</h2>
+      <div class="hpanel"><h3>Enseignant : préparer une séance</h3><p class="hint">Un déroulé de deux heures, les objectifs, les prérequis, les liens à distribuer et les limites du jeu.</p><button data-go="teacher">Ouvrir le guide de séance</button></div>
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
       <div class="hpanel"><h3>Partager une mission ou un atelier</h3><div class="row"><select id="sharedMission" aria-label="Mission à partager">${[...MISSIONS, ...ATELIERS].map((s) => `<option value="${s.id}">${s.title}</option>`).join('')}</select><button data-go="share-mission">Préparer le lien</button></div><div id="missionShare" class="hint"></div><p class="hint">Les élèves jouent la même mission et peuvent exporter leur bilan en fin de partie.</p></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
       <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="laterite">Latérites à nickel</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+  } else if (view === 'teacher') {
+    body = `${back}${teacherHtml([...MISSIONS, ...ATELIERS])}`;
   }
   el.innerHTML = `<div class="hbox">${body}</div>`;
   el.querySelectorAll<HTMLButtonElement>('[data-lvl]').forEach((b) => (b.onclick = () => { setLevel(b.dataset.lvl as Level); showHome('main'); }));
   el.querySelectorAll<HTMLButtonElement>('[data-go]').forEach((b) => (b.onclick = () => {
     const g = b.dataset.go!;
-    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career') showHome(g);
+    if (g === 'main' || g === 'campaign' || g === 'ateliers' || g === 'class' || g === 'career' || g === 'teacher') showHome(g);
     else if (g === 'launch-tutorial' || g === 'delivery-tutorial') {
       if ((saved || (started && !closed)) && !window.confirm('Lancer le tutoriel à la place de la partie en cours ?')) return;
       startScenario(ATELIERS.find(item => item.id === (g === 'delivery-tutorial' ? 'a12' : 'a11'))!);

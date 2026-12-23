@@ -153,6 +153,9 @@
             <div class="stagehead">3 · Décider</div>
             <div id="verdict" class="card"></div>
             <p id="careerOffer" class="hint" hidden></p>
+            <label id="reasonRow" class="reason">Pourquoi ce choix ? <span class="hint">Une ou deux phrases, avant de voir le résultat. Elles figureront dans ton bilan.</span>
+              <textarea id="reason" rows="2" maxlength="600"></textarea></label>
+            <p id="reasonStatus" class="hint" role="status"></p>
             <div class="row"><button id="sellProject" hidden>Vendre la concession</button><button id="launch" class="primary">Lancer l'exploitation</button><button id="abandon">Abandonner le projet</button></div>
             <canvas id="cash" width="300" height="150" style="display:none;width:100%;background:#101216;border:1px solid #2c3039"></canvas>
             <div class="row"><button id="reopenDebrief" style="display:none">Voir le débriefing</button></div>
@@ -319,7 +322,11 @@
       <div class="sheetwrap"><nav id="sheetList"></nav><div id="sheetBody"></div></div></div>
   </dialog>
 
-  <dialog id="debrief" class="native-modal" aria-labelledby="debriefTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="debriefTitle">Débriefing</h2><div class="row"><button id="exportDebrief">Exporter le bilan</button><button id="dclose" autofocus>Fermer</button></div></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></dialog>
+  <dialog id="debrief" class="native-modal" aria-labelledby="debriefTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="debriefTitle">Débriefing</h2><div class="row"><button id="openReport" class="primary">Mon bilan en texte</button><button id="exportDebrief">Exporter le bilan (JSON)</button><button id="dclose" autofocus>Fermer</button></div></div><div id="careerResult" class="hpanel" hidden></div><div id="dcontent"></div></div></dialog>
+  <dialog id="report" class="native-modal" aria-labelledby="reportTitle" closedby="any"><div class="dbox"><div class="dhead"><h2 id="reportTitle">Mon bilan</h2><button id="reportClose" class="x" aria-label="Fermer le bilan">×</button></div>
+    <p class="hint">Complète ton nom et la dernière partie, copie le texte, puis colle-le dans un courriel à ton enseignant. Rien n’est envoyé automatiquement.</p>
+    <textarea id="reportText" rows="20" aria-label="Texte du bilan"></textarea>
+    <div class="row"><button id="reportCopy" class="primary">Copier</button><span id="reportStatus" class="hint" role="status"></span></div></div></dialog>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

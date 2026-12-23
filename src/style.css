@@ -502,3 +502,8 @@ body.lvl-decouverte .adv { display: none !important; }
 .verdict.bad { border-color: #d0606055; background: linear-gradient(180deg, #241414, #12161d); }
 .verdict.bad b { color: #e07a7a; }
 .verdict summary { color: var(--muted); font-size: 12.5px; margin-top: 6px; }
+
+.reason { display: block; margin: 8px 0; }
+.reason textarea, #reportText { width: 100%; box-sizing: border-box; margin-top: 6px; font: inherit; resize: vertical; }
+#reportText { font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; }
+.plan-compare.session td { vertical-align: top; overflow-wrap: anywhere; }
