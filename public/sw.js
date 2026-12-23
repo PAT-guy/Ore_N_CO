@@ -1,6 +1,6 @@
 // Service worker d'Ore N Co : le jeu reste jouable hors ligne après une première visite.
 // Stratégie : réseau d'abord pour la page (pour recevoir les mises à jour), cache d'abord pour les fichiers versionnés.
-const CACHE = 'orenco-v0.62';
+const CACHE = 'orenco-v0.63';
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {
     const cache = await caches.open(CACHE);
@@ -24,6 +24,7 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.cache === 'no-store') return; // contrôle de version : toujours le réseau
   const isPage = req.mode === 'navigate';
   e.respondWith(
     isPage

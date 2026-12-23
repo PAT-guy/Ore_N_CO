@@ -507,3 +507,6 @@ body.lvl-decouverte .adv { display: none !important; }
 .reason textarea, #reportText { width: 100%; box-sizing: border-box; margin-top: 6px; font: inherit; resize: vertical; }
 #reportText { font-family: ui-monospace, monospace; font-size: 13px; line-height: 1.5; }
 .plan-compare.session td { vertical-align: top; overflow-wrap: anywhere; }
+#updateBar { position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 60; display: flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 10px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 10px 30px #000a; }
+#updateBar button { flex-shrink: 0; }
+@media (max-width: 600px) { #updateBar { flex-wrap: wrap; width: calc(100vw - 24px); bottom: 72px; } #updateBar > span { flex-basis: 100%; } }

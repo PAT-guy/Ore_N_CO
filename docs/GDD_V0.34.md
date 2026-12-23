@@ -266,3 +266,6 @@ Page enseignant (src/teacher.ts), depuis « Défi du jour et classe » : séance
 
 ## V0.62
 Corrections issues d'un parcours complet du TD : le menu « Vue » liste tous les levés acquis ; aucune roche n'est présélectionnée dans une prédiction, et le choix est redemandé à chaque trou ; le débriefing affiche la VAN réelle aux cours de référence ; l'atelier « Juger un modèle de blocs » indique le chemin exact pour abandonner.
+
+## V0.63
+Un bandeau « Nouvelle version en ligne » propose de recharger la page. Le jeu compare sa version à celle du service worker publié, au démarrage, toutes les cinq minutes et au retour sur l'onglet. Le texte précise ce que devient la partie ; « Plus tard » masque le bandeau jusqu'à la version suivante.

@@ -32,6 +32,7 @@ import { GLOSSARY, T, glossaryHtml } from './glossary';
 import { scoreInterp, type Measure, type Trace } from './interp';
 import { readHole } from './system';
 import { ALT_INFO } from './geology/engine';
+import { watchUpdates } from './update';
 import { GAME_VERSION, SAVE_FORMAT, clearSave, fingerprint, parseSave, readSave, writeSave, type SaveData, type SavedSurvey } from './save';
 import { evaluate, predictionStats, provinceRocks, studyHtml, type Prediction } from './study';
 
@@ -3024,7 +3025,12 @@ $<HTMLInputElement>('importFile').onchange = async (e) => {
 };
 // application installable : hors ligne après une première visite (pas dans un aperçu intégré)
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') && window.top === window.self) {
-  navigator.serviceWorker.register('./sw.js').catch(() => { /* hors ligne indisponible : le jeu fonctionne quand même */ });
+  navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => { /* hors ligne indisponible : le jeu fonctionne quand même */ });
+  watchUpdates(GAME_VERSION, () => {
+    if (!started) return '';
+    if (closed && !inCareer) return 'Copie d’abord ton bilan : une partie terminée n’est pas conservée.';
+    return 'Ta partie est sauvegardée : tu pourras la reprendre depuis l’accueil.';
+  }, () => location.reload());
 }
 
 newWorld(1);
