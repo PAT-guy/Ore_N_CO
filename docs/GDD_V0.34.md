@@ -272,3 +272,8 @@ Un bandeau « Nouvelle version en ligne » propose de recharger la page. Le jeu 
 
 ## V0.64
 « Carotte flash » : dix carottes à reconnaître parmi dix-huit (dessin procédural, description à la loupe, tests de terrain contre un point). Les erreurs reviennent dans la série suivante. Accès par l'accueil ou par le lien ?carotte.
+
+## V0.65
+Descriptions de la Carotte flash contrôlées : densités du skarn, du gabbro et de la formation ferrifère, âge des fers rubanés, part des kimberlites exploitables, réaction du marbre dolomitique, dureté des micas, diagnostic de la cornéenne.
+Sources : modèles de gîtes de l'USGS (bulletin 1693, rapport 2013-1008), tables de densité Rocscience, université de Waterloo (calcaire et marbre), université du Minnesota (pyrite, chalcopyrite), Wikipédia (chromite, fers rubanés, kimberlite, latérites).
+Non confirmés par une source directe : réaction de la kimberlite à l'acide (déduite de sa pâte carbonatée), magnétisme de la péridotite serpentinisée.
