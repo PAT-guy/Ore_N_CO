@@ -263,3 +263,6 @@ Les bornes « Nord min. » et « Nord max. » de la fosse suivent le même sens 
 Bilan en texte (src/report.ts) : ouvert depuis le débriefing, ou depuis le bandeau d'une activité réussie ou échouée. Il reprend les prédictions, la décision, la fourchette de VAN, les causes de l'écart et la justification. Il est modifiable, et ne quitte le navigateur que si l'étudiant le copie.
 Justification : champ « Pourquoi ce choix ? » avant le lancement ou l'abandon. En atelier, en mission ou en classe, le jeu la demande une fois ; un second clic passe outre. Elle est sauvegardée avec la partie et verrouillée une fois le résultat connu.
 Page enseignant (src/teacher.ts), depuis « Défi du jour et classe » : séance de deux heures, liens, objectifs, prérequis, limites. Le corrigé n'y figure pas, car les étudiants peuvent l'ouvrir.
+
+## V0.62
+Corrections issues d'un parcours complet du TD : le menu « Vue » liste tous les levés acquis ; aucune roche n'est présélectionnée dans une prédiction, et le choix est redemandé à chaque trou ; le débriefing affiche la VAN réelle aux cours de référence ; l'atelier « Juger un modèle de blocs » indique le chemin exact pour abandonner.

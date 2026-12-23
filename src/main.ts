@@ -182,9 +182,15 @@ function fillSelects() {
   if (survey) opts.push('survey');
   if (god) opts.push('slice');
   if (god || closed) opts.push('secEW', 'secNS');
-  opts.forEach((m) => view.add(new Option(m === 'survey' ? SURVEYS.find((d) => d.kind === survey)!.label : VIEW_LABELS[m], m)));
+  // un levé par ligne : on les compare sans quitter la carte
+  const shown = SURVEYS.filter((d) => d.kind === survey || surveyData.has(d.kind));
+  for (const m of opts) {
+    if (m === 'survey') continue;
+    view.add(new Option(VIEW_LABELS[m], m));
+  }
+  shown.forEach((d) => view.add(new Option(d.label, `survey:${d.kind}`)));
   if (!opts.includes(mode)) mode = 'surface';
-  view.value = mode;
+  view.value = mode === 'survey' ? `survey:${survey}` : mode;
   const sv = $<HTMLSelectElement>('survey');
   sv.replaceChildren();
   sv.add(new Option('Choisir un levé...', ''));
@@ -1484,7 +1490,7 @@ function showPendingDrill(c: Cell) {
   if (predForm.depth > maxD) predForm.depth = Math.floor(maxD / 50) * 50;
   const k = Math.min(p.cells - 1, Math.floor(predForm.depth / CELL_M));
   const rocks = provinceRocks(world);
-  if (!rocks.includes(predForm.rock)) predForm.rock = rocks[0];
+  if (!rocks.includes(predForm.rock)) predForm.rock = -1;
   const depths: number[] = [];
   for (let d = 50; d <= maxD; d += 50) depths.push(d);
   if (!depths.length) depths.push(0);
@@ -1495,10 +1501,11 @@ function showPendingDrill(c: Cell) {
     <label class="row"><input type="checkbox" id="prOn" ${predForm.on ? 'checked' : ''}/> Je fais une prédiction (notée)</label>
     <div class="pred" style="${predForm.on ? '' : 'display:none'}">
       <span>À</span><select id="prDepth">${depths.map((d) => `<option value="${d}" ${d === predForm.depth ? 'selected' : ''}>${d} m le long du trou (altitude ${p.pz[Math.min(p.cells - 1, d / CELL_M)] * CELL_M} m)</option>`).join('')}</select>
-      <span>Roche</span><select id="prRock">${rocks.map((r) => `<option value="${r}" ${r === predForm.rock ? 'selected' : ''}>${ROCK_INFO[r].name}</option>`).join('')}</select>
+      <span>Roche</span><select id="prRock"><option value="-1">Choisir une roche…</option>${rocks.map((r) => `<option value="${r}" ${r === predForm.rock ? 'selected' : ''}>${ROCK_INFO[r].name}</option>`).join('')}</select>
       <span>Minéralisation</span><select id="prMin"><option value="-1">Stérile sur tout le trou</option>${COMMODITIES.map((cm, i) => `<option value="${i}" ${i === predForm.mineral ? 'selected' : ''}>${cm.name} au-dessus de ${cm.cutoff} ${cm.unit}</option>`).join('')}</select>
       <span>Confiance</span><select id="prConf">${[0.5, 0.7, 0.9].map((v) => `<option value="${v}" ${v === predForm.conf ? 'selected' : ''}>${pct(v)}</option>`).join('')}</select>
     </div>
+    <p id="prStatus" class="hint" role="status"></p>
     <div class="row" style="margin-top:8px"><button id="pdOk" class="primary">Forer (Entrée)</button><button id="pdNo">Annuler (Échap)</button></div>
     ${world.province.ore === 'laterite' ? gridOffer(c, len) : ''}`;
   $('pdOk').parentElement!.parentElement!.querySelector<HTMLButtonElement>('#pdGrid')?.addEventListener('click', () => drillGrid(c, len));
@@ -2102,7 +2109,7 @@ function gridOffer(c: Cell, cells: number): string {
 }
 
 function drillGrid(c: Cell, cells: number) {
-  if (closed) return;
+  if (closed || !rockChosen()) return;
   let last: Hole | null = null, hits = 0;
   const collars = gridCollars(c);
   for (const p of collars) {
@@ -2111,7 +2118,7 @@ function drillGrid(c: Cell, cells: number) {
     if (!scenario?.freeDrill) budget -= h.cost;
     holes.push(h);
     last = h;
-    if (predForm.on && p.x === c.x && p.y === c.y) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
+    if (predForm.on && predForm.rock >= 0 && p.x === c.x && p.y === c.y) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
     if (bestIntercept(h, 0)) hits++;
   }
   if (!last) return;
@@ -2124,10 +2131,19 @@ function drillGrid(c: Cell, cells: number) {
   refresh();
 }
 
+/** Aucune roche n'est présélectionnée : une prédiction doit être un choix. Le tutoriel de lancement n'en demande pas. */
+function rockChosen(): boolean {
+  if (!predForm.on || predForm.rock >= 0 || scenario?.launchTarget) return true;
+  $('prStatus').textContent = 'Choisis la roche que tu attends à cette profondeur, ou décoche la prédiction.';
+  $('prRock').focus();
+  return false;
+}
+
 function confirmDrill() {
   const c = pendingDrill;
   if (!c || closed) return;
   if (budget < holeCost(3)) { $('coords').textContent = 'Budget insuffisant pour forer.'; return; }
+  if (!rockChosen()) return;
   const cells = Number($<HTMLSelectElement>('holeLen').value);
   const az = Number($<HTMLSelectElement>('azimuth').value), pl = Number($<HTMLSelectElement>('plunge').value);
   const h = drillHole(world, holes.length + 1, c.x, c.y, cells, budget, az, pl);
@@ -2135,7 +2151,9 @@ function confirmDrill() {
   holes.push(h);
   launchGuidePlanTried = false;
   invalidateEstimate();
-  if (predForm.on) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
+  if (predForm.on && predForm.rock >= 0) preds.set(h.id, { depthM: predForm.depth, rock: predForm.rock, mineral: predForm.mineral, conf: predForm.conf });
+  predForm.rock = -1;
+  predForm.mineral = -1;
   pendingDrill = null;
   hidePending();
   $('plan').style.display = 'none';
@@ -2752,7 +2770,12 @@ $('glossClose').onclick = () => { $<HTMLDialogElement>('gloss').close(); };
 $('helpBtn').onclick = () => setGuide(!guideHidden);
 $('worldBtn').onclick = () => { setTab('world'); renderGuide(); };
 $<HTMLInputElement>('noveg').onchange = (e) => { hideVeg = (e.target as HTMLInputElement).checked; refresh(); };
-$<HTMLSelectElement>('view').onchange = (e) => { mode = (e.target as HTMLSelectElement).value as ViewMode; refresh(); };
+$<HTMLSelectElement>('view').onchange = (e) => {
+  const [m, kind] = (e.target as HTMLSelectElement).value.split(':');
+  mode = m as ViewMode;
+  if (kind) survey = kind as SurveyKind;
+  refresh();
+};
 $<HTMLSelectElement>('survey').onchange = (e) => {
   survey = (e.target as HTMLSelectElement).value as SurveyKind | '';
   mode = survey ? 'survey' : 'surface';

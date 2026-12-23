@@ -175,7 +175,7 @@ export const ATELIERS: Scenario[] = [
   },
   {
     id: 'a2', kind: 'atelier', title: 'Interpréter des levés', skill: 'Géophysique et géochimie',
-    intro: "Magnétisme, polarisation provoquée et géochimie du cuivre sont offerts sur toute la carte. Compare-les (sélecteur de vue en haut à droite), fore gratuitement sur les anomalies, et vérifie lesquelles sont de vrais gîtes et lesquelles sont des pièges.",
+    intro: "Magnétisme, polarisation provoquée et géochimie du cuivre sont offerts sur toute la carte. Compare-les (menu « Vue », en haut à droite de la carte), fore gratuitement sur les anomalies, et vérifie lesquelles sont de vrais gîtes et lesquelles sont des pièges.",
     seed: 12, province: 'arc', diff: 0, freeDrill: true, freeSurveys: ['mag', 'ip1', 'gc0'],
     goal: 'Forer 5 anomalies et trouver au moins 2 intervalles minéralisés.',
     progress: (s) => {
@@ -186,10 +186,10 @@ export const ATELIERS: Scenario[] = [
   },
   {
     id: 'a3', kind: 'atelier', title: 'Juger un modèle de blocs', skill: 'Krigeage, maille et lissage',
-    intro: "Une maille de forages est déjà en place. Ouvre l'onglet Estimer, regarde le modèle en plan et en coupe, ajoute quelques forages là où il te semble mal contraint, puis termine (abandonne) pour comparer ton modèle à la réalité dans le débriefing.",
+    intro: "Une maille de forages est déjà en place. Ouvre l'onglet Estimer, regarde le modèle en plan et en coupe, ajoute quelques forages là où il te semble mal contraint, puis termine (Décider, Concevoir la mine, Abandonner le projet) pour comparer ton modèle à la réalité dans le débriefing.",
     seed: 1, province: 'arc', diff: 0, freeDrill: true, grading: 'none', preHoles: { x0: 46, y0: 52, x1: 74, y1: 80, step: 7, len: 72 },
     goal: 'Terminer et lire « Prévision contre réalité » dans le débriefing.',
-    progress: (s) => ({ value: s.closed ? 1 : 0, label: s.closed ? 'Débriefing ouvert' : 'Termine quand tu es prêt (onglet Exploiter, Abandonner)' }),
+    progress: (s) => ({ value: s.closed ? 1 : 0, label: s.closed ? 'Débriefing ouvert' : 'Termine quand tu es prêt (Décider, Concevoir la mine, puis Abandonner le projet)' }),
     endOnSuccess: false,
   },
   {
