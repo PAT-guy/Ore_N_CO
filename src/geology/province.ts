@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite' | 'laterite';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -39,11 +39,19 @@ export interface Province {
   nugget?: boolean;
   /** coûts propres ($/t et $) quand ils diffèrent de ceux des métaux */
   costs?: { mine: number; proc: number; fixed: number; perMt: number };
+  /** province à minerai radioactif (uranium) : fermeture et instruction nettement plus lourdes (voir mine.ts, PERMIT.uranium) */
+  radioactive?: boolean;
+  /** minerai dont le procédé de traitement se choisit : sulfures oxydés au-dessus de la nappe, ou latérite à nickel (voir processing.ts) */
+  ore?: 'sulfide' | 'laterite';
+  /** densité du minerai en place (t/m3), 2,8 par défaut */
+  density?: number;
+  /** terrain tendre : coût minier ($/t) et investissement fixe ($) d'une fosse sans tir de mine */
+  soft?: { mine: number; fixed: number };
 }
 
 export const PLACER_INDICES = ["Alluvions en aval d'une faille aurifère", "Or en géochimie des sols dans les fonds de vallée", "Teneurs plus fortes là où le courant ralentit"];
 
-const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number]): Commodity => ({ key, name, unit, factor, cutoff, color });
+const C = (key: string, name: string, unit: string, factor: number, cutoff: number, color: [number, number, number], crust?: number): Commodity => ({ key, name, unit, factor, cutoff, color, crust });
 
 const MIXTE_STRAT: StratUnit[] = [
   { rock: Rock.Sandstone, min: 9, max: 13 },
@@ -75,16 +83,29 @@ export const LAYERED_STRAT: StratUnit[] = [
   { rock: Rock.Peridotite, min: 8, max: 12 },
 ];
 
-const CU_COM = C('cu', 'Cuivre', '%', 3, 0.3, [255, 140, 40]);
-const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]);
-const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255]);
-const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70]);
+const CU_COM = C('cu', 'Cuivre', '%', 3, 0.3, [255, 140, 40], 0.0027);
+const AU_COM = C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004);
+const PZ_COM = C('pz', 'Plomb + zinc', '%', 14, 3, [60, 170, 255], 0.0078);
+const FE_COM = C('fe', 'Fer', '%', 68, 50, [235, 70, 70], 5.6);
 
 const QUARRY_STRAT: StratUnit[] = [
   { rock: Rock.Limestone, min: 12, max: 16 },
   { rock: Rock.Shale, min: 3, max: 5 },
   { rock: Rock.Limestone, min: 8, max: 12 },
   { rock: Rock.Sandstone, min: 6, max: 9 },
+];
+
+const GRANITE_STRAT: StratUnit[] = [
+  { rock: Rock.Sandstone, min: 6, max: 9 },
+  { rock: Rock.Shale, min: 4, max: 7 },
+  { rock: Rock.Limestone, min: 5, max: 8 },
+];
+
+/** Nappe ophiolitique : péridotite du manteau charriée sur des basaltes et des sédiments. */
+const LATERITE_STRAT: StratUnit[] = [
+  { rock: Rock.Peridotite, min: 24, max: 30 },
+  { rock: Rock.Volcanics, min: 7, max: 11 },
+  { rock: Rock.Shale, min: 5, max: 8 },
 ];
 
 const GEM_STRAT: StratUnit[] = [
@@ -96,6 +117,57 @@ const GEM_STRAT: StratUnit[] = [
 ];
 
 export const PROVINCES: Record<ProvinceId, Province> = {
+  laterite: {
+    ore: 'laterite', density: 1.5, soft: { mine: 7, fixed: 70e6 },
+    id: 'laterite', label: 'Latérites à nickel (contexte néo-calédonien)', summary: "Nappe de péridotite altérée sous climat tropical : cuirasse, limonite à nickel et cobalt, saprolite à garniérite. Le minerai suit la surface, pas une couche profonde.",
+    commodities: [
+      C('ni', 'Nickel (latérite)', '%', 4, 1, [60, 220, 140], 0.0047),
+      C('co', 'Cobalt', '%', 0.4, 0.08, [70, 110, 235], 0.0017),
+      C('sc', 'Scandium', 'g/t', 160, 60, [190, 150, 220], 16),
+      C('fel', 'Fer (indicateur, non vendu)', '%', 68, 30, [235, 70, 70], 5.6),
+    ],
+    // nickel et cobalt : même décote que les autres métaux ; scandium : marché minuscule, valorisé très en dessous de son prix ; fer : sert à trier le minerai
+    rev0: [0.9 * 140, 0.85 * 250, 0.06, 0],
+    phys: { dens: [0, 0, 0, 0], mag: [0, 0, 0, 0], ip: [0, 0, 0, 0] },
+    geochem: { A: [9000, 700, 60], bg: [300, 30, 5], units: ['ppm', 'ppm', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: LATERITE_STRAT, basement: Rock.Schist,
+    fold: { a1: [2, 4], a2: [1, 2], tilt: [-0.05, 0.05], L1: [100, 150] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [0, 0], s0: 62,
+    types: [
+      { name: 'Nickel de la saprolite et de la limonite', lesson: "La péridotite ne contient que 0,25 % de nickel, dispersé dans l'olivine. Sous un climat chaud et humide, la pluie dissout l'olivine : le magnésium et la silice partent, le fer reste sur place. Le nickel descend un peu et se fixe plus bas, dans les argiles et la garniérite verte de la saprolite, jusqu'à 2 ou 3 %. La limonite, au-dessus, en garde 1 à 1,5 % dans ses oxydes de fer. Il faut des millions d'années de pluie et un relief doux : sur une forte pente, l'érosion emporte le profil.", indices: ["Péridotite au substratum, jamais basalte ou schiste", "Plateaux et pentes douces", "Cuirasse rouge sombre en surface", "Sols très riches en nickel", "Garniérite le long des fractures"] },
+      { name: 'Cobalt de la base de la limonite', lesson: "Le cobalt se fixe dans des oxydes de manganèse noirs (asbolane), juste au-dessus du passage entre limonite et saprolite. L'hydrométallurgie le récupère avec le nickel. La fusion en ferronickel ne le valorise pas.", indices: ["Bas de la limonite", "Enduits noirs de manganèse", "Même plateau que le nickel"] },
+      { name: 'Scandium de la limonite', lesson: "Le scandium remplace le fer dans les oxydes de la limonite. Son prix au kilogramme est très élevé, mais le marché mondial ne dépasse pas quelques dizaines de tonnes par an : une seule mine le saturerait. Le jeu lui donne donc une valeur faible.", indices: ["Limonite épaisse et très ferrugineuse", "Récupérable seulement en hydrométallurgie"] },
+      { name: 'Fer : repère du profil', lesson: "Ici, le fer ne se vend pas. Il dit où tu es dans le profil : environ 45 % ou plus dans la limonite, 10 à 20 % dans la saprolite, 6 % dans la péridotite saine. Les exploitants trient le minerai entre les usines avec ce type d'analyse.", indices: ["Plus de 30 % : limonite", "Moins de 30 % : saprolite ou roche saine"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Obduction : une nappe de péridotite est charriée sur des basaltes et des argilites (${n} unités, ${m} m), sur un socle schisteux.` },
+  },
+  granite: {
+    id: 'granite', label: 'Granite à métaux rares (contexte français)', summary: 'Pile sédimentaire sur un granite à plusieurs coupoles : pegmatites à lithium, greisens et skarns à étain-tungstène, filons et épisyénites uranifères.',
+    commodities: [
+      C('li', 'Lithium (spodumène, lépidolite)', '%', 2, 0.4, [195, 120, 215], 0.002),
+      C('sn', 'Étain + tungstène', '%', 6, 0.25, [90, 82, 78], 0.00033),
+      C('u', 'Uranium', '%', 0.6, 0.05, [205, 215, 60], 0.00027),
+      C('ta', 'Tantale (coltan)', 'g/t', 250, 80, [120, 100, 130], 0.9),
+    ],
+    // $ par unité de teneur (comme les autres provinces, pas par tonne de métal) : Li2CO3 ~10 000 $/t (converti depuis le Li métal),
+    // étain ~31 000 $/t, uranium (U3O8) ~85 $/lb, tantale ~220 $/kg ; ordres de grandeur approximatifs, calés pour la jouabilité : voir docs/CONSTANTES.md
+    rev0: [0.6 * 530, 0.5 * 310, 0.5 * 1870, 0.4 * 0.2],
+    phys: { dens: [0, 0.05, 0, 0], mag: [0, 0, 0, 0], ip: [0.1, 0.3, 0, 0] },
+    geochem: { A: [400, 300, 0, 0], bg: [20, 5, 0, 0], units: ['ppm', 'ppm', 'coups/s', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: GRANITE_STRAT, basement: Rock.Schist,
+    fold: { a1: [3, 6], a2: [1, 3], tilt: [-0.04, 0.04], L1: [90, 140] },
+    faults: { n: [2, 4], throw: [2, 6] }, stocks: [1, 2], s0: 62,
+    radioactive: true,
+    types: [
+      { name: 'Lithium des pegmatites', lesson: "Les derniers liquides d'un granite évolué, très riches en lithium, césium et tantale (pegmatites LCT), cristallisent en filons zonés autour de la coupole, un peu comme à Echassières dans l'Allier. Le lithium est porté par le spodumène ou la lépidolite, visibles en filons clairs à cristaux centimétriques. Le tantale (coltan) les accompagne en traces, comme sous-produit.", indices: ["Filons de pegmatite clairs autour du granite", "Cristaux de mica rose (lépidolite) ou de spodumène gris-vert", "Tantale en sous-produit : vérifier les teneurs associées"] },
+      { name: 'Étain-tungstène des greisens', lesson: "Au sommet d'une coupole granitique, les fluides résiduels, riches en fluor et en bore, transforment le granite en greisen : quartz et muscovite, sans feldspath. La cassitérite (étain) et la wolframite ou la scheelite (tungstène) s'y concentrent, comme à Montbelleux ou Abbaretz. Au contact d'un calcaire, un skarn à scheelite peut se former.", indices: ["Greisen (roche claire, sucrée, sans feldspath) au toit du granite", "Filons de quartz à cassitérite noire", "Skarn au contact d'un calcaire, proche du granite"] },
+      { name: 'Uranium des filons et épisyénites', lesson: "Dans le Limousin, l'uranium s'est concentré dans des filons et dans des épisyénites : du granite décalcifié et rendu poreux par des fluides chauds, le long de failles tardives. La roche prend une teinte rougeâtre (hématite) et devient friable. Le signal principal n'est pas chimique mais radioactif : un compteur gamma (radiométrie) détecte le rayonnement du minerai, même sous un mince recouvrement.", indices: ["Épisyénite rougeâtre et poreuse le long d'une faille dans le granite", "Forte anomalie radiométrique (rayonnement gamma)", "Après-mine sensible : résidus et surveillance à très long terme"] },
+      { name: 'Tantale (coltan) associé au lithium', lesson: "Le tantale et le niobium (coltan) accompagnent le lithium dans les pegmatites les plus évoluées. Les teneurs sont faibles, en grammes par tonne, mais la valeur du tantale est élevée : c'est un sous-produit qui peut faire basculer la rentabilité d'un gisement de lithium.", indices: ["Toujours associé au lithium, dans les mêmes filons", "Teneurs en grammes par tonne, à ne pas confondre avec les pourcentages du lithium"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires sur socle schisteux, épaisseur ${m} m ; mise en place d'un granite à plusieurs coupoles, pegmatites, greisens et filons uranifères tardifs.` },
+  },
   gemmes: {
     id: 'gemmes', label: 'Pierres précieuses (socle métamorphique et kimberlite)', summary: 'Socle de schistes, marbres et schistes noirs traversé par un granite à pegmatites et une cheminée de kimberlite : diamant, rubis et saphir, émeraude, tourmaline et béryl.',
     commodities: [
@@ -150,6 +222,7 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : plateau de ${n} unités calcaires et gréseuses sur socle granitique, épaisseur ${m} m ; vallée alluviale récente.` },
   },
   mixte: {
+    ore: 'sulfide',
     id: 'mixte', label: 'Province mixte (historique)', summary: 'Pile sédimentaire plissée et plusieurs types de gîtes, sans cohérence tectonique.',
     commodities: [CU_COM, AU_COM, PZ_COM, FE_COM],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
@@ -168,8 +241,9 @@ export const PROVINCES: Record<ProvinceId, Province> = {
     history: { deposit: (n, m) => `Dépôt : ${n} unités sédimentaires et volcaniques sur socle schisteux, épaisseur ${m} m.` },
   },
   arc: {
+    ore: 'sulfide',
     id: 'arc', label: 'Arc magmatique (magmato-hydrothermal)', summary: 'Pile volcanique et carbonatée traversée par des plutons : porphyre cuprifère, skarn et épithermal.',
-    commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60]), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255]), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70])],
+    commodities: [CU_COM, C('au', 'Or', 'g/t', 12, 1, [255, 235, 60], 0.004), C('pz', 'Zinc + plomb (skarn)', '%', 14, 3, [60, 170, 255], 0.0078), C('fe', 'Fer (skarn à magnétite)', '%', 68, 50, [235, 70, 70], 5.6)],
     rev0: [0.85 * 110, 0.75 * 104, 0.48 * 25, 0.9 * 1.5],
     phys: { dens: [0.15, 0, 0.15, 0.6], mag: [0.15, 0, 0, 0.9], ip: [0.8, 0.2, 0.7, 0] },
     geochem: { A: [500, 400, 1500], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
@@ -188,10 +262,10 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   layered: {
     id: 'layered', label: 'Intrusion litée (orthomagmatique)', summary: 'Complexe mafique-ultramafique à litage magmatique incliné : récif à platinoïdes, chromitite et sulfures de Ni-Cu à la base.',
     commodities: [
-      C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140]),
-      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245]),
-      C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40]),
-      C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200]),
+      C('ni', 'Nickel (sulfures)', '%', 2.5, 0.6, [60, 220, 140], 0.0047),
+      C('pge', 'Platinoïdes', 'g/t', 12, 2, [230, 230, 245], 0.001),
+      C('cu', 'Cuivre (sulfures)', '%', 1.5, 0.3, [255, 140, 40], 0.0027),
+      C('cr', 'Chromite (Cr2O3)', '%', 45, 25, [190, 90, 200], 0.019),
     ],
     rev0: [0.8 * 140, 0.75 * 31, 0.85 * 110, 0.9 * 2.8],
     phys: { dens: [0.5, 0, 0.15, 1.2], mag: [0.2, 0, 0.1, 0.5], ip: [0.9, 0.2, 0.7, 0] },
@@ -210,12 +284,13 @@ export const PROVINCES: Record<ProvinceId, Province> = {
   },
 };
 
-export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'mixte', 'carriere', 'gemmes'];
+export const PROVINCE_IDS: ProvinceId[] = ['arc', 'layered', 'granite', 'mixte', 'carriere', 'gemmes'];
 
 /** Province tirée de la graine entre les deux provinces magmatiques, sauf si imposée. */
 export function provinceFor(seed: number, forced?: ProvinceId): Province {
   if (forced) return PROVINCES[forced];
-  return PROVINCES[mulberry32(seed * 211 + 17)() < 0.5 ? 'arc' : 'layered'];
+  const r = mulberry32(seed * 211 + 17)();
+  return PROVINCES[r < 1 / 3 ? 'arc' : r < 2 / 3 ? 'layered' : 'granite'];
 }
 
 /** Active les définitions de substances de la province (état global pour l'interface). */

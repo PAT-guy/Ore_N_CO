@@ -204,3 +204,79 @@ Palette des roches unifiée entre schémas et jeu (src/litho.ts). Figurés litho
 
 ## V0.41
 Poignées visibles : coin de la carte pour l agrandir ou la réduire (x0,4 à x3), barre verticale pour la largeur du volet (260 px à 60 % de l écran). Double-clic pour revenir par défaut, réglages mémorisés. Désactivées sur téléphone.
+
+## V0.42
+Province granite à métaux rares (contexte français) : pegmatites à lithium et tantale, greisens et skarns à étain-tungstène, filons et épisyénites uranifères sur les failles tardives (type Echassières, Montbelleux, Abbaretz, Limousin). Levé radiométrique dédié à l uranium : ne lit que la roche exposée, presque entièrement bloqué par un recouvrement (alluvions, végétation), contrairement à la géochimie des sols. Permis d exploitation plus lourd pour l uranium (instruction, coût du dossier et fermeture nettement supérieurs). Choisie au hasard avec arc et intrusion litée, ou forcée.
+
+## V0.44
+Carte de surface redessinée (src/map-style.ts) : contacts entre roches lissés et tracés, ombrage doux sur relief lissé, altération en hachures pour que la couleur reste celle de la légende, rivières amincies, végétation en trame. Une touche sur une roche de la légende la surligne, sans révéler ce que la végétation cache. Le lissage ne touche que l affichage : Inspecter, forages et notation lisent toujours les cellules exactes. Les roches rares sont renforcées pour ne pas disparaître.
+
+## V0.45
+Le guide n avance plus avec un bouton « J ai compris » : la première étape se valide après trois inspections de la carte et un appui sur la légende, avec compteur affiché.
+
+## V0.46
+Aide à la décision minière : la VAN prévue est présentée avec la VAN prudente comme fourchette, avec un avertissement sur le biais de sélection des blocs. Trois plans de départ chiffrés (souterrain sélectif, fosse mesurée, grande fosse) proposés avant les réglages détaillés. Case « Où forer ensuite » dans l'onglet Estimer : surligne en orange les blocs encore inférés qui seraient rentables au plan choisi, cibles pour les forages suivants.
+
+## V0.47
+Fil conducteur unique : les quatre anciens onglets (Explorer, Estimer, Exploiter, Monde) et le bandeau de guide séparé sont remplacés par un seul rail de cinq étapes (Observer, Sonder, Forer, Estimer, Décider), qui coche chaque étape selon la progression réelle et reste cliquable pour y revenir. L'accès à Monde passe par un bouton d'en-tête. « Nouvelle partie » n'est plus un bouton orange : seule l'action qui fait avancer l'étape du moment l'est.
+
+## V0.48
+Onglet Exploiter restructuré en trois étapes visibles : 1 · Choisir un plan (les trois suggestions), 2 · Ajuster le plan (méthode, marge, capacité, rail, phases, dimensionnement de la fosse, repliés par défaut dans un panneau unique), 3 · Décider (un verdict coloré — projet solide, fragile ou perdant — avec la fourchette prudente à optimiste, avant les chiffres détaillés repliés dans « Pourquoi ce résultat »). Comparer deux plans et le calendrier restent disponibles, repliés, en bas de l'onglet.
+
+## V0.49
+Effectif de la carrière (src/quarry-workers.ts) : dix métiers embauchables (conducteur d'engins, opérateur de concassage-criblage, opérateur de lavage, chauffeur, mécanicien, laborantin, peseur, électricien, chef de poste, technicien eau) dans un panneau « Effectif » de l'entreprise, avec trois candidats générés par poste et par mois (nom, compétence, salaire). Chaque poste vacant tourne au régime de base ; un titulaire compétent améliore un mécanisme précis et déjà existant : tonnage extrait par poste, rotations de camions utiles, délai avant immobilisation de la flotte pour entretien, coûts d'exploitation, ou débit d'eau du lavage. Une masse salariale mensuelle est prélevée à l'avancée du mois. Les postes titulaires apparaissent comme de petits personnages visibles et animés dans la vue d'exploitation 3D, à l'installation correspondant à leur métier (première boucle d'animation continue de cette vue, jusque-là entièrement statique).
+
+## V0.50
+Facteur de concentration : chaque intervalle de forage au-dessus du seuil affiche, en plus de la teneur mesurée, son facteur de concentration par rapport à l'abondance moyenne de l'élément dans la croûte continentale (absent pour les gemmes et les granulats, où la notion ne s'applique pas). Nouvelle entrée de glossaire expliquant la notion, avec le contraste fer (facteur ~10) contre or (facteur ~250) pour donner une intuition.
+
+## V0.51
+Descriptions des levés alignées sur le cours et sur ce que le moteur simule : grandeur mesurée, cibles, piège d'interprétation. Correction : dans la province des gemmes, le levé « Minéraux indicateurs » affichait la définition de la géochimie des métaux. Glossaire : ajout d'Anomalie, et d'Électromagnétisme, Résistivité électrique et Sismique, signalés comme non proposés dans le jeu. Abondance crustale des platinoïdes relevée de 0,0005 à 0,001 g/t (platine et palladium cumulés).
+
+## V0.52
+Salaires de la carrière revus. Le coût employeur va d'environ 2 100 à 6 400 € par mois et monte plus vite que la compétence. Il est prélevé à chaque poste joué comme à l'avancée du mois, et figure dans le solde du poste et dans le bilan mensuel. Une équipe impayée est absente : le chantier tourne au régime de base. Chaque candidat affiche son effet chiffré. Correction : le conducteur, l'opérateur de concassage et l'opérateur de lavage n'avaient aucun effet réel en V0.49, car le plafond qu'ils relevaient n'était jamais atteint. Ils agissent maintenant sur le coût d'extraction, la capacité de concassage-criblage et la capacité de lavage. Ordre de grandeur sur le circuit de départ, compétence 80 : gain de 7 000 à 8 200 € par mois à plein régime, environ 2 300 € à 40 t/h, pour un salaire voisin de 4 800 €.
+
+## V0.53
+Personnages de la vue 3D agrandis : casque jaune et gilet orange, avec une taille minimale d'environ 34 pixels à l'écran quelle que soit la distance de la caméra. Ils passent devant les pastilles des installations. Une personne dont l'installation n'est pas construite apparaît près de la première installation du site, au lieu d'être invisible.
+
+## V0.54
+Géotechnicien, onzième métier de la carrière. Il autorise des talus le long des pistes, jusqu'à 3 m de déblai ou de remblai selon sa compétence. Le profil de la piste est alors celui dont la pente maximale est la plus faible, extrémités fixes ; la limite de transport reste à 15 %. Relever cette limite à 18 % a été mesuré puis écarté : environ 1 % de tracés débloqués en plus. Avec 3 m de talus, les tracés droits praticables de 40 à 100 m passent d'environ 5 à 17 % sur la plaine de départ. Poste vacant ou équipe impayée : les pistes reprennent la pente du terrain. Volume et coût des terrassements non comptés. Glossaire : Géotechnique, Déblai et remblai.
+
+## V0.55
+Quatre méthodes souterraines (src/ug-methods.ts) : chambres et piliers (couche à 25° au plus), sous-niveaux abattus (filon à 55° au moins ou amas), tranches remblayées (toutes géométries, minerai riche), foudroyage par blocs (amas d'au moins 100 m de haut sur 1 ha, extrait en colonnes complètes, avec affaissement en surface). La prévision utilise le pendage déduit des données du joueur : carottes, plan de filon ajusté, relevés à l'affleurement. Le résultat réel utilise le pendage vrai, bloc par bloc. Pendage inconnu : la prévision suppose la méthode adaptée, la VAN prudente la pénalise à moitié. Le débriefing isole l'effet du pendage. Le potentiel du monde compare la fosse et les quatre méthodes : les efficacités ne sont plus comparables à celles des versions précédentes. Les plans suggérés sont mis en mémoire et ne sont recalculés que si les données changent.
+
+## V0.56
+Choix du traitement (src/processing.ts) dans les provinces à sulfures (arc et mixte) : flottation, lixiviation en tas ou deux circuits. Le minerai situé au-dessus de la nappe est oxydé : il flotte mal et se dissout bien. Chaque bloc a sa récupération par métal, et l'investissement dépend du procédé. La réponse du minerai à la lixiviation varie d'un monde à l'autre. Un essai sur carotte à 80 000 $ la révèle ; sans lui, la prévision suppose 80 % et la VAN prudente 60 %. Le débriefing isole cet écart. La flottation, seul procédé implicite jusque-là, perd désormais une partie de l'oxydé : les VAN de ces deux provinces baissent et les scores ne sont pas comparables aux versions précédentes. Autres provinces : traitement inchangé. Calcul de coque de fosse réécrit, résultat identique, potentiel du monde en 2 à 4 s. Correction V0.55 : les coûts des chambres et piliers étaient réduits deux fois en carrière.
+
+## V0.57
+Nouvelle province « Latérites à nickel » (contexte néo-calédonien), choisie explicitement ou par code de classe (lettre T). Une nappe de péridotite est altérée sous climat tropical : l'épaisseur du profil dépend de la pente, du réseau hydrographique et des failles. Quatre traitements : export du brut, fusion en ferronickel, lixiviation acide sous pression, ou les deux usines. Le fer ne se vend pas, il sert à trier limonite et saprolite. Pas de mine souterraine (terrain tendre). L'estimation se fait à plat, en profondeur sous le sol. Forage en maille de 25 trous courts, propre à cette province. Atelier « Trier une latérite », schéma de formation, glossaire. Les mondes des autres provinces ne changent pas.
+
+## V0.58
+Note des ateliers dont les forages sont fournis (« Choisir un plan de mine », « Trier une latérite ») : 20 points pour la décision seule, au lieu de 10 points de prédiction impossibles à gagner. « Juger un modèle de blocs », qui se termine par un abandon demandé, n'est plus noté. Texte de la mission « Trouver le pluton » corrigé : l'intrusion affleure en partie.
+
+## V0.59
+La coordonnée N affichée croît désormais vers le nord (fonction northing, src/geology/engine.ts), en accord avec la flèche du nord. Le modèle interne garde sa ligne y croissante vers le sud ; les sauvegardes ne changent pas.
+
+## V0.60
+Les bornes « Nord min. » et « Nord max. » de la fosse suivent le même sens que la carte (flipNorth, src/mine.ts). La conversion se fait à l'affichage : les plans sauvegardés désignent toujours la même zone.
+
+## V0.61
+Bilan en texte (src/report.ts) : ouvert depuis le débriefing, ou depuis le bandeau d'une activité réussie ou échouée. Il reprend les prédictions, la décision, la fourchette de VAN, les causes de l'écart et la justification. Il est modifiable, et ne quitte le navigateur que si l'étudiant le copie.
+Justification : champ « Pourquoi ce choix ? » avant le lancement ou l'abandon. En atelier, en mission ou en classe, le jeu la demande une fois ; un second clic passe outre. Elle est sauvegardée avec la partie et verrouillée une fois le résultat connu.
+Page enseignant (src/teacher.ts), depuis « Défi du jour et classe » : séance de deux heures, liens, objectifs, prérequis, limites. Le corrigé n'y figure pas, car les étudiants peuvent l'ouvrir.
+
+## V0.62
+Corrections issues d'un parcours complet du TD : le menu « Vue » liste tous les levés acquis ; aucune roche n'est présélectionnée dans une prédiction, et le choix est redemandé à chaque trou ; le débriefing affiche la VAN réelle aux cours de référence ; l'atelier « Juger un modèle de blocs » indique le chemin exact pour abandonner.
+
+## V0.63
+Un bandeau « Nouvelle version en ligne » propose de recharger la page. Le jeu compare sa version à celle du service worker publié, au démarrage, toutes les cinq minutes et au retour sur l'onglet. Le texte précise ce que devient la partie ; « Plus tard » masque le bandeau jusqu'à la version suivante.
+
+## V0.64
+« Carotte flash » : dix carottes à reconnaître parmi dix-huit (dessin procédural, description à la loupe, tests de terrain contre un point). Les erreurs reviennent dans la série suivante. Accès par l'accueil ou par le lien ?carotte.
+
+## V0.65
+Descriptions de la Carotte flash contrôlées : densités du skarn, du gabbro et de la formation ferrifère, âge des fers rubanés, part des kimberlites exploitables, réaction du marbre dolomitique, dureté des micas, diagnostic de la cornéenne.
+Sources : modèles de gîtes de l'USGS (bulletin 1693, rapport 2013-1008), tables de densité Rocscience, université de Waterloo (calcaire et marbre), université du Minnesota (pyrite, chalcopyrite), Wikipédia (chromite, fers rubanés, kimberlite, latérites).
+Non confirmés par une source directe : réaction de la kimberlite à l'acide (déduite de sa pâte carbonatée), magnétisme de la péridotite serpentinisée.
+
+## V0.66
+Bouton « Voir mes forages dans GeoModeler » sous la liste des forages : les trous, leurs roches, leurs teneurs et le relief s'ouvrent dans l'outil de modélisation 3D. Rien de ce que le joueur n'a pas foré n'est transmis. Hors du site publié, ou si le navigateur refuse, un fichier à glisser dans GeoModeler est téléchargé à la place.

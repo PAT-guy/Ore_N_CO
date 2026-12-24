@@ -4,14 +4,19 @@ import type { Hole } from './drill';
 import type { EnvContext } from './geology/environment';
 import type { Province } from './geology/province';
 import { mulberry32 } from './rng';
+import { trueLeach, type OreKind } from './processing';
+import { trueDip } from './ug-methods';
+
+type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'ore' | 'density' | 'soft'>;
+export type EstimateTerrain = Pick<World, 'seed' | 'env' | 'river' | 'topZ'> & { province: EconomicProvince };
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
 export const BX = 4, BY = 4, BZ = 2;
 export const NBX = NX / BX, NBY = NY / BY, NBZ = NZ / BZ;
 export const bidx = (i: number, j: number, k: number) => (k * NBY + j) * NBX + i;
 
-const DENSITY = 2.8; // t/m3
-const BLOCK_T = BX * BY * BZ * CELL_M ** 3 * DENSITY;
+export const BLOCK_DENSITY = 2.8; // t/m3
+const BLOCK_M3 = BX * BY * BZ * CELL_M ** 3;
 
 export interface Econ {
   /** multiplicateur de cours par substance, tiré de la graine */
@@ -37,6 +42,12 @@ export interface Econ {
   forbidden: Uint8Array | null;
   /** coûts propres à la province (gemmes), sinon null */
   costs: { mine: number; proc: number; fixed: number; perMt: number } | null;
+  /** province à minerai radioactif (uranium) : voir mine.ts, PERMIT.uranium */
+  uranium: boolean;
+  /** famille de minerai qui ouvre le choix du procédé de traitement, sinon indéfini */
+  ore?: OreKind;
+  /** terrain tendre : coûts propres à la fosse */
+  soft?: { mine: number; fixed: number };
 }
 
 /** Distance minimale d'exclusion autour des habitations (cellules de 10 m) et le long de la rivière. */
@@ -50,7 +61,7 @@ export function villageFor(seed: number): { x: number; y: number; r: number } {
 }
 
 /** Colonnes de blocs où la carrière est interdite : autour des habitations et le long de la rivière. */
-export function forbiddenColumns(w: World, v: { x: number; y: number; r: number }): Uint8Array {
+export function forbiddenColumns(w: Pick<World, 'river'>, v: { x: number; y: number; r: number }): Uint8Array {
   const f = new Uint8Array(NBX * NBY);
   for (let j = 0; j < NBY; j++)
     for (let i = 0; i < NBX; i++) {
@@ -64,13 +75,16 @@ export function forbiddenColumns(w: World, v: { x: number; y: number; r: number 
 }
 
 /** Cours des métaux propres au monde : de 0,8 à 1,3 fois la référence. */
-export function makeEcon(seed: number, env: EnvContext, prov: Province): Econ {
+export function makeEcon(seed: number, env: EnvContext, prov: EconomicProvince): Econ {
   const r = mulberry32(seed * 31 + 7);
   const mult = [0, 1, 2, 3].map(() => (prov.quarry ? 0.9 + 0.2 * r() : 0.8 + 0.5 * r()));
   const q = prov.quarry;
   const townKm = q ? Math.round(4 + 28 * mulberry32(seed * 53 + 11)()) : 0;
   return {
     costs: prov.costs ?? null,
+    uranium: prov.radioactive ?? false,
+    ore: prov.ore,
+    soft: prov.soft,
     quarry: q ? { mine: q.mine, proc: q.proc, fixed: q.fixed, perMt: q.perMt, townKm, transport: townKm * q.perTkm, village: villageFor(seed) } : null,
     forbidden: null,
     mult,
@@ -98,6 +112,8 @@ export interface BlockModel {
   cat: Uint8Array;
   /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
   relVar: Float32Array;
+  /** 1 si le krigeage a calculé une variance pour ce bloc. */
+  hasEstimate: Uint8Array;
   /** variogramme de la teneur composite, utilisé pour la classification */
   variogram?: Variogram;
   /** variogrammes par substance (cuivre, or, plomb + zinc, fer) */
@@ -107,26 +123,31 @@ export interface BlockModel {
   econ: Econ;
   /** plan de filon aurifère ajusté sur les forages, s'il existe */
   goldPlane?: Plane;
+  /** réponse du minerai à la lixiviation : vraie pour le modèle réel, connue après un essai pour l'estimation */
+  leach?: number;
+  /** pendage du minerai par bloc : vérité pour le modèle réel, indices du joueur pour l'estimation (voir ug-methods.ts) */
+  dipAt?: (b: number) => number | null | undefined;
 }
 
 export interface Variogram { c0: number; c: number; a: number; pairs: number; fitted: boolean }
 
-const econFor = (w: World) => {
+const econFor = (w: EstimateTerrain) => {
   const e = makeEcon(w.seed, w.env, w.province);
   if (e.quarry) e.forbidden = forbiddenColumns(w, e.quarry.village);
   return e;
 };
 
-const emptyModel = (w: World): BlockModel => ({
+const emptyModel = (w: EstimateTerrain): BlockModel => ({
   econ: econFor(w),
   grade: COMMODITIES.map(() => new Float32Array(NBX * NBY * NBZ)),
   tonnes: new Float32Array(NBX * NBY * NBZ),
   depthM: new Float32Array(NBX * NBY * NBZ),
   cat: new Uint8Array(NBX * NBY * NBZ),
   relVar: new Float32Array(NBX * NBY * NBZ).fill(1),
+  hasEstimate: new Uint8Array(NBX * NBY * NBZ),
 });
 
-function geometry(w: World, m: BlockModel) {
+function geometry(w: Pick<EstimateTerrain, 'topZ' | 'province'>, m: BlockModel) {
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
@@ -137,7 +158,7 @@ function geometry(w: World, m: BlockModel) {
         const cx = i * BX + BX / 2, cy = j * BY + BY / 2;
         top = w.topZ[Math.floor(cy) * NX + Math.floor(cx)];
         const b = bidx(i, j, k);
-        m.tonnes[b] = (solid / (BX * BY * BZ)) * BLOCK_T;
+        m.tonnes[b] = (solid / (BX * BY * BZ)) * BLOCK_M3 * (w.province.density ?? BLOCK_DENSITY);
         m.depthM[b] = Math.max(0, (top - (k * BZ + BZ / 2)) * CELL_M);
       }
 }
@@ -164,6 +185,8 @@ export function trueModel(w: World): BlockModel {
         for (let s = 0; s < 4; s++) m.grade[s][b] = n ? sum[s] / n : 0;
         m.cat[b] = CAT_INDICATED;
       }
+  m.dipAt = trueDip(w, m);
+  m.leach = trueLeach(w.seed);
   return m;
 }
 
@@ -241,7 +264,7 @@ interface Sample { x: number; y: number; z: number; h: number; g: number[]; comp
 /** rapport de continuité horizontale sur verticale, estimé sur les forages (1,5 par défaut) */
 let vaniso = 1.5;
 
-function collectSamples(_w: World, holes: Hole[]): Sample[] {
+function collectSamples(holes: Hole[]): Sample[] {
   const out: Sample[] = [];
   holes.forEach((h, hi) => {
     for (let k = 0; k < h.cells; k++) {
@@ -423,11 +446,15 @@ export function fitGoldPlane(samples: Sample[], seed: number): Plane | null {
 const MAX_SAMPLES = 12, MAX_PER_HOLE = 4;
 
 /** Estimation par krigeage ordinaire. Classification par la variance du composite, teneurs par variogramme propre à chaque substance. */
-export function estimateModel(w: World, holes: Hole[], perSubstance = true, anisotropy = true): BlockModel {
+export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = true, anisotropy = true): BlockModel {
   const m = emptyModel(w);
   geometry(w, m);
   if (!holes.length) return m;
-  const samples = collectSamples(w, holes);
+  const samples = collectSamples(holes);
+  // latérite : le minerai suit la surface ; on estime « à plat », en profondeur sous le sol et non en altitude
+  const flat = w.province.ore === 'laterite';
+  const ground = (x: number, y: number) => w.topZ[Math.max(0, Math.min(NY - 1, Math.floor(y))) * NX + Math.max(0, Math.min(NX - 1, Math.floor(x)))];
+  if (flat) for (const s of samples) s.z -= ground(s.x, s.y);
   vaniso = fitAnisotropy(samples);
   m.anisotropy = vaniso;
   const vgs = fitVariograms(samples);
@@ -435,14 +462,14 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true, anis
   m.variogram = vg;
   m.variograms = vgs.slice(0, 4);
   const sill = vg.c0 + vg.c;
-  const plane = anisotropy ? fitGoldPlane(samples, w.seed) : null;
+  const plane = anisotropy && w.province.ore !== 'laterite' ? fitGoldPlane(samples, w.seed) : null;
   m.goldPlane = plane ?? undefined;
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)
       for (let i = 0; i < NBX; i++) {
         const b = bidx(i, j, k);
         if (m.tonnes[b] <= 0) continue;
-        const cx = i * BX + BX / 2, cy = j * BY + BY / 2, cz = k * BZ + BZ / 2;
+        const cx = i * BX + BX / 2, cy = j * BY + BY / 2, cz = k * BZ + BZ / 2 - (flat ? ground(cx, cy) : 0);
         const cand: { s: Sample; d: number }[] = [];
         for (const s of samples) {
           if (Math.hypot(s.x - cx, s.y - cy) > SEARCH_H || Math.abs(s.z - cz) > SEARCH_V) continue;
@@ -505,6 +532,7 @@ export function estimateModel(w: World, holes: Hole[], perSubstance = true, anis
         const variance = comp.variance;
         const rel = Math.max(0, Math.min(1, variance / (sill || 1)));
         m.relVar[b] = rel;
+        m.hasEstimate[b] = 1;
         m.cat[b] = perHole.size >= 2 && rel < 0.5 ? CAT_INDICATED : rel < 0.9 ? CAT_INFERRED : CAT_NONE;
       }
   return m;

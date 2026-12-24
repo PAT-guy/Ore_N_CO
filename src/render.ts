@@ -1,6 +1,7 @@
 import { COMMODITIES, ROCK_INFO } from './geology/rocks';
 import { ALT_INFO, NX, NY, NZ, idx, type World } from './geology/engine';
 import { BX, BY, BZ, CAT_INFERRED, CAT_NONE, bidx, netValue, type BlockModel } from './blocks';
+import { blockMargin, type Plan } from './mine';
 
 export type ViewMode = 'surface' | 'slice' | 'secEW' | 'secNS' | 'relief' | 'survey' | 'blocks' | 'blocksSec' | 'interpSec';
 
@@ -50,10 +51,18 @@ export interface RenderOpts {
   overlay: number; // -1 aucun, sinon indice de substance
   survey?: SurveyLayer;
   blocks?: BlockModel;
+  uncertainty?: boolean;
   /** masque la végétation (debug) */
   hideVeg?: boolean;
   /** échantillons de forage connus, pour la coupe interprétative */
   samples?: { px: number[]; py: number[]; pz: number[]; rock: number[] }[];
+  /** surligne les blocs inférés qui seraient rentables à ce plan : cibles pour le prochain forage */
+  targets?: Plan;
+}
+
+export function uncertaintyColor(value: number): [number, number, number] {
+  const v = Math.max(0, Math.min(1, value));
+  return [49 + 186 * v, 163 - 26 * v, 188 - 130 * v];
 }
 
 const STOPS: [number, number, number][] = [[48, 18, 150], [30, 110, 235], [30, 200, 200], [90, 210, 80], [245, 220, 40], [240, 110, 30], [200, 20, 30]];
@@ -69,8 +78,10 @@ export function viewSize(mode: ViewMode): [number, number] {
   return mode === 'secEW' || mode === 'secNS' || mode === 'blocksSec' || mode === 'interpSec' ? [NX, NZ] : [NX, NY];
 }
 
-/** Couleur d'un bloc : vert si rentable, rouge sinon, pâle s'il est seulement inféré. */
-export function blockColor(m: BlockModel, b: number): [number, number, number] {
+/** Couleur d'un bloc : vert si rentable, rouge sinon, pâle s'il est seulement inféré ;
+ * orange si inféré et rentable au plan donné (cible pour le prochain forage). */
+export function blockColor(m: BlockModel, b: number, targets?: Plan): [number, number, number] {
+  if (targets && m.cat[b] === CAT_INFERRED && blockMargin(m, m, b, targets) >= targets.cutoff) return [235, 155, 40];
   const nv = netValue(m, b);
   const pale = m.cat[b] === CAT_INFERRED ? 0.55 : 1;
   const c: [number, number, number] = nv > 0
@@ -108,6 +119,18 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         else put(col, colormap((v - lo) / (hi - lo || 1)), 0.55 + 0.45 * shade[col]);
       }
     }
+  } else if (o.uncertainty && o.blocks) {
+    const model = o.blocks;
+    const section = o.mode === 'blocksSec';
+    for (let row = 0; row < H; row++) for (let x = 0; x < NX; x++) {
+      const y = section ? o.pos : row;
+      const z = section ? NZ - 1 - row : o.pos;
+      const p = row * NX + x;
+      if (z > w.topZ[y * NX + x]) { put(p, [24, 31, 44]); continue; }
+      const b = bidx(Math.floor(x / BX), Math.floor(y / BY), Math.floor(z / BZ));
+      const color: [number, number, number] = model.hasEstimate[b] ? uncertaintyColor(model.relVar[b]) : [83, 91, 107];
+      put(p, color, x % BX === 0 || (section ? z % BZ === 0 : y % BY === 0) ? 0.82 : 1);
+    }
   } else if (o.mode === 'blocks' && o.blocks) {
     const m = o.blocks;
     const k = Math.min(NZ - 1, Math.max(0, o.pos)) / BZ | 0;
@@ -118,7 +141,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         const zc = Math.min(NZ - 1, k * BZ);
         const i = idx(x, y, Math.min(zc, w.topZ[col]));
         if (m.cat[b] === CAT_NONE || m.tonnes[b] <= 0) { put(col, ROCK_INFO[w.rock[i]].color, shade[col] * 0.3); continue; }
-        put(col, blockColor(m, b), x % BX === 0 || y % BY === 0 ? 0.85 : 1);
+        put(col, blockColor(m, b, o.targets), x % BX === 0 || y % BY === 0 ? 0.85 : 1);
       }
     }
   } else if (o.mode === 'interpSec') {
@@ -152,7 +175,7 @@ export function renderView(w: World, shade: Float32Array, o: RenderOpts): ImageD
         if (z > w.topZ[y * NX + x]) { put(p, [150 - z, 190 - z, 230 - z / 2]); continue; }
         const b = bidx((x / BX) | 0, (y / BY) | 0, (z / BZ) | 0);
         if (m.cat[b] === CAT_NONE || m.tonnes[b] <= 0) { put(p, ROCK_INFO[w.rock[idx(x, y, z)]].color, 0.3); continue; }
-        put(p, blockColor(m, b), x % BX === 0 || z % BZ === 0 ? 0.85 : 1);
+        put(p, blockColor(m, b, o.targets), x % BX === 0 || z % BZ === 0 ? 0.85 : 1);
       }
   } else if (o.mode === 'surface' || o.mode === 'relief') {
     for (let y = 0; y < NY; y++) {

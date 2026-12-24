@@ -12,9 +12,9 @@ describe('provinces magmatiques', () => {
   const arc = generateWorld(4, undefined, 'arc');
   const lay = generateWorld(4, undefined, 'layered');
 
-  it('la province dépend de la graine entre les deux provinces magmatiques et peut être forcée', () => {
+  it('la province dépend de la graine entre les provinces magmatiques et peut être forcée', () => {
     const ids = new Set(Array.from({ length: 40 }, (_, i) => provinceFor(i + 1).id));
-    expect(ids).toEqual(new Set(['arc', 'layered']));
+    expect(ids).toEqual(new Set(['arc', 'layered', 'granite']));
     expect(provinceFor(1, 'mixte').id).toBe('mixte');
   });
 

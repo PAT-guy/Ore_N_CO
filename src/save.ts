@@ -1,3 +1,8 @@
+import type { QuarryCompany } from './quarry-operations';
+import type { QuarryShiftState } from './quarry-shift';
+import type { SiteProduction } from './site-production';
+import type { SiteLayout } from './site-layout';
+import type { FieldNote } from './field-notes';
 import type { ContextId } from './geology/environment';
 import type { ProvinceId } from './geology/province';
 import type { World } from './geology/engine';
@@ -8,7 +13,7 @@ import type { Measure, Trace } from './interp';
 /** Version du format de sauvegarde. À incrémenter quand le contenu change de forme. */
 export const SAVE_FORMAT = 1;
 /** Version du jeu : une sauvegarde d'une autre version est refusée si le monde a changé (empreinte). */
-export const GAME_VERSION = 'V0.41';
+export const GAME_VERSION = 'V0.66';
 const KEY = 'orenco-save';
 
 export interface SavedHole { x: number; y: number; cells: number; az: number; plunge: number; cost: number; bulk?: boolean }
@@ -32,8 +37,19 @@ export interface SaveData {
   surveys: SavedSurvey[];
   traces: Trace[];
   measures: Measure[];
+  /** essai de lixiviation payé */
+  leachTest?: boolean;
+  /** justification écrite avant la décision */
+  reason?: string;
   plan: Plan;
   designing: boolean;
+  notes?: FieldNote[];
+  comparison?: Plan;
+  quarryCompany?: QuarryCompany;
+  quarryOperating?: boolean;
+  siteLayout?: SiteLayout;
+  siteProduction?: SiteProduction;
+  quarryShift?: QuarryShiftState;
 }
 
 /** Empreinte courte du monde (relief et roches de surface), stable pour une même version du moteur. */

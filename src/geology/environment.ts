@@ -36,6 +36,9 @@ export const CONTEXTS: Record<ContextId, EnvContext> = {
   jungle: { id: 'jungle', label: 'Jungle équatoriale', base: 42, amp: 15, plateau: false, riverArea: 40, carve: 5, veg: 0.92, wt: 3, wet: 1.0, allu: 1.2, drill: 1.15, capex: 1.2, opex: 1.15 },
 };
 
+/** Climat de la jungle, relief de plateaux séparés par des vallées, maquis clairsemé : le cadre des latérites à nickel. */
+export const TROPICAL_PLATEAU: EnvContext = { ...CONTEXTS.jungle, label: 'Plateaux tropicaux humides', base: 44, amp: 18, plateau: true, riverArea: 160, carve: 6, veg: 0.35, wt: 5, allu: 0.45 };
+
 export const CONTEXT_IDS = Object.keys(CONTEXTS) as ContextId[];
 
 /** Contexte tiré de la graine, avec un générateur indépendant de celui de la géologie. */

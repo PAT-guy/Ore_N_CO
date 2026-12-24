@@ -1,3 +1,4 @@
+import { northing, NY as NY_, CELL_M as CELL_M_ } from '../src/geology/engine';
 import { describe, expect, it } from 'vitest';
 import { generateWorld, NX, NY, idx } from '../src/geology/engine';
 import { Rock } from '../src/geology/rocks';
@@ -50,4 +51,9 @@ describe('moteur géologique', () => {
     }
     if (nt && nd) expect(top / nt).toBeGreaterThan(deep / nd);
   });
+});
+
+it('la coordonnée N croît vers le nord, en haut de la carte', () => {
+  expect(northing(0)).toBe((NY_ - 1) * CELL_M_);
+  expect(northing(NY_ - 1)).toBe(0);
 });

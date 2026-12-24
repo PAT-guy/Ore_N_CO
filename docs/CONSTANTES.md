@@ -28,8 +28,14 @@ Chaque valeur chiffrée du jeu est confrontée à un repère publié. Statuts : 
 | Coût de forage carotté | 150 $/m | NRCan 2024 : 284 $CA/m tout compris ; tarifs 110 à 250 $/m hors analyses | aligné (bas de fourchette) |
 | Coût minier fosse | 10 $/t déplacée (minerai et stérile) | 2 à 3 $/t déplacée | ajusté (voir décisions) |
 | Coût minier souterrain | 45 $/t | Ordre de grandeur publié 30 à 80 $/t selon méthode | non sourcé précisément |
+| Méthodes souterraines, coût minier | x0,6 chambres et piliers, x1 sous-niveaux, x1,35 tranches remblayées, x0,25 foudroyage | Hiérarchie classique des coûts entre méthodes | hiérarchie réaliste, valeurs choisies pour le jeu |
+| Méthodes souterraines, extraction et dilution | piliers laissés 25 % ; dilution 5, 8, 4 et 20 % | - | non sourcé |
+| Méthode inadaptée au pendage | jusqu'à -35 % de récupération, +25 points de dilution, +40 % de coût | - | choix de jeu |
 | Traitement | 34 $/t | Concentrateurs de porphyre 5,6 à 11,3 $/t (Southern Copper, études 2025) | ajusté (voir décisions) |
 | Capex | 150 à 250 M$ fixes + 110 M$ par Mt/an | Intensité capitalistique des projets cuivre 2020-2025 : 30 à 60 k$ par t de cuivre annuelle | simplifié |
+| Lixiviation en tas | 12 $/t, 45 M$ par Mt/an ; deux circuits : +100 M$ | Bien moins chère qu'un concentrateur | hiérarchie réaliste, valeurs choisies pour le jeu |
+| Récupération relative (cuivre, or, plomb-zinc) | flottation sur oxydé x0,35, x0,75, x0,4 ; lixiviation sur oxydé x1, x1,15, 0 ; sur sulfuré x0,25, x0,55, 0 | - | non sourcé |
+| Réponse à la lixiviation | 55 à 105 % selon le monde, 80 % supposés sans essai ; essai 80 000 $ | - | choix de jeu |
 | Taux d'actualisation | 10 % | Standard des études NI 43-101 : 5 à 10 % | aligné |
 | Impôt | 30 % | Taux d'impôt sur les sociétés courants 25 à 35 % | aligné |
 | Redevance | 3 % des revenus | Redevances NSR courantes 1 à 5 % | aligné |
@@ -95,3 +101,38 @@ Tronc commun à toutes les exploitations, montants différents (src/mine.ts, PER
 Le capex est dépensé pendant la dernière année d'instruction, la production démarre ensuite : l'attente pèse par l'actualisation à 10 %. Surface touchée = colonnes de blocs exploitées × 0,16 ha.
 
 Carrière seulement : un bloc à moins de 200 m (NUISANCE_CELLS = 20) de la zone interdite du village coûte 15 % de plus à exploiter (tirs limités, arrosage, merlons) et ajoute un an d'instruction.
+
+## Granite à métaux rares (V0.42)
+
+Nouvelle province (src/geology/province.ts, PROVINCES.granite) : pegmatites à lithium et tantale, greisens et skarns à étain-tungstène, filons et épisyénites uranifères, sur le modèle de gîtes français (Echassières/Allier, Montbelleux, Abbaretz, Limousin).
+
+| Grandeur | Jeu | Repère publié | Statut |
+|---|---|---|---|
+| Lithium (rev0) | 318 $ par 1 % de teneur et par tonne (0,6 × 530) | Li2CO3 environ 10 000 $/t ; converti en équivalent Li métal puis décoté (récupération 0,6) | simplifié, ordre de grandeur |
+| Étain + tungstène (rev0) | 155 $ par 1 % et par tonne (0,5 × 310) | Étain LME environ 31 000 $/t, tungstène (APT) environ 310 $/mtu ; commodité combinée, pas de distinction Sn/W dans le modèle | simplifié |
+| Uranium (rev0) | 935 $ par 1 % et par tonne (0,5 × 1870) | U3O8 environ 85 $/lb (187 $/kg) ; teneur de coupure basse (0,05 %) reflète la richesse réelle des filons du Limousin | simplifié |
+| Tantale, coltan (rev0) | 0,08 $ par g/t et par tonne (0,4 × 0,2) | Tantale environ 220 $/kg contenu ; sous-produit à faible teneur (g/t) | simplifié |
+| Dureté greisen | 0,95 | Quartz et muscovite, roche compétente comme le granite sain | simplifié |
+| Dureté épisyénite | 0,35 | Granite décalcifié et poreux, s'érode plus vite que le granite sain | simplifié |
+| Radiométrie (uranium) | signal lu sur la seule cellule exposée, x0,08 sous alluvion, x(1-0,85×végétation) | La radiométrie gamma ne pénètre que quelques décimètres de roche, contrairement à la géochimie des sols qui intègre sur plusieurs mètres | aligné (principe physique) |
+| Permis uranium | 5 ans, 15 M$, fermeture 1,2 M$/ha (10 M$ souterrain 60 M$) | Sûreté radiologique et surveillance des résidus sur le très long terme (cas du Limousin) ; montants non sourcés précisément | ajusté, surcharge volontaire |
+
+Décision : la surtaxe de fermeture/instruction de l'uranium (PERMIT.uranium) s'applique à toute mine de la province, pas seulement à la part du gisement réellement uranifère — simplification pédagogique assumée (toute exploitation y gère des stériles potentiellement radioactifs). Les prix du marché réel (src/market.ts) pour lithium, étain-tungstène et uranium sont affichés en texte informatif seulement (`realPerUnit: null`) : convertir un cours de métal en $ par unité de teneur minerai, en particulier pour une commodité combinée Sn+W, demandait des hypothèses de stœchiométrie et de récupération que je n'étais pas en mesure de sourcer avec assez de confiance pour les afficher comme un écart chiffré fiable.
+
+Mesure sur 12 mondes (grille de forage fixe, connaissance parfaite) : résultats dans le même ordre de grandeur que les autres provinces (centaines de millions de $ de VAN, positifs ou négatifs selon si le gisement est atteint), pas d'explosion ni de rentabilité systématique.
+
+## Latérites à nickel (V0.57)
+
+| Grandeur | Jeu | Repère | Statut |
+|---|---|---|---|
+| Profil | cuirasse, limonite (Ni 1 à 1,5 %, Fe 42 à 52 %), saprolite (Ni 1,3 à 4 %, Fe 10 à 22 %), péridotite (Ni 0,25 %) | Ordres de grandeur classiques des latérites sur péridotite | simplifié, non sourcé précisément |
+| Épaisseur du profil | jusqu'à environ 100 m, davantage près des failles | Souvent 20 à 60 m | exagéré : une cellule du modèle fait 10 m |
+| Limite limonite et saprolite | 30 % de fer | Tri réel par le fer et la magnésie | simplifié |
+| Densité en place | 1,5 t/m3 | Matériau poreux et humide | ordre de grandeur |
+| Export du brut | 22 $/t, 25 M$ par Mt/an, 46 % du nickel de la saprolite payé, 15 % pour la limonite | - | choix de jeu |
+| Fusion en ferronickel | 62 $/t, 185 M$ par Mt/an, cobalt non payé | Investissements réels bien plus élevés | choix de jeu |
+| Lixiviation acide sous pression | 40 $/t, 180 M$ par Mt/an, 45 % du nickel sur saprolite | Investissements réels bien plus élevés | choix de jeu |
+| Fusion et lixiviation acide | 185 M$ par Mt/an, plus 340 M$ | - | choix de jeu |
+| Cobalt, scandium | 250 $ par % et par tonne ; scandium 0,06 $ par g/t | Cobalt très volatil ; scandium : marché minuscule | non sourcé |
+
+Mesure sur 12 mondes, 5 mailles de 25 trous de 100 m sur les pentes douces (environ 2,3 M$) : la VAN prudente est positive dans 6 mondes, dont 5 gagnent réellement. Les 6 mondes à VAN prudente négative perdent tous de l'argent.

@@ -2,6 +2,7 @@ export const Rock = {
   Air: 0, Alluvium: 1, Sandstone: 2, Shale: 3, Limestone: 4, Volcanics: 5, Schist: 6,
   Granite: 7, Porphyry: 8, Skarn: 9, Hornfels: 10, Iron: 11, CarbShale: 12,
   Peridotite: 13, Pyroxenite: 14, Gabbro: 15, Anorthosite: 16, Chromitite: 17, Kimberlite: 18, Pegmatite: 19, Marble: 20,
+  Greisen: 21, Episyenite: 22, Ferricrete: 23, Limonite: 24, Saprolite: 25,
 } as const;
 
 export interface RockInfo { name: string; color: [number, number, number]; competent: boolean }
@@ -28,6 +29,11 @@ export const ROCK_INFO: RockInfo[] = [
   { name: 'Kimberlite', color: [70, 110, 90], competent: false },
   { name: 'Pegmatite', color: [255, 225, 240], competent: true },
   { name: 'Marbre', color: [223, 232, 239], competent: true },
+  { name: 'Greisen', color: [196, 201, 172], competent: true },
+  { name: 'Épisyénite', color: [214, 140, 120], competent: true },
+  { name: 'Cuirasse ferrugineuse', color: [122, 52, 38], competent: true },
+  { name: 'Limonite (latérite)', color: [214, 128, 52], competent: false },
+  { name: 'Saprolite (péridotite altérée)', color: [196, 200, 110], competent: false },
 ];
 
 export interface Commodity {
@@ -39,13 +45,15 @@ export interface Commodity {
   /** seuil de coupure en teneur réelle */
   cutoff: number;
   color: [number, number, number];
+  /** abondance moyenne dans la croûte continentale, même unité que la teneur ; absent si la notion ne s'applique pas (gemmes, granulats) */
+  crust?: number;
 }
 
 export const COMMODITIES: Commodity[] = [
-  { key: 'cu', name: 'Cuivre', unit: '%', factor: 3, cutoff: 0.3, color: [255, 140, 40] },
-  { key: 'au', name: 'Or', unit: 'g/t', factor: 12, cutoff: 1, color: [255, 235, 60] },
-  { key: 'pz', name: 'Plomb + zinc', unit: '%', factor: 14, cutoff: 3, color: [60, 170, 255] },
-  { key: 'fe', name: 'Fer', unit: '%', factor: 68, cutoff: 50, color: [235, 70, 70] },
+  { key: 'cu', name: 'Cuivre', unit: '%', factor: 3, cutoff: 0.3, color: [255, 140, 40], crust: 0.0027 },
+  { key: 'au', name: 'Or', unit: 'g/t', factor: 12, cutoff: 1, color: [255, 235, 60], crust: 0.004 },
+  { key: 'pz', name: 'Plomb + zinc', unit: '%', factor: 14, cutoff: 3, color: [60, 170, 255], crust: 0.0078 },
+  { key: 'fe', name: 'Fer', unit: '%', factor: 68, cutoff: 50, color: [235, 70, 70], crust: 5.6 },
 ];
 
 /** Remplace en place la définition des quatre substances (propres à la province du monde en cours). */
