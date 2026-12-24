@@ -277,3 +277,6 @@ Un bandeau « Nouvelle version en ligne » propose de recharger la page. Le jeu 
 Descriptions de la Carotte flash contrôlées : densités du skarn, du gabbro et de la formation ferrifère, âge des fers rubanés, part des kimberlites exploitables, réaction du marbre dolomitique, dureté des micas, diagnostic de la cornéenne.
 Sources : modèles de gîtes de l'USGS (bulletin 1693, rapport 2013-1008), tables de densité Rocscience, université de Waterloo (calcaire et marbre), université du Minnesota (pyrite, chalcopyrite), Wikipédia (chromite, fers rubanés, kimberlite, latérites).
 Non confirmés par une source directe : réaction de la kimberlite à l'acide (déduite de sa pâte carbonatée), magnétisme de la péridotite serpentinisée.
+
+## V0.66
+Bouton « Voir mes forages dans GeoModeler » sous la liste des forages : les trous, leurs roches, leurs teneurs et le relief s'ouvrent dans l'outil de modélisation 3D. Rien de ce que le joueur n'a pas foré n'est transmis. Hors du site publié, ou si le navigateur refuse, un fichier à glisser dans GeoModeler est téléchargé à la place.
