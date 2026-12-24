@@ -19,6 +19,7 @@ import { RIVER_COLOR, VEG_COLOR, surfaceCanvas } from './map-style';
 import { colormap, hillshade, renderView, viewSize, VIEW_LABELS, type SurveyLayer, type ViewMode } from './render';
 import { BX, BY, BZ, NBX, NBY, NBZ, estimateModel, HOUSE_BUFFER, villageFor, makeEcon, summarize, trueModel, type BlockModel, type Summary } from './blocks';
 import { analyse, depositLocations, openDebrief, openSheets } from './debrief';
+import { GEOMODELER_KEY, GEOMODELER_URL, toGeoModeler } from './geomodeler';
 import { ATELIERS, MISSIONS, makeClassCode, parseClassCode, readProgress, saveProgress, unlocked, type Scenario } from './scenarios';
 import { isProcessFor, LEACH_ASSUMED, LEACH_PRUDENT, LEACH_TEST_COST, LIMONITE_FE, PROCESS_SETS, PROCESSES, trueLeach, type Process } from './processing';
 import { isUgMethod, misfit, oreEvidence, UG_METHODS, type OreEvidence, type UgMethod } from './ug-methods';
@@ -1729,6 +1730,8 @@ function coreTable(h: Hole): string {
 
 function holeList() {
   const box = $('holes');
+  $('geoModeler').hidden = !holes.length;
+  $('geoModelerStatus').textContent = '';
   box.innerHTML = holes.length ? '' : '<span class="hint">Aucun forage. Choisis l\'outil « Forer », place le trou sur la carte, puis valide.</span>';
   holes.forEach((h) => {
     const el = document.createElement('div');
@@ -3011,6 +3014,17 @@ function downloadJson(value: unknown, name: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+$('openGeoModeler').onclick = () => {
+  const data = toGeoModeler(world, holes, scenario?.title ?? `Monde ${world.seed}`);
+  const byFile = (why: string) => {
+    downloadJson(data, `forages-geomodeler-${world.seed}.json`);
+    $('geoModelerStatus').textContent = `${why} Le fichier de tes forages est téléchargé : glisse-le dans GeoModeler (${GEOMODELER_URL}).`;
+  };
+  // Hors du site publié, les deux pages ne partagent pas leur stockage.
+  if (location.origin !== new URL(GEOMODELER_URL).origin) return byFile('Transfert direct impossible depuis cette adresse.');
+  try { localStorage.setItem(GEOMODELER_KEY, JSON.stringify(data)); } catch { return byFile('Le navigateur a refusé le transfert direct.'); }
+  if (!window.open(`${GEOMODELER_URL}#forages`, 'geomodeler')) { localStorage.removeItem(GEOMODELER_KEY); byFile('Le navigateur a bloqué l’ouverture de l’onglet.'); }
+};
 $('exportBtn').onclick = () => {
   downloadJson(snapshot(), `ore-n-co-${world.seed}-${new Date().toISOString().slice(0, 10)}.json`);
   $('saveMsg').textContent = 'Fichier exporté. Si rien n’est téléchargé, utilise « Copier » et colle le texte dans un fichier.';
