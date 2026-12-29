@@ -445,7 +445,7 @@ export const SCHEMAS: SchemaEntry[] = [
 ];
 
 export const FORMATION: Record<string, Step[]> = {
-  gemmes: GEMS, carriere: QUARRY, arc: ARC, laterite: LATERITE, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
+  gemmes: GEMS, carriere: QUARRY, arc: ARC, laterite: LATERITE, vms: VMS, layered: LAYERED, mixte: [...ARC.slice(0, 3), ...LAYERED.slice(2, 3), ...ARC.slice(4)] };
 SCHEMAS.find((e) => e.id === 'mixte')!.steps = FORMATION.mixte;
 
 /** Lance la séquence dans un canvas, étape par étape. Renvoie une fonction d'arrêt. */

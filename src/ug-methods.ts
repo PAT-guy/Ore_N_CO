@@ -56,6 +56,7 @@ function shapeOf(rock: number, slot: number, province: string): Shape {
   if (rock === Rock.Pegmatite || rock === Rock.Episyenite) return 'filon';
   if (province === 'gemmes' && rock === Rock.CarbShale) return 'filon';
   if (slot === 1 && (province === 'arc' || province === 'mixte') && rock !== Rock.Alluvium && rock !== Rock.Skarn) return 'filon';
+  if (province === 'vms' && rock === Rock.Volcanics) return 'amas'; // stockwork
   return MASSIVE.has(rock) ? 'amas' : 'couche';
 }
 
@@ -109,7 +110,7 @@ export function oreEvidence(model: BlockModel, holes: Hole[], measures: Measure[
   const shape = (['couche', 'filon', 'amas'] as const).reduce((a, b) => count(b) > count(a) ? b : a);
   const kept = hits.filter(h => h.shape === shape);
   const seen = `Forages minéralisés : ${kept.length} sur ${hits.length}`;
-  if (shape === 'amas') return { shape, dip: null, text: `${seen} dans une roche massive (granite, porphyre, skarn ou kimberlite) : le gisement ressemble à un amas, sans pendage à mesurer.` };
+  if (shape === 'amas') return { shape, dip: null, text: `${seen} dans une roche massive (granite, porphyre, skarn, kimberlite ou stockwork) : le gisement ressemble à un amas, sans pendage à mesurer.` };
   if (shape === 'filon') {
     if (kept.filter(h => h.rock === Rock.Pegmatite).length * 2 > kept.length)
       return { shape, dip: 90, text: `${seen} dans une pegmatite : filons supposés proches de la verticale.` };

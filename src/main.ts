@@ -318,8 +318,8 @@ function requestEstimate(): BlockModel | null {
 
   const n = holes.length;
   const { seed, env, topZ, river, province } = world;
-  const { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft } = province;
-  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft } }, holes };
+  const { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft, stratiform } = province;
+  const request: EstimateRequest = { terrain: { seed, env, topZ, river, province: { rev0, bulkSlot, quarry, costs, radioactive, ore, density, soft, stratiform } }, holes };
   try {
     const worker = new Worker(new URL('./block-worker.ts', import.meta.url), { type: 'module' });
     estimateWorker = worker;
@@ -2909,7 +2909,7 @@ function showHome(view: 'main' | 'campaign' | 'ateliers' | 'class' | 'career' | 
       <div class="hpanel"><h3>Défi du jour</h3><p class="hint">Le même monde pour tous les joueurs aujourd'hui, en difficulté normale.</p><button class="primary" data-go="daily">Jouer le défi du ${new Date().toLocaleDateString('fr-FR')}</button></div>
       <div class="hpanel"><h3>Partager une mission ou un atelier</h3><div class="row"><select id="sharedMission" aria-label="Mission à partager">${[...MISSIONS, ...ATELIERS].map((s) => `<option value="${s.id}">${s.title}</option>`).join('')}</select><button data-go="share-mission">Préparer le lien</button></div><div id="missionShare" class="hint"></div><p class="hint">Les élèves jouent la même mission et peuvent exporter leur bilan en fin de partie.</p></div>
       <div class="hpanel"><h3>Rejoindre une classe</h3><p class="hint">Saisis le code donné par ton enseignant. Tout le monde joue le même monde, avec les mêmes règles : comparez vos notes et vos stratégies.</p><div class="row"><input id="hcode" placeholder="Exemple : AN-48213" /><button class="primary" data-go="join">Rejoindre</button></div><div id="hcodeErr" class="hint"></div></div>
-      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="laterite">Latérites à nickel</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
+      <div class="hpanel"><h3>Enseignant : créer un code</h3><div class="row"><select id="tprov"><option value="arc">Arc magmatique</option><option value="layered">Intrusion litée</option><option value="granite">Granite à métaux rares</option><option value="laterite">Latérites à nickel</option><option value="vms">Amas sulfurés</option><option value="carriere">Carrière</option><option value="gemmes">Pierres précieuses</option><option value="">Selon la graine</option></select><select id="tdiff"><option value="0">Facile</option><option value="1" selected>Normale</option><option value="2">Difficile</option></select><button data-go="mkcode">Créer</button></div><div id="tcode" class="hcodebox"></div></div>`;
   } else if (view === 'teacher') {
     body = `${back}${teacherHtml([...MISSIONS, ...ATELIERS])}`;
   } else if (view === 'flash') {

@@ -7,7 +7,7 @@ import { mulberry32 } from './rng';
 import { trueLeach, type OreKind } from './processing';
 import { trueDip } from './ug-methods';
 
-type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'ore' | 'density' | 'soft'>;
+type EconomicProvince = Pick<Province, 'rev0' | 'bulkSlot' | 'quarry' | 'costs' | 'radioactive' | 'ore' | 'density' | 'soft' | 'stratiform'>;
 export type EstimateTerrain = Pick<World, 'seed' | 'env' | 'river' | 'topZ'> & { province: EconomicProvince };
 
 /** Bloc de 4 x 4 x 2 cellules, soit 40 x 40 x 20 m. */
@@ -465,7 +465,7 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
   m.variogram = vg;
   m.variograms = vgs.slice(0, 4);
   const sill = vg.c0 + vg.c;
-  const plane = anisotropy && w.province.ore !== 'laterite' ? fitGoldPlane(samples, w.seed) : null;
+  const plane = anisotropy && w.province.ore !== 'laterite' && !w.province.stratiform ? fitGoldPlane(samples, w.seed) : null;
   m.goldPlane = plane ?? undefined;
   for (let k = 0; k < NBZ; k++)
     for (let j = 0; j < NBY; j++)

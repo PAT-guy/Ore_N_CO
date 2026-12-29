@@ -30,6 +30,7 @@ const PROPS: [number, number, number][] = [
   [2.7, 0.35, 0.03], // cuirasse : maghémite
   [1.7, 0.1, 0.03], // limonite : poreuse et légère
   [1.9, 0.12, 0.05], // saprolite : argiles et serpentine
+  [4.5, 0.15, 0.9], // sulfures massifs : pyrite dominante, un peu de pyrrhotite
 ];
 void Rock;
 
@@ -103,7 +104,7 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
   // l'altération change les propriétés : la phyllique détruit la magnétite et apporte la pyrite (creux magnétique, forte PP)
   const a = w.alt[i];
   const magK = a === 1 ? 1.6 : a === 2 ? 0.15 : a === 4 ? 0.2 : a === 5 ? 0.5 : 1;
-  const ipAdd = a === 2 ? 0.3 : a === 1 ? 0.08 : a === 3 ? 0.05 : a === 4 ? 0.12 : a === 5 ? -0.1 : 0;
+  const ipAdd = a === 2 ? 0.3 : a === 1 ? 0.08 : a === 3 ? 0.05 : a === 4 ? 0.12 : a === 5 ? -0.1 : a === 7 ? 0.15 : a === 8 ? 0.3 : 0;
   if (kind === 'grav') return dens + sum(ph.dens) - 2.67;
   if (kind === 'mag') return Math.max(0, (susc + sum(ph.mag)) * magK + (a === 1 ? 0.1 : 0));
   return Math.max(0, chg + sum(ph.ip) + ipAdd);
@@ -114,7 +115,7 @@ function physField(w: World, kind: 'grav' | 'mag' | 'ip', i: number, r: number):
  * sédiments 1e-4 à 1e-3, andésite ~0,02, granite à magnétite ~0,005, skarn à magnétite ~0,05, formation ferrifère ~0,5,
  * péridotite serpentinisée ~0,05. Voir docs/CONSTANTES.md.
  */
-export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001, 0.0002, 0.0001, 0.02, 0.005, 0.01];
+export const CHI_SI = [0, 0.0005, 0.0004, 0.0006, 0.0001, 0.02, 0.001, 0.005, 0.01, 0.05, 0.003, 0.5, 0.0005, 0.05, 0.01, 0.005, 0.0005, 0.01, 0.03, 0.0001, 0.00001, 0.0002, 0.0001, 0.02, 0.005, 0.01, 0.01];
 const G = 6.674e-11;
 const F_NT = 50000; // intensité du champ terrestre (nT)
 const INC = (60 * Math.PI) / 180; // inclinaison du champ (latitudes moyennes)

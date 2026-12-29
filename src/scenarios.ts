@@ -262,6 +262,18 @@ export const ATELIERS: Scenario[] = [
     progress: (s) => ({ value: s.closed ? (s.note !== null && s.note > 0 ? 1 : 0.5) : 0, label: s.closed ? 'Mine lancée, lis le débriefing' : 'Onglet Exploiter : comparer les procédés, puis lancer' }),
     endOnSuccess: false,
   },
+  {
+    id: 'a14', kind: 'atelier', title: 'Amas ou schiste noir ?', skill: 'Croiser deux levés pour écarter un faux signal',
+    intro: "Des amas de sulfures dorment sous cette plaine, au contact entre des schistes noirs et des laves. La polarisation provoquée réagit aux sulfures, mais aussi au graphite des schistes noirs. La gravimétrie, elle, ne voit que ce qui est lourd. Les deux levés sont offerts : compare leurs anomalies une par une et écarte celles que la gravimétrie ne confirme pas. Lis chaque carotte : l'altération te dit si le conduit est proche.",
+    seed: 36, province: 'vms', ctx: 'plaine', diff: 0, freeDrill: true, freeSurveys: ['ip1', 'grav'],
+    goal: 'Recouper des sulfures massifs avec deux forages, en 6 forages au plus.',
+    progress: (s) => {
+      const n = s.holes.filter((h) => hit(h, [Rock.MassiveSulfide])).length;
+      return { value: Math.min(1, n / 2), label: `${Math.min(2, n)} / 2 forages dans l'amas, ${s.holes.length} / 6 forages` };
+    },
+    endOnSuccess: true,
+    failed: (s) => s.holes.length >= 6 && s.holes.filter((h) => hit(h, [Rock.MassiveSulfide])).length < 2,
+  },
 ];
 
 const KEY = 'orenco-campaign';
@@ -283,7 +295,7 @@ export const unlocked = (i: number, prog = readProgress()) => i === 0 || !!prog[
 
 // ------------------------------------------------------------------ codes de classe
 
-const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', T: 'laterite', X: undefined };
+const PL: Record<string, ProvinceId | undefined> = { A: 'arc', L: 'layered', N: 'granite', M: 'mixte', C: 'carriere', G: 'gemmes', T: 'laterite', V: 'vms', X: undefined };
 const DL = ['F', 'N', 'D'];
 
 /** Code partagé par l'enseignant : province, difficulté, graine. Exemple : AN-48213. */
@@ -293,7 +305,7 @@ export function makeClassCode(province: ProvinceId | undefined, diff: number, se
 }
 
 export function parseClassCode(code: string): { province: ProvinceId | undefined; diff: number; seed: number } | null {
-  const m = code.trim().toUpperCase().match(/^([ALNMCGTX])([FND])-(\d{1,9})$/);
+  const m = code.trim().toUpperCase().match(/^([ALNMCGTVX])([FND])-(\d{1,9})$/);
   if (!m) return null;
   return { province: PL[m[1]], diff: DL.indexOf(m[2]), seed: Number(m[3]) };
 }

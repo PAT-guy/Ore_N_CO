@@ -43,8 +43,8 @@ export const LIMONITE_FE = 30;
  * `upper` : minerai oxydé ou limonite ; `lower` : sulfures ou saprolite.
  */
 export const ROUTES: Record<Route, { proc?: number; upper: number[]; lower: number[] }> = {
-  flotation: { upper: [.35, .75, .4, 1], lower: [1, 1, 1, 1] },
-  leach: { proc: 12, upper: [1, 1.15, 0, 0], lower: [.25, .55, 0, 0] },
+  flotation: { upper: [.35, .75, .4, .5], lower: [1, 1, 1, 1] },
+  leach: { proc: 12, upper: [1, 1.15, 0, .7], lower: [.25, .55, 0, .3] },
   export: { proc: 22, upper: [.15, 0, 0, 0], lower: [.46, 0, 0, 0] },
   smelt: { proc: 62, upper: [.5, 0, 0, 0], lower: [1, 0, 0, 0] },
   hpal: { proc: 40, upper: [1, 1, 1, 0], lower: [.45, .5, .3, 0] },

@@ -98,6 +98,10 @@ export const SAMPLES: CoreSample[] = [
     loupe: 'Pâte gris-vert très fine. Petites bulles remplies de minéraux clairs et rares cristaux sombres.',
     test: 'Raye en général le verre. Aucune réaction à l’acide, sauf dans les bulles remplies de calcite.',
     why: 'La pâte fine indique un refroidissement rapide en surface. Les bulles sont celles du gaz échappé de la lave.', others: ['Gabbro', 'Cornéenne', 'Porphyre cuprifère'] },
+  { id: 'sulfures', name: 'Sulfures massifs', look: { grains: [[BRASS, 5], [[188, 156, 62], 4], [[92, 76, 58], 2], [[128, 130, 136], 1]], size: 5, edge: .25, bands: { colors: [[206, 170, 70], [176, 146, 66], [104, 84, 60]], width: 20, wave: 3 } },
+    loupe: 'Masse métallique jaune à grain fin, avec des rubans bruns et gris. Presque aucun minéral de roche ordinaire.',
+    test: 'Très lourde, autour de 4,5. Le jaune pâle ne se raye pas au couteau : c’est de la pyrite. Le jaune plus vif se raye : c’est de la chalcopyrite.',
+    why: 'Plus de la moitié de la roche est faite de sulfures, déposés par des sources chaudes sur un fond marin. Cuivre à la base, zinc et plomb vers le sommet.', others: ['Skarn', 'Formation ferrifère', 'Argilite carbonée'] },
 ];
 
 export const SERIES = 10;

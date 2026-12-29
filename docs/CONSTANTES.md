@@ -136,3 +136,18 @@ Mesure sur 12 mondes (grille de forage fixe, connaissance parfaite) : résultats
 | Cobalt, scandium | 250 $ par % et par tonne ; scandium 0,06 $ par g/t | Cobalt très volatil ; scandium : marché minuscule | non sourcé |
 
 Mesure sur 12 mondes, 5 mailles de 25 trous de 100 m sur les pentes douces (environ 2,3 M$) : la VAN prudente est positive dans 6 mondes, dont 5 gagnent réellement. Les 6 mondes à VAN prudente négative perdent tous de l'argent.
+
+## Amas sulfurés volcanogènes (V0.68)
+
+| Grandeur | Jeu | Repère | Statut |
+|---|---|---|---|
+| Teneurs moyennes d'un amas non oxydé | Cu 1,5 %, Zn + Pb 7 %, Au 1,8 g/t, Ag 72 g/t | Moyennes canadiennes : Cu 1,62 %, Zn 4,88 %, Pb environ 1,6 %, Au 1,65 g/t, Ag 63 g/t (Galley, Hannington et Jonasson, 2007) | aligné ; repère lu dans un résumé de recherche, pas dans le chapitre |
+| Tonnage de l'ensemble des amas d'un monde | le plus souvent 10 à 35 Mt | 7,3 Mt en moyenne par gisement canadien | volontairement généreux |
+| Densité des sulfures massifs | 4,5 en géophysique, 2,8 dans le tonnage des blocs | environ 4,5 | incohérence assumée : le tonnage est sous-estimé, le joueur ne connaît pas la densité de chaque bloc |
+| Conduit | 180 m de profondeur au plus, cuivre décroissant vers le bas | - | choix de jeu |
+| Susceptibilité, chargeabilité | 0,01 SI ; 0,9 en relatif | Pyrite presque non magnétique, pyrrhotite magnétique | non sourcé précisément |
+| Argent | 1,2 $/g, récupéré et payé à 60 % | 42,5 $/oz, soit 1,37 $/g (24/12/2026) | ordre de grandeur |
+| Polarisation provoquée du schiste graphiteux | 0,75 en relatif, contre 0,45 pour le schiste noir ordinaire | Le graphite est un faux positif classique | réglé pour qu'environ 6 des plus fortes anomalies sur 10 soient de vrais amas ; 9 sur 10 en gravimétrie (8 mondes de plaine) |
+| Oxydation | jusqu'à la nappe, donc très profonde en climat sec | Souvent quelques dizaines de mètres | exagéré en désert et sur plateau |
+
+Mesure sur 36 mondes avec la connaissance parfaite : un plan rentable existe dans 32 d'entre eux.

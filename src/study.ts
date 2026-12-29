@@ -27,6 +27,7 @@ export function provinceRocks(w: World): number[] {
   const set = new Set<number>(w.province.strat.map((u) => u.rock));
   set.add(w.province.basement);
   set.add(Rock.Alluvium);
+  if (w.province.id === 'vms') set.add(Rock.MassiveSulfide);
   if (w.province.stocks[1] > 0) [Rock.Granite, Rock.Porphyry, Rock.Skarn, Rock.Hornfels].forEach((r) => set.add(r));
   return [...set];
 }

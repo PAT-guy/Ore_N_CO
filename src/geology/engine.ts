@@ -2,7 +2,7 @@ import { mulberry32, range, type Rng } from '../rng';
 import { Noise, smoothstep } from '../noise';
 import { Rock, ROCK_INFO } from './rocks';
 import { contextFor, TROPICAL_PLATEAU, type ContextId, type EnvContext } from './environment';
-import { activateProvince, provinceFor, type Province, type ProvinceId } from './province';
+import { activateProvince, provinceFor, VMS_FOOTWALL, type Province, type ProvinceId } from './province';
 import { hydrology, type Hydro } from './hydro';
 
 export const NX = 160;
@@ -35,6 +35,8 @@ interface Dike {
   length: number; halfWidth: number;
 }
 
+export interface Lens { x: number; y: number; r: number; thick: number; stretch: number; az: number }
+
 export interface World {
   seed: number;
   nx: number; ny: number; nz: number;
@@ -52,6 +54,8 @@ export interface World {
   /** intensité du réseau hydrographique, 0 (aucun) à 255 (fleuve) */
   river: Uint8Array;
   province: Province;
+  /** amas sulfurés (vérité, montrée au débriefing) : centre et rayon en cellules */
+  lenses?: Lens[];
   /** failles du monde : direction, pendage, sens du pendage (vérité, montrée au débriefing) */
   structures: Structure[];
   /** plans de faille (vérité), pour noter les tracés du joueur */
@@ -69,7 +73,7 @@ export const faultWiggle = (seed: number, along: number) =>
   2.2 * Math.sin(along / 50 + seed * 0.618) + 1.1 * Math.sin(along / 18 + seed * 1.303 + 2);
 
 /** Zones d'altération et d'oxydation, une par cellule. */
-export const Alt = { None: 0, Potassic: 1, Phyllic: 2, Propylitic: 3, AdvArgillic: 4, Oxidized: 5, Contaminated: 6 } as const;
+export const Alt = { None: 0, Potassic: 1, Phyllic: 2, Propylitic: 3, AdvArgillic: 4, Oxidized: 5, Contaminated: 6, Chloritic: 7, Graphitic: 8 } as const;
 export const ALT_INFO: { name: string; color: [number, number, number]; desc: string }[] = [
   { name: 'Aucune', color: [0, 0, 0], desc: '' },
   { name: 'Potassique', color: [214, 130, 120], desc: 'feldspath potassique et biotite, cœur chaud du système, avec magnétite' },
@@ -78,6 +82,8 @@ export const ALT_INFO: { name: string; color: [number, number, number]; desc: st
   { name: 'Argilique avancée', color: [246, 242, 232], desc: 'kaolinite et alunite : lessivage acide près de la surface, au-dessus des veines épithermales' },
   { name: 'Oxydée (chapeau de fer)', color: [168, 78, 32], desc: 'sulfures oxydés au-dessus de la nappe : limonite rouille, métal en partie lessivé' },
   { name: 'Contamination basale', color: [90, 80, 60], desc: 'roches encaissantes assimilées par le magma à la base de l\'intrusion' },
+  { name: 'Chloriteuse', color: [54, 112, 72], desc: 'lave verdie par la chlorite autour du conduit d\'un amas sulfuré, avec des veinules de chalcopyrite' },
+  { name: 'Graphiteuse', color: [40, 42, 48], desc: 'schiste noir très riche en graphite, sans minerai : fort signal en polarisation provoquée' },
 ];
 
 const deg = (r: number) => Math.round((r * 180) / Math.PI);
@@ -117,7 +123,7 @@ function addPlacers(rock: Uint8Array, grade: Uint8Array[], topZ: Uint8Array, noi
 }
 
 /** Résistance à l'érosion par roche (0 tendre, 1 dur). */
-const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5, 0.95, 0.35, 0.9, 0.55, 0.55]; // kimberlite tendre : petite dépression ; épisyénite poreuse : s'érode plus vite que le granite sain
+const HARDNESS = [0, 0, 0.7, 0.1, 0.3, 0.9, 0.6, 1, 0.95, 1, 1, 0.9, 0.1, 0.45, 0.8, 0.9, 0.8, 1, 0.05, 0.9, 0.5, 0.95, 0.35, 0.9, 0.55, 0.55, 0.7]; // kimberlite tendre : petite dépression ; épisyénite poreuse : s'érode plus vite que le granite sain
 
 function surfaceHardness(w: World): Float32Array {
   const raw = new Float32Array(NX * NY);
@@ -261,8 +267,24 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
       ? 'Altération tropicale : la péridotite se transforme de haut en bas en cuirasse, limonite puis saprolite. Profil épais sur les plateaux, décapé sur les pentes, plus profond et plus riche le long des failles.'
       : prov.id === 'granite'
       ? 'Minéralisation granitique : pegmatites à lithium et tantale, greisen et skarn à étain-tungstène au toit de la coupole, filons et épisyénites uranifères sur les failles tardives.'
+      : prov.id === 'vms'
+      ? 'Sources chaudes sous-marines : des amas de sulfures se construisent sur les laves, puis sont enfouis sous les schistes noirs. Cuivre dans le conduit et à la base, zinc, plomb et argent au sommet et en bordure.'
       : 'Hydrothermalisme : porphyre cuprifère autour des toits, skarn aux contacts calcaires, or orogénique sur les failles, Pb-Zn stratiforme dans l\'argilite carbonée.',
   );
+
+  // amas sulfurés : alignés sur une fracture du fond marin, chacun avec son conduit
+  const lenses: Lens[] = [];
+  if (prov.id === 'vms') {
+    const lr = mulberry32(seed * 71 + 29), az = lr() * Math.PI, n = 3 + Math.floor(lr() * 3);
+    const ox = NX / 2 + range(lr, -20, 20), oy = NY / 2 + range(lr, -20, 20);
+    for (let guard = 0; lenses.length < n && guard < 200; guard++) {
+      const along = range(lr, -65, 65), off = range(lr, -18, 18);
+      const l: Lens = { x: ox + along * Math.cos(az) - off * Math.sin(az), y: oy + along * Math.sin(az) + off * Math.cos(az), r: range(lr, 10, 17), thick: range(lr, 4, 6), stretch: range(lr, 1, 1.6), az: az + range(lr, -0.4, 0.4) };
+      if (l.x < 16 || l.y < 16 || l.x > NX - 16 || l.y > NY - 16 || lenses.some((o) => Math.hypot(o.x - l.x, o.y - l.y) < (o.r + l.r) * 1.25)) continue;
+      lenses.push(l);
+    }
+    history.push(`Amas sulfurés : ${lenses.length} lentilles alignées sur une fracture du fond marin, longues de ${Math.round(Math.min(...lenses.map((l) => 2 * l.r * l.stretch)) * CELL_M)} à ${Math.round(Math.max(...lenses.map((l) => 2 * l.r * l.stretch)) * CELL_M)} m.`);
+  }
 
   // ---- 6. Érosion : topographie ----------------------------------------
   const topo = new Float32Array(NX * NY);
@@ -528,6 +550,38 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
           [ni, co, sc, fe].forEach((v, s) => { grade[s][i] = Math.min(255, Math.round(255 * v / prov.commodities[s].factor)); });
           continue;
         }
+        if (prov.id === 'vms') {
+          if (r === Rock.Alluvium) continue;
+          // distance au contact entre les laves (dessous) et les schistes noirs (dessus), en cellules, positive vers le haut
+          const up = tops[VMS_FOOTWALL - 1] - (S0 - zz);
+          // teneurs en unités réelles : Cu %, Au g/t, Zn + Pb %, Ag g/t
+          let cu = 0, au = 0, pz = 0, ag = 0, a: number = Alt.None;
+          if (r === Rock.CarbShale && nSedex.fbm(x / 26, y / 26, 9, 3) > 0.54) a = Alt.Graphitic;
+          for (const l of lenses) {
+            const dx = x - l.x, dy = y - l.y, c = Math.cos(l.az), s = Math.sin(l.az);
+            const d = Math.hypot((dx * c + dy * s) / l.stretch, -dx * s + dy * c) / l.r;
+            if (d > 1.6) continue;
+            const n = 0.55 + 0.9 * nMin.fbm(x * 0.12, y * 0.12, z * 0.12, 3);
+            const roof = l.thick * Math.sqrt(Math.max(0, 1 - d * d));
+            if (up >= 0 && up < roof) {
+              const cool = Math.max(up / l.thick, d); // 0 au débouché du conduit, 1 au sommet et en bordure
+              cu = 3.4 * (1 - 0.85 * cool) * n; pz = (1 + 10 * cool) * n; au = (0.7 + 1.5 * cool) * n; ag = (15 + 85 * cool) * n;
+              r = Rock.MassiveSulfide; rock[i] = r; a = Alt.None;
+            } else if (up < 0 && r === Rock.Volcanics) {
+              const pipe = d / (0.6 - 0.02 * -up), depth = Math.exp(up / 7);
+              if (-up < 18 && pipe < 1) { cu = 1.7 * depth * (1 - 0.6 * pipe) * n; au = 0.3 * depth * n; pz = 0.4 * depth * n; ag = 5 * depth; a = Alt.Chloritic; }
+              else if (-up < 14 && pipe < 1.9) a = Alt.Phyllic;
+            }
+          }
+          if (cu + pz > 0.5) {
+            // au-dessus de la nappe : zinc et cuivre lessivés, or resté dans le chapeau de fer ; juste dessous, cuivre enrichi
+            if (z > wt) { cu *= 0.35; pz *= 0.3; au *= 1.4; a = Alt.Oxidized; }
+            else if (z > wt - 3) cu *= 1.5;
+          }
+          [cu, au, pz, ag].forEach((v, s) => { grade[s][i] = Math.min(255, Math.round(255 * v / prov.commodities[s].factor)); });
+          alt[i] = a;
+          continue;
+        }
         if (r === Rock.Alluvium) continue;
 
         // ---- teneurs ----
@@ -611,7 +665,8 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
   }
 
   if (prov.placers) addPlacers(rock, grade, topZ, nMin, hydro);
-  if (prov.id !== 'laterite') history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
+  if (prov.id === 'vms') history.push('Oxydation : là où un amas affleure, il forme un chapeau de fer rouille, appauvri en zinc et en cuivre, où l\'or est resté.');
+  else if (prov.id !== 'laterite') history.push('Altération supergène du fer près de la surface et placers d\'or dans les alluvions en aval des failles minéralisées.');
   // profondeur stratigraphique continue : même inversion de la déformation que pour les roches
   const stratDepth = (x: number, y: number, z: number) => {
     let zz = z;
@@ -624,6 +679,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
   };
   const layered = new Set(prov.strat.map((u) => u.rock));
   if (prov.id === 'gemmes') layered.add(Rock.Marble);
+  if (prov.id === 'vms') layered.add(Rock.MassiveSulfide);
   const bedding = (x: number, y: number, z: number) => {
     const r = rock[idx(x, y, Math.max(0, Math.min(NZ - 1, z)))];
     if (!layered.has(r)) return null;
@@ -637,7 +693,7 @@ function build(seed: number, env: EnvContext, prov: Province, hard?: Float32Arra
     return { strike: (dipDir + 270) % 180, dip, dipDir };
   };
   const faultPlanes = faults.map((f) => ({ cx: f.cx, cy: f.cy, cz: f.cz, nx: f.nx, ny: f.ny, nz: f.nz, sx: f.sx, sy: f.sy, halfLen: f.halfLen, seed: f.seed }));
-  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, alt, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding };
+  return { seed, nx: NX, ny: NY, nz: NZ, rock, grade, alt, topZ, history, env, veg, river, province: prov, structures, faultPlanes, bedding, lenses: lenses.length ? lenses : undefined };
 }
 
 /** Utilitaire pour les tests et l'interface : tire une graine aléatoire. */

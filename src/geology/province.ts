@@ -1,7 +1,7 @@
 import { Rock, applyCommodities, COMMODITIES, type Commodity } from './rocks';
 import { mulberry32 } from '../rng';
 
-export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite' | 'laterite';
+export type ProvinceId = 'arc' | 'layered' | 'mixte' | 'carriere' | 'gemmes' | 'granite' | 'laterite' | 'vms';
 
 export interface StratUnit { rock: number; min: number; max: number }
 
@@ -43,6 +43,8 @@ export interface Province {
   radioactive?: boolean;
   /** minerai dont le procédé de traitement se choisit : sulfures oxydés au-dessus de la nappe, ou latérite à nickel (voir processing.ts) */
   ore?: 'sulfide' | 'laterite';
+  /** l'or suit une couche et non un filon : pas d'ajustement de plan de faille à l'estimation */
+  stratiform?: boolean;
   /** densité du minerai en place (t/m3), 2,8 par défaut */
   density?: number;
   /** terrain tendre : coût minier ($/t) et investissement fixe ($) d'une fosse sans tir de mine */
@@ -108,6 +110,17 @@ const LATERITE_STRAT: StratUnit[] = [
   { rock: Rock.Shale, min: 5, max: 8 },
 ];
 
+/** Fond marin volcanique : les amas reposent sur les laves du bas, sous les schistes noirs. */
+const VMS_STRAT: StratUnit[] = [
+  { rock: Rock.Shale, min: 5, max: 8 },
+  { rock: Rock.Volcanics, min: 5, max: 8 },
+  { rock: Rock.CarbShale, min: 7, max: 9 },
+  { rock: Rock.Volcanics, min: 18, max: 24 },
+  { rock: Rock.Shale, min: 5, max: 8 },
+];
+/** Rang de l'unité de laves qui porte les amas. */
+export const VMS_FOOTWALL = 3;
+
 const GEM_STRAT: StratUnit[] = [
   { rock: Rock.Schist, min: 6, max: 10 },
   { rock: Rock.Limestone, min: 8, max: 12 },
@@ -117,6 +130,30 @@ const GEM_STRAT: StratUnit[] = [
 ];
 
 export const PROVINCES: Record<ProvinceId, Province> = {
+  vms: {
+    ore: 'sulfide', stratiform: true,
+    id: 'vms', label: 'Amas sulfurés volcanogènes (contexte ibérique)', summary: 'Anciens fonds marins volcaniques, enfouis puis plissés : lentilles de sulfures massifs posées au contact entre laves et schistes noirs, avec un conduit à cuivre dessous.',
+    commodities: [
+      C('cu', 'Cuivre', '%', 8, 0.4, [255, 140, 40], 0.0027),
+      C('au', 'Or', 'g/t', 8, 1, [255, 235, 60], 0.004),
+      C('pz', 'Zinc + plomb', '%', 24, 3, [60, 170, 255], 0.0078),
+      C('ag', 'Argent', 'g/t', 300, 40, [205, 215, 225], 0.05),
+    ],
+    rev0: [0.85 * 110, 0.6 * 104, 0.48 * 25, 0.6 * 1.2],
+    phys: { dens: [0.1, 0, 0, 0], mag: [0, 0, 0, 0], ip: [0.6, 0, 0.2, 0] },
+    geochem: { A: [1400, 260, 2600], bg: [25, 2, 80], units: ['ppm', 'ppb', 'ppm'] },
+    bulkSlot: -1, placers: false, strat: VMS_STRAT, basement: Rock.Schist,
+    fold: { a1: [4, 8], a2: [1, 3], tilt: [-0.05, 0.05], L1: [80, 120] },
+    faults: { n: [2, 4], throw: [2, 5] }, stocks: [0, 0], s0: 52,
+    types: [
+      { name: 'Cuivre du cœur et du conduit', lesson: "Sous la mer, l'eau s'infiltre dans les laves, chauffe vers 350 °C près du magma et dissout les métaux. Elle remonte par un conduit et les dépose au contact de l'eau froide : ce sont les fumeurs noirs. Le cuivre se dépose le plus chaud, à la base de l'amas et dans le conduit, en veinules (stockwork). La lave autour du conduit devient verte (chlorite), puis blanchie (séricite) plus loin.", indices: ["Lave verdie par la chlorite : le conduit est là", "Veinules de chalcopyrite sous le contact", "Cuivre plus fort à la base de la lentille"] },
+      { name: 'Or de l\'amas', lesson: "L'or accompagne les sulfures, souvent avec le zinc dans le haut de l'amas. Ce n'est pas un filon : il suit la lentille. En surface, l'oxydation emporte le zinc et une partie du cuivre, mais l'or reste dans le chapeau de fer.", indices: ["Haut et bordure de la lentille", "Chapeau de fer à l'affleurement"] },
+      { name: 'Zinc et plomb de la bordure', lesson: "Le zinc et le plomb restent dissous plus longtemps que le cuivre : ils se déposent dans une eau plus froide, au sommet et en bordure de l'amas. Un forage riche en zinc et pauvre en cuivre a donc touché le bord : le conduit est à côté. Un amas est rarement seul, car plusieurs sources ont coulé au même moment sur le même fond marin.", indices: ["Contact entre laves et schistes noirs", "Anomalie gravimétrique et polarisation provoquée au même endroit", "D'autres amas sur le même horizon"] },
+      { name: 'Argent associé', lesson: "L'argent se loge surtout dans la galène, le minéral du plomb. Il se vend en sous-produit et suit le zinc et le plomb, en bordure et au sommet.", indices: ["Même position que le zinc et le plomb"] },
+    ],
+    placerLesson: '',
+    history: { deposit: (n, m) => `Dépôt sous la mer : ${n} unités de laves, de schistes noirs et d'argilites sur socle schisteux, épaisseur ${m} m.` },
+  },
   laterite: {
     ore: 'laterite', density: 1.5, soft: { mine: 7, fixed: 70e6 },
     id: 'laterite', label: 'Latérites à nickel (contexte néo-calédonien)', summary: "Nappe de péridotite altérée sous climat tropical : cuirasse, limonite à nickel et cobalt, saprolite à garniérite. Le minerai suit la surface, pas une couche profonde.",

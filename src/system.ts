@@ -85,6 +85,26 @@ export function readHole(w: World, h: Hole): SystemReading {
       barrenCause: trapped ? null : hosts.length ? 'système sans piège' : 'hors système',
     };
   }
+  if (w.province.id === 'vms') {
+    const kMs = first(h, (k) => h.rock[k] === Rock.MassiveSulfide), kChl = first(h, (k) => h.alt[k] === Alt.Chloritic), kSer = first(h, (k) => h.alt[k] === Alt.Phyllic), kBlk = first(h, (k) => h.rock[k] === Rock.CarbShale);
+    // horizon porteur : passage des schistes noirs (ou de l'amas) aux laves en descendant
+    const kHor = first(h, (k) => k > 0 && h.rock[k] === Rock.Volcanics && (h.rock[k - 1] === Rock.CarbShale || h.rock[k - 1] === Rock.MassiveSulfide));
+    const pzMax = Math.max(0, ...h.grade[2]) * COMMODITIES[2].factor, cuMax = Math.max(0, ...h.grade[0]) * COMMODITIES[0].factor;
+    return {
+      source: { state: kChl >= 0 ? 'prouvé' : kSer >= 0 || kMs >= 0 ? 'probable' : 'non observé', text: kChl >= 0 ? `lave verdie par la chlorite à ${at(kChl)} : tu es dans le conduit d'une source chaude` : kSer >= 0 ? `lave blanchie à séricite et pyrite à ${at(kSer)} : la source chaude est à côté` : kMs >= 0 ? 'l\'amas prouve une source chaude, mais son conduit n\'est pas dans ce forage' : 'aucune trace de source chaude' },
+      transport: { state: kChl >= 0 || kSer >= 0 ? 'prouvé' : 'non observé', text: kChl >= 0 || kSer >= 0 ? 'l\'eau de mer chauffée a traversé ces laves et les a transformées' : 'laves non altérées, ou non atteintes' },
+      trap: { state: trapped ? 'prouvé' : kHor >= 0 ? 'absent ici' : 'non observé', text: trapped ? `${trapText}${kMs >= 0 ? ` ; sulfures massifs à ${at(kMs)}` : ''}` : kHor >= 0 ? `contact entre schistes noirs et laves recoupé à ${at(kHor)}, sans amas ici` : 'contact entre schistes noirs et laves non recoupé' },
+      preservation: { state: kOx >= 0 ? 'probable' : 'prouvé', text: kOx >= 0 ? `chapeau de fer de ${at(kOx)} à ${at(kOxEnd)} : zinc et cuivre lessivés, or resté sur place` : kBlk >= 0 ? 'les schistes noirs ont recouvert et protégé le fond marin' : 'pas d\'oxydation notable dans ce forage' },
+      vector: kMs >= 0 ? (pzMax > 4 * cuMax ? 'Beaucoup de zinc, peu de cuivre : tu es au sommet ou en bordure. Le conduit à cuivre est vers le centre de la lentille, et dessous.' : 'Du cuivre dans les sulfures massifs : tu es près du conduit. Continue de forer sous l\'amas, puis cherche la bordure à zinc.') + ' Les amas vont par groupes : suis le même contact.'
+        : kChl >= 0 ? 'Tu es dans le conduit : l\'amas est juste au-dessus, au contact avec les schistes noirs, sauf si l\'érosion l\'a emporté.'
+        : kSer >= 0 ? 'Tu es dans l\'auréole du conduit. Rapproche-toi de la lave verdie : l\'amas est au-dessus d\'elle, à moins de 200 m.'
+        : kHor >= 0 ? 'Bon horizon, mauvais endroit. Suis ce contact vers un point où gravimétrie et polarisation provoquée sont fortes ensemble : le schiste noir seul est chargeable, mais léger.'
+        : first(h, (k) => h.alt[k] === Alt.Graphitic) >= 0 ? 'Schiste noir riche en graphite : c\'est lui qui donne le signal en polarisation provoquée. Vérifie la gravimétrie avant de forer ailleurs, et vise le contact avec les laves, plus bas.'
+        : kBlk >= 0 ? 'Tu es dans les schistes noirs, au-dessus de l\'horizon porteur : fore plus profond, jusqu\'aux laves.'
+        : 'Cherche le contact entre schistes noirs et laves : tous les amas de ce monde y sont posés.',
+      barrenCause: trapped ? null : kSer >= 0 || kChl >= 0 ? 'système sans piège' : kHor >= 0 ? 'hors système' : 'horizon non atteint',
+    };
+  }
   if (w.province.id === 'laterite') {
     const kPer = first(h, (k) => h.rock[k] === Rock.Peridotite), kLim = first(h, (k) => h.rock[k] === Rock.Limonite), kSap = first(h, (k) => h.rock[k] === Rock.Saprolite), kCap = first(h, (k) => h.rock[k] === Rock.Ferricrete);
     const parent = kPer >= 0 || kLim >= 0 || kSap >= 0;

@@ -108,7 +108,7 @@ export function analyse(inp: DebriefInput): Analysis {
           const centerRock = world.rock[idx(Math.min(NX - 1, i * BX + 1), Math.min(NY - 1, j * BY + 1), Math.min(NZ - 1, k * BZ))];
           const br = revenueBreakdown(tru, b, plan);
           const dom = br.indexOf(Math.max(...br));
-          const key: TypeKey = centerRock === Rock.Alluvium ? 'placer' : keys[Math.max(0, dom)];
+          const key: TypeKey = centerRock === Rock.Alluvium && inp.world.province.placers ? 'placer' : keys[Math.max(0, dom)];
           typeAcc[key].tonnes += t;
           typeAcc[key].sx += bx * t; typeAcc[key].sy += by * t; typeAcc[key].sd += est.depthM[b] * t;
           typeAcc[key].margin += trueMargin * t;
@@ -193,7 +193,15 @@ export function lessons(inp: DebriefInput, a: Analysis): string[] {
     const o = simulate(inp.est, inp.tru, a.plan, design(inp.est, a.plan), undefined, nominalRisk(a.plan)), oxide = o.oxideShare ?? 0;
     if (o.oreT) out.push(`Traitement : ${PROCESSES[a.plan.process].name.toLowerCase()}. Minerai exploité : ${Math.round(100 * oxide)} % oxydé (au-dessus de la nappe), ${Math.round(100 * (1 - oxide))} % sulfuré. ${a.plan.process === 'flotation' ? oxide > .4 ? 'Une grande part de l’oxydé est partie aux résidus : une lixiviation, ou deux circuits, méritait d’être comparée.' : 'La flottation convient à un minerai surtout sulfuré.' : `Le minerai rendait ${Math.round(100 * (inp.tru.leach ?? 1))} % d’une lixiviation idéale. ${inp.est.leach === undefined ? 'Un essai sur carotte l’aurait montré avant l’investissement.' : 'Tu le savais grâce à l’essai.'}`}`);
   }
-  if (w.structures.length && w.province.id !== 'layered' && w.province.id !== 'laterite') {
+  if (w.lenses?.length) {
+    const seen = w.lenses.filter((l) => inp.holes.some((h) => h.rock.some((r, k) => {
+      if (r !== Rock.MassiveSulfide) return false;
+      const dx = h.px[k] - l.x, dy = h.py[k] - l.y, c = Math.cos(l.az), s = Math.sin(l.az);
+      return Math.hypot((dx * c + dy * s) / l.stretch, -dx * s + dy * c) < l.r * 1.1;
+    }))).length;
+    out.push(`Amas sulfurés : ce fond marin en a porté ${w.lenses.length}, tous au contact entre laves et schistes noirs. Tes forages en ont touché ${seen}. ${seen && seen < w.lenses.length ? 'Les autres étaient sur le même contact, ou déjà emportés par l’érosion.' : seen ? 'Tu les as tous trouvés.' : 'Le schiste noir chargeable ressemble à un amas en polarisation provoquée ; la gravimétrie les sépare, car les sulfures massifs sont bien plus denses.'}`);
+  }
+  if (w.structures.length && w.province.id !== 'layered' && w.province.id !== 'laterite' && w.province.id !== 'vms') {
     const main = w.structures[0];
     const inclined = inp.holes.filter((h) => h.plunge < 89).length / inp.holes.length;
     out.push(`Failles réelles : ${w.structures.map((f) => `direction N${f.strike}°, pendage ${f.dip}° vers N${f.dipDir}°`).join(' ; ')}. ${inclined < 0.3 ? `Tes forages étaient surtout verticaux : sur une faille à ${main.dip}°, un forage vertical la longe presque. Incliné vers N${(main.dipDir + 180) % 360}° (à contre-pendage), il l'aurait recoupée franchement, avec une épaisseur apparente proche de la vraie.` : `${Math.round(100 * inclined)} % de tes forages étaient inclinés : c'est la bonne pratique pour recouper une structure à fort pendage, à condition de forer à contre-pendage (vers N${(main.dipDir + 180) % 360}° pour la faille principale).`}`);

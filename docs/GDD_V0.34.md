@@ -283,3 +283,6 @@ Bouton « Voir mes forages dans GeoModeler » sous la liste des forages : les tr
 
 ## V0.67
 Le débriefing compare l'erreur annoncée par le krigeage à l'erreur réelle : part des blocs dans l'intervalle à 80 %, erreurs quadratiques par classe et carte des surprises. Substance principale, blocs estimés minéralisés seulement, sélection faite sans regarder la réalité. L'écart-type est calculé par substance avec son propre variogramme, au centre du bloc. Absent en carrière.
+
+## V0.68
+Province des amas sulfurés volcanogènes : 3 à 5 lentilles de sulfures massifs au contact entre laves et schistes noirs, conduit à cuivre et chlorite dessous, zinc, plomb et argent au sommet et en bordure, chapeau de fer à l'affleurement. Le schiste noir donne une fausse anomalie de polarisation provoquée, que la gravimétrie écarte. Lecture de carotte propre à la province, nombre d'amas touchés au débriefing, atelier « Amas ou schiste noir ? », code de classe V, carotte flash « Sulfures massifs », quatre entrées de glossaire.
