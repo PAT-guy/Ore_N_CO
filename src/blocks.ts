@@ -112,6 +112,8 @@ export interface BlockModel {
   cat: Uint8Array;
   /** variance de krigeage relative au palier (0 parfait, 1 aucune information) */
   relVar: Float32Array;
+  /** écart-type de krigeage par substance, en teneur normalisée ; absent du modèle réel */
+  sd?: Float32Array[];
   /** 1 si le krigeage a calculé une variance pour ce bloc. */
   hasEstimate: Uint8Array;
   /** variogramme de la teneur composite, utilisé pour la classification */
@@ -450,6 +452,7 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
   const m = emptyModel(w);
   geometry(w, m);
   if (!holes.length) return m;
+  const sds = (m.sd = COMMODITIES.map(() => new Float32Array(m.cat.length)));
   const samples = collectSamples(holes);
   // latérite : le minerai suit la surface ; on estime « à plat », en profondeur sous le sol et non en altitude
   const flat = w.province.ore === 'laterite';
@@ -508,26 +511,29 @@ export function estimateModel(w: EstimateTerrain, holes: Hole[], perSubstance = 
         const comp = krige(use, vg, isoMetric);
         if (!comp) continue;
         // or : anisotropie orientée selon le plan de filon ajusté sur les intersections de forage
-        let auKrig: { list: { s: Sample; d: number }[]; sol: Float64Array } | null = null;
+        let auKrig: { list: { s: Sample; d: number }[]; sol: Float64Array; variance: number } | null = null;
         if (plane && perSubstance && vgs[1].fitted && distToPlane(plane, cx, cy, cz) < PLANE_BAND) {
           const metric = planeMetric(plane);
           const list = pickNearest(cand.map((c) => ({ s: c.s, d: metric(c.s.x, c.s.y, c.s.z, cx, cy, cz) })));
           if (list.length >= 3) {
             const r = krige(list, vgs[1], metric);
-            if (r) auKrig = { list, sol: r.sol };
+            if (r) auKrig = { list, sol: r.sol, variance: r.variance };
           }
         }
         for (let c = 0; c < 4; c++) {
           if (!use.some((u) => u.s.g[c] > 0) && !(c === 1 && auKrig)) continue;
-          let g = 0;
+          let g = 0, vk = (comp.variance / (sill || 1)) * (vgs[c].c0 + vgs[c].c);
           if (c === 1 && auKrig) {
+            vk = auKrig.variance;
             for (let p = 0; p < auKrig.list.length; p++) g += auKrig.sol[p] * auKrig.list[p].s.g[1];
           } else {
-            const k = perSubstance && vgs[c].fitted ? krige(use, vgs[c], isoMetric) : comp;
+            const k: { sol: Float64Array; variance: number } | null = perSubstance && vgs[c].fitted ? krige(use, vgs[c], isoMetric) : comp;
             const sol = (k ?? comp).sol;
+            if (k && k !== comp) vk = k.variance;
             for (let p = 0; p < n; p++) g += sol[p] * use[p].s.g[c];
           }
           m.grade[c][b] = Math.max(0, Math.min(1, g));
+          sds[c][b] = Math.sqrt(Math.max(0, vk));
         }
         const variance = comp.variance;
         const rel = Math.max(0, Math.min(1, variance / (sill || 1)));

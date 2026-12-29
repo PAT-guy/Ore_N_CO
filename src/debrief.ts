@@ -9,6 +9,7 @@ import { surfaceCanvas } from './map-style';
 import { hillshade, renderView, type ViewMode } from './render';
 import type { PredictionStats } from './study';
 import { PLACER_INDICES } from './geology/province';
+import { reliability, reliabilityHtml } from './reliability';
 import { scoreInterp, trueFaultCells, type Measure, type Trace } from './interp';
 import { readHole } from './system';
 
@@ -350,6 +351,28 @@ export function openDebrief(root: HTMLElement, inp: DebriefInput, actions?: Debr
 
   let body = section('De la prévision au résultat');
   bilan();
+
+  const rel = reliability(inp.est, inp.tru);
+  if (rel) {
+    const sec = section('Fiabilité annoncée contre erreur réelle');
+    const txt = document.createElement('div');
+    txt.innerHTML = reliabilityHtml(rel);
+    sec.appendChild(txt);
+    const cv = canvas(NX * 3, NY * 3), g = cv.getContext('2d')!;
+    cv.setAttribute('role', 'img');
+    cv.setAttribute('aria-label', 'Carte des blocs dans l’intervalle annoncé, plus pauvres ou plus riches');
+    sec.appendChild(cv);
+    for (let j = 0; j < NBY; j++) for (let i = 0; i < NBX; i++) {
+      g.fillStyle = ['#1a1e26', '#3f7f88', '#d24646', '#f0a028'][rel.state[bidx(i, j, rel.level)]];
+      g.fillRect(i * BX * 3, j * BY * 3, BX * 3 - 1, BY * 3 - 1);
+    }
+    g.fillStyle = '#fff';
+    inp.holes.forEach((h) => g.fillRect((h.x + .5) * 3 - 2, (h.y + .5) * 3 - 2, 4, 4));
+    const leg = document.createElement('p');
+    leg.className = 'hint';
+    leg.textContent = `Couche à ${rel.level * BZ * CELL_M} m d’altitude, celle qui compte le plus de surprises. Bleu-vert : dans l’intervalle. Rouge : plus pauvre qu’annoncé. Orange : plus riche. Sombre : non estimé ou stérile. Points blancs : tes forages.`;
+    sec.appendChild(leg);
+  }
 
   const two = document.createElement('div');
   two.className = 'dtwo';

@@ -280,3 +280,6 @@ Non confirmés par une source directe : réaction de la kimberlite à l'acide (d
 
 ## V0.66
 Bouton « Voir mes forages dans GeoModeler » sous la liste des forages : les trous, leurs roches, leurs teneurs et le relief s'ouvrent dans l'outil de modélisation 3D. Rien de ce que le joueur n'a pas foré n'est transmis. Hors du site publié, ou si le navigateur refuse, un fichier à glisser dans GeoModeler est téléchargé à la place.
+
+## V0.67
+Le débriefing compare l'erreur annoncée par le krigeage à l'erreur réelle : part des blocs dans l'intervalle à 80 %, erreurs quadratiques par classe et carte des surprises. Substance principale, blocs estimés minéralisés seulement, sélection faite sans regarder la réalité. L'écart-type est calculé par substance avec son propre variogramme, au centre du bloc. Absent en carrière.

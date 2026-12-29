@@ -188,7 +188,7 @@ export const ATELIERS: Scenario[] = [
     id: 'a3', kind: 'atelier', title: 'Juger un modèle de blocs', skill: 'Krigeage, maille et lissage',
     intro: "Une maille de forages est déjà en place. Ouvre l'onglet Estimer, regarde le modèle en plan et en coupe, ajoute quelques forages là où il te semble mal contraint, puis termine (Décider, Concevoir la mine, Abandonner le projet) pour comparer ton modèle à la réalité dans le débriefing.",
     seed: 1, province: 'arc', diff: 0, freeDrill: true, grading: 'none', preHoles: { x0: 46, y0: 52, x1: 74, y1: 80, step: 7, len: 72 },
-    goal: 'Terminer et lire « Prévision contre réalité » dans le débriefing.',
+    goal: 'Terminer et lire « Prévision contre réalité », puis « Fiabilité annoncée », dans le débriefing.',
     progress: (s) => ({ value: s.closed ? 1 : 0, label: s.closed ? 'Débriefing ouvert' : 'Termine quand tu es prêt (Décider, Concevoir la mine, puis Abandonner le projet)' }),
     endOnSuccess: false,
   },
